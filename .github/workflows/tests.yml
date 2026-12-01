@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         group:
-          - patient-statuses ready-to-bill missing-details charge-excess to-do alerts task-stamps email-html branding
+          - patient-statuses ready-to-bill missing-details charge-excess to-do alerts task-stamps email-html branding dictation
           - forecourt-lights clinic-settings health-check calendar-controls insurer-payments-due old-balances cards-on-file block-reporting mobile-layout appointment-recorder
           - portal-fill loader appointment-reminders remittances bank-statement core patient-forms arrived-button
           - feedback-alerts review-requests rebate-sync outstanding-actions script-settings invoice-funder record-retention open-ended-patients
@@ -39,7 +39,8 @@ jobs:
       - name: Install test tools
         run: |
           pip install playwright reportlab Pillow astral
-          python -m playwright install --with-deps chromium
+          # Ubuntu's package servers sometimes fail mid-download (1 Dec 2026, twice in an hour): tried up to 3 times.
+          for i in 1 2 3; do python -m playwright install --with-deps chromium && break; [ $i = 3 ] && exit 1; sudo apt-get update -q || true; sleep 20; done
       - name: Run this group's tests
         run: python tools/run_tests.py ${{ matrix.group }}
   every-test-in-a-group:
