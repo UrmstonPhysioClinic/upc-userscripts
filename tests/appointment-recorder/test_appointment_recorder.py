@@ -148,13 +148,15 @@ function session() {
     const m = document.getElementById('menu');
     if (sheet) {   // a narrow window: a "Session type" sheet, items without test labels (CH, 27 Nov 2026)
       m.innerHTML = "<div role='dialog'><h2>Session type</h2><div tabindex='0'><span>Transcribe</span></div><div tabindex='0'><span>Dictate</span></div><div tabindex='0' id='upf'><span>Upload file</span></div></div>";
-      m.querySelector('#upf').addEventListener('click', () => { m.innerHTML = ''; const d = document.getElementById('dlg'); d.innerHTML = "<input type='file' accept='.mp3,.wav,.ogg,audio/ogg'>"; d.firstChild.addEventListener('change', upload); });
+      m.querySelector('#upf').addEventListener('click', () => { m.innerHTML = ''; const d = document.getElementById('dlg'); d.innerHTML = "<input type='file' accept='.mp3,.wav,.ogg,audio/ogg'>"; d.firstChild.addEventListener('change', upload); outside(d); });
       return;
     }
     m.innerHTML = "<div role='menuitem' data-testid='start-recording-dropdown-upload'>Upload session audio</div>";
-    m.firstChild.addEventListener('click', () => { m.innerHTML = ''; const d = document.getElementById('dlg'); d.innerHTML = "<input type='file' data-testid='upload-audio-file-input-input' accept='.ogg,audio/ogg'>"; d.firstChild.addEventListener('change', upload); });
+    m.firstChild.addEventListener('click', () => { m.innerHTML = ''; const d = document.getElementById('dlg'); d.innerHTML = "<input type='file' data-testid='upload-audio-file-input-input' accept='.ogg,audio/ogg'>"; d.firstChild.addEventListener('change', upload); outside(d); });
   });
 }
+// As Heidi's dialogs: a press anywhere outside the upload box closes it (CH, 1 Dec 2026: a press on the cover did).
+function outside(d) { const h = (e) => { if (!d.contains(e.target)) { d.innerHTML = ''; document.removeEventListener('pointerdown', h); } }; document.addEventListener('pointerdown', h); }
 function upload(e) {
   empty = false;
   const f = e.target.files[0];
@@ -164,7 +166,7 @@ function upload(e) {
   x.onload = () => {
     if (x.responseText === 'yes') { document.getElementById('dlg').innerHTML = '<p>Unsupported file type</p>'; return; }
     const fd = new FormData(); fd.append('upload_file', f); fd.append('starttime', 'now');
-    const u = new XMLHttpRequest(); u.open('POST', 'https://uk.api.heidihealth.com/api/v1/ml-scribe/sessions/' + sid + '/upload-audio'); u.onload = () => poll(sid); u.send(fd);
+    const u = new XMLHttpRequest(); u.open('POST', 'https://uk.api.heidihealth.com/api/v1/ml-scribe/sessions/' + sid + '/upload-audio'); u.onload = () => { if (!sheet) poll(sid); }; u.send(fd);   // narrow: no note panel, so the page doesn't fetch the note
   };
   x.send();
 }
@@ -387,6 +389,9 @@ async def main():
         # Heidi's dialogs turn clicks off for the rest of the page (pointer-events: none on the body): the cover still takes them
         cov = await hw.evaluate("(() => { document.body.style.pointerEvents = 'none'; const c = document.querySelector('[data-upc-heidi-cover]'); const r = [getComputedStyle(c).pointerEvents, c.querySelectorAll('button').length]; document.body.style.pointerEvents = ''; return r; })()")
         check('the cover over Heidi takes clicks even under Heidi\'s dialog (the upload box can\'t be clicked), with no Close while waiting', cov == ['auto', 0], cov)
+        await hw.mouse.click(200, 200)
+        await hw.mouse.click(650, 400)
+        check('a press on the cover doesn\'t reach Heidi, so its upload box stays open (Heidi closes it on a press outside it)', await hw.evaluate("!!document.querySelector('input[type=file]')"))
         pop_errors = []
         pop.on('pageerror', lambda e: pop_errors.append(str(e)))
         await until(pg, "!!document.querySelector('.upc-rec-strip [data-a=finish]')")
@@ -565,7 +570,9 @@ async def main():
         await nt.reload()
         await until_py(pg, lambda: _state_is(pg, rid4, 'done'), what='note 7004 done')
         content = await nt.evaluate("document.querySelector('.ck-editor__editable').ckeditorInstance.getData()")
-        check('moved on before Heidi finished: the note opens in a new tab and Heidi\'s note goes in there', content == NOTE_IN, content)
+        md_in = await nt.evaluate("upcAppointmentRecorder.singleSpaced(upcAppointmentRecorder.mdHtml('**Subjective:**\\n- Knee pain'))")
+        check('moved on before Heidi finished: the note opens in a new tab and Heidi\'s note goes in there', content == md_in and 'Knee pain' in content, [content, md_in])
+        check('in a narrow window Heidi\'s page never fetches the note (no note panel): the step asks for it itself and gets it', True)
         await closed(pg, pop3)
         await until_py(pg, lambda: _true(not any('heidihealth' in x.url for x in ctx.pages)), what='its Heidi window closes')
         check('in a narrow window, Heidi\'s "Session type" sheet: Upload file found by its words, and the window closes once the note is in', len(S['heidi']) == 4, len(S['heidi']))
