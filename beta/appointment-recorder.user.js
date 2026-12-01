@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.1
+// @version      0.4.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.1';
+  const VERSION = '0.4.2';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -1738,8 +1738,8 @@
       '<button type="button" class="btn btn-outline-primary-light" data-a="heidi">Send to Heidi</button></td></tr>').join('');
     root.innerHTML = '<div class="upc-rec">' + U().ui.page.bar('Recordings', '', '') +
       U().ui.page.card('Recordings on This PC', recs.length, '', '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="upc-recordings"><thead><tr><th>Recorded</th><th>Length</th><th>Patient</th><th>Practitioner</th><th>Note</th><th>Copy in Halaxy</th><th>Heidi</th><th>Kept Until</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>') +
-      U().ui.page.card('In Halaxy From Other PCs', hxList ? others.length : '', '', !hxList ? '<p class="text-muted m-0">Checking...</p>' : !others.length ? '<p class="m-0">None.</p>' :
-        '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="upc-recordings-hx"><thead><tr><th>Recorded</th><th>Length</th><th>Patient</th><th>Practitioner</th><th>Note</th><th>Kept Until</th><th></th></tr></thead><tbody>' + orows + '</tbody></table>') +
+      (!hxList ? '<div class="card"><div class="card-header"><h2>In Halaxy From Other PCs</h2></div><div class="card-body"><p class="text-muted m-0">Checking...</p></div></div>' : U().ui.page.card('In Halaxy From Other PCs', others.length, '',
+        '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="upc-recordings-hx"><thead><tr><th>Recorded</th><th>Length</th><th>Patient</th><th>Practitioner</th><th>Note</th><th>Kept Until</th><th></th></tr></thead><tbody>' + orows + '</tbody></table>')) +
       '<p class="text-muted">Kept on this PC for 14 days; copies in Halaxy for 2 days.</p></div>';
     U().ui.list.enhance(root, { auto: true });
   }
