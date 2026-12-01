@@ -10,7 +10,7 @@ starter's items and the loader's panel.
 
 Run:  python3 tests/loader/test_starter.py
 """
-import asyncio, json, sys
+import asyncio, datetime, json, sys
 from pathlib import Path
 from playwright.async_api import async_playwright
 
@@ -113,7 +113,7 @@ async def main():
               and await pg.evaluate("JSON.parse(localStorage.getItem('tm:starter:loader')).indexOf('this is not javascript') < 0"), r)
         S['loader'] = LOADER
 
-        S['expires'] = '2026-12-01 00:00:00 UTC'
+        S['expires'] = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=10)).strftime('%Y-%m-%d 00:00:00 UTC')   # always within 30 days (a fixed date expired on 1 Dec 2026)
         await pg.evaluate("localStorage.setItem('tm:starter:checked', '0'); localStorage.setItem('tm:starter:expiryChecked', '0'); localStorage.setItem('upc-loader:lastCheck:stable', '0')")
         await load(2500)
         await pg.evaluate("localStorage.setItem('upc-loader:lastCheck:stable', '0')")

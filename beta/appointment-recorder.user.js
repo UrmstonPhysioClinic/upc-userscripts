@@ -349,12 +349,13 @@
       if (up.status !== 200) throw new Error('Heidi refused the recording (' + up.status + ').');
       say('Waiting for Heidi\'s note');
       // In a narrow window Heidi doesn't show the note, so its page never fetches it (CH, 1 Dec 2026: it was only picked up
-      // once the window was made bigger). After 15 seconds the step asks for it too, every 5, as Heidi's page does.
+      // once the window was made bigger). So the step asks for it itself, whatever the window's size: first 12 seconds after
+      // the upload (CH, 1 Dec 2026: Heidi takes a few seconds to read the audio and write the note), then every 5.
       const sid = (/\/sessions\/([^/]+)\/upload-audio/.exec(up.url) || [])[1] || session;
       const apiBase = new URL(up.url, location.href).origin;
       let asked = 0;
       const askNote = () => {
-        if (now() - t0 < 15e3 || now() - asked < 5e3) return;
+        if (now() - t0 < 12e3 || now() - asked < 5e3) return;
         asked = now();
         try {
           const x = new XMLHttpRequest();
