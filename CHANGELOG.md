@@ -1,5 +1,9 @@
 # Changelog
 
+## Appointment recorder 0.4.1, 1 Dec 2026 (beta)
+- Heidi's note is picked up in a narrow Heidi window (CH, 1 Dec 2026: only once the window was made bigger). There Heidi doesn't show the note, so its page never fetched it and the step never saw it. After 15 seconds of waiting the step asks Heidi for the note itself, every 5 seconds, the way Heidi's page does (its own headers and sign-in).
+- Presses on the cover over Heidi stay on it (CH: a press anywhere on it closed Heidi's upload box, which Heidi closes on a press outside it).
+
 ## Appointment recorder 0.4.0, Health check 1.1.68, 27 Nov 2026 (beta)
 - Recordings made on another PC (CH, 27 Nov 2026: a PC didn't know a recording for the note was already in Halaxy). The copies on the recordings organisation are read from its page in one request (each file's card shows its title and comments) and kept for two minutes for every tab on the PC; only those this PC doesn't have are shown.
   - Note page, when this PC has nothing for the note: "Recorded 45:01 on another PC", In Halaxy, with Continue Recording (within 12 hours), Send to Heidi and Download Recording.

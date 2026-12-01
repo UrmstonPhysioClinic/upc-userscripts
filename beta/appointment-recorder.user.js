@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.0
+// @version      0.4.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -97,7 +97,7 @@
   // Elements found by Heidi's own test labels (recon 25 Nov 2026; project doc heidi-recorder.md).
   function heidiSide() {
     const HALAXY = /^https:\/\/([a-z0-9-]+\.)*halaxy\.com$/;
-    const seen = { uploads: [], notes: [], failed: [] };   // Heidi's own answers: { at, url, status } and { at, url, note }
+    const seen = { uploads: [], notes: [], failed: [], api: null };   // Heidi's own answers: { at, url, status } and { at, url, note }
     let job = null;
     let active = null;     // what a wait belongs to (a recording's step, or getting ready): stopped with it
     let prepared = null;   // { session, input }: a new session with its upload box open, ready for the next recording
@@ -122,9 +122,13 @@
     };
     try {
       const XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.open = function (m, u) { this.__upcRec = [m, u]; return XO.apply(this, arguments); };
+      const XH = XMLHttpRequest.prototype.setRequestHeader;
+      XMLHttpRequest.prototype.open = function (m, u) { this.__upcRec = [m, u]; this.__upcHdr = {}; return XO.apply(this, arguments); };
+      XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (this.__upcHdr) this.__upcHdr[k] = v; return XH.apply(this, arguments); };
       XMLHttpRequest.prototype.send = function () {
         const x = this, i = x.__upcRec || [];
+        // How Heidi's page asks its API (its headers, sign-in), so the step can ask for the note the same way.
+        if (/\/ml-scribe\//.test(String(i[1] || '')) && !x.__upcOwn) seen.api = { headers: Object.assign({}, x.__upcHdr), cred: x.withCredentials, at: now() };
         x.addEventListener('loadend', () => { let t = ''; try { t = x.responseType === '' || x.responseType === 'text' ? x.responseText : x.responseType === 'json' ? JSON.stringify(x.response) : ''; } catch (e) { /* none */ } noted(i[1], i[0], x.status, t); });
         return XS.apply(this, arguments);
       };
@@ -132,6 +136,13 @@
       window.fetch = function (input, init) {
         const url = typeof input === 'string' ? input : (input && input.url) || '';
         const method = (init && init.method) || (input && input.method) || 'GET';
+        if (/\/ml-scribe\//.test(url)) {
+          try {
+            const h = {};
+            new Headers((init && init.headers) || (input && input.headers) || {}).forEach((v, k) => { h[k] = v; });
+            seen.api = { headers: h, cred: ((init && init.credentials) || (input && input.credentials)) === 'include', at: now() };
+          } catch (e) { /* as before */ }
+        }
         const p = F.apply(this, arguments);
         if (/\/ml-scribe\/sessions\//.test(url)) p.then((r) => { const ct = r.headers.get('content-type') || ''; if (/json/.test(ct)) r.clone().text().then((t) => noted(url, method, r.status, t)).catch(() => {}); else noted(url, method, r.status, ''); }, () => {});
         return p;
@@ -146,7 +157,13 @@
         cover = document.createElement('div');
         cover.setAttribute('data-upc-heidi-cover', '');
         cover.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:auto;background:rgba(255,255,255,.88);display:flex;align-items:center;justify-content:center;font:15px/1.5 system-ui,sans-serif;color:#2d2d35';
+        // Presses on the cover stay on it (CH, 1 Dec 2026: Heidi took one as a press outside its upload box and closed it).
+        ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'focusin', 'wheel'].forEach((ev) => cover.addEventListener(ev, (e) => {
+          e.stopPropagation();
+          if (ev === 'mousedown' || ev === 'pointerdown') e.preventDefault();   // focus stays where Heidi has it
+        }));
         cover.addEventListener('click', (e) => {
+          e.stopPropagation();
           const b = e.target.closest('button[data-a]');
           if (!b) return;
           if (b.dataset.a === 'stop') fail(new Error('Stopped in the Heidi window.'));
@@ -331,7 +348,27 @@
       }, 15 * 60e3, 'the upload');
       if (up.status !== 200) throw new Error('Heidi refused the recording (' + up.status + ').');
       say('Waiting for Heidi\'s note');
+      // In a narrow window Heidi doesn't show the note, so its page never fetches it (CH, 1 Dec 2026: it was only picked up
+      // once the window was made bigger). After 15 seconds the step asks for it too, every 5, as Heidi's page does.
+      const sid = (/\/sessions\/([^/]+)\/upload-audio/.exec(up.url) || [])[1] || session;
+      const apiBase = new URL(up.url, location.href).origin;
+      let asked = 0;
+      const askNote = () => {
+        if (now() - t0 < 15e3 || now() - asked < 5e3) return;
+        asked = now();
+        try {
+          const x = new XMLHttpRequest();
+          x.__upcOwn = true;
+          x.open('GET', apiBase + '/api/v2/ml-scribe/sessions/' + encodeURIComponent(sid) + '/consult-note');
+          if (seen.api) {
+            x.withCredentials = !!seen.api.cred;
+            Object.keys(seen.api.headers || {}).forEach((k) => { if (!/^content-(type|length)$/i.test(k)) x.setRequestHeader(k, seen.api.headers[k]); });
+          }
+          x.send();   // its answer is read by the watch above, as Heidi's own are
+        } catch (e) { /* asked again in 5 seconds */ }
+      };
       const n = await waitFor(() => {
+        askNote();
         // Heidi writes no note from a recording with too little speech (CH, 26 Nov 2026: "The transcript was too short to
         // create a note"): said at once rather than waiting.
         if (/transcript was too short/i.test((document.body && document.body.innerText) || '')) throw new Error('Heidi made no note: the recording was too short. Check the microphone and its sound level.');
@@ -1817,5 +1854,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
-  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
+  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, singleSpaced, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
 })();
