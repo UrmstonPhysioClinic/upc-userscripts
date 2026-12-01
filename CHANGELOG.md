@@ -4,6 +4,7 @@
 - Dictation (new, a trial; CH, 1 Dec 2026: dictate into the note with the ` key, as in Heidi). Patients > Dictation Test: choose a model (Moonshine Tiny or Base, Whisper Base or Small, English) and Load Model, then hold ` in the text box (or Hold to Dictate) and speak; letting go writes the words where the cursor was, and Results shows how long the speech was and how long writing took. A quick tap types `. Speech to text runs on this PC (Transformers.js 4.3.2 in a worker; each model downloads once from Hugging Face and is kept in Firefox's cache); no audio or text leaves the PC and there is no key (CH agreed to an on-PC model writing into the record). The microphone is the Appointment recorder's choice on the PC. If it is quick and accurate enough, the same goes into clinical notes next.
 - Appointment recorder: "In Halaxy From Other PCs" on Patients > Recordings says "Checking..." while Halaxy's copies are read (it said "None.").
 - Health check: knows the Dictation script.
+- Tests on GitHub: the browser install is tried up to 3 times (Ubuntu's package servers failed mid-download twice in an hour).
 
 ## Appointment recorder 0.4.1, 1 Dec 2026 (beta)
 - Heidi's note is picked up in a narrow Heidi window (CH, 1 Dec 2026: only once the window was made bigger). There Heidi doesn't show the note, so its page never fetched it and the step never saw it. From 12 seconds after the upload, the step asks Heidi for the note itself every 5 seconds, the way Heidi's page does (its own headers and sign-in), whatever the window's size.
