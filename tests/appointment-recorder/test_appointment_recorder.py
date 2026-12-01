@@ -377,12 +377,13 @@ async def main():
         await pg.click('.upc-rec-strip [data-a=start]')
         await idle(pg, 1000)
         pop = [x for x in ctx.pages if x is not pg and 'heidihealth' not in x.url][0]
+        check('not both windows at once: only the recorder\'s at first', len([x for x in ctx.pages if 'heidihealth' in x.url]) == 0, [x.url for x in ctx.pages])
         await until(pg, "!!document.querySelector('.upc-rec-strip [data-a=finish]')", timeout=30)
         await until_py(pg, lambda: _true(any('heidihealth' in x.url for x in ctx.pages)), what='Heidi\'s window')
         hw = [x for x in ctx.pages if 'heidihealth' in x.url][0]
         loads = S['heidi_loads']
         check('Start works even with a window of the recorder\'s name left on Heidi: it is brought back and used', len(ctx.pages) == 3 and pop.url.startswith('https://eu.halaxy.com/'), [x.url for x in ctx.pages])
-        check('Start also opens Heidi\'s window, so Heidi loads during the appointment', len([x for x in ctx.pages if 'heidihealth' in x.url]) == 1)
+        check('Start also opens Heidi\'s window, a moment after the recorder\'s (two at once came out at each other\'s size), so Heidi loads during the appointment', len([x for x in ctx.pages if 'heidihealth' in x.url]) == 1)
         READY = "(() => { const c = document.querySelector('[data-upc-heidi-cover]'); return !!document.querySelector('input[type=file][data-testid=upload-audio-file-input-input]') && !!c && /Ready for the recording/.test(c.textContent); })()"
         await until_py(pg, lambda: hw.evaluate(READY), what='Heidi ready')
         check('and gets Heidi ready meanwhile: a new session with Upload session audio open, waiting for the recording', True)

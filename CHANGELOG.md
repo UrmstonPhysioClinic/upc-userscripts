@@ -1,5 +1,8 @@
 # Changelog
 
+## Appointment recorder 0.4.3, 1 Dec 2026 (beta)
+- Start opens Heidi's window a moment (1.5 seconds) after the recorder's, not at the same instant (CH, 1 Dec 2026: on the PCs the two came out each at the other's size, a small Heidi window and a large recorder window with parts left unpainted). Needs pop-ups allowed for Halaxy; otherwise Finish opens Heidi as before.
+
 ## Dictation 0.1.0, Appointment recorder 0.4.2, Health check 1.1.69, 1 Dec 2026 (beta)
 - Dictation (new, a trial; CH, 1 Dec 2026: dictate into the note with the ` key, as in Heidi). Patients > Dictation Test: choose a model (Moonshine Tiny or Base, Whisper Base or Small, English) and Load Model, then hold ` in the text box (or Hold to Dictate) and speak; letting go writes the words where the cursor was, and Results shows how long the speech was and how long writing took. A quick tap types `. Speech to text runs on this PC (Transformers.js 4.3.2 in a worker; each model downloads once from Hugging Face and is kept in Firefox's cache); no audio or text leaves the PC and there is no key (CH agreed to an on-PC model writing into the record). The microphone is the Appointment recorder's choice on the PC. If it is quick and accurate enough, the same goes into clinical notes next.
 - Appointment recorder: "In Halaxy From Other PCs" on Patients > Recordings says "Checking..." while Halaxy's copies are read (it said "None.").
