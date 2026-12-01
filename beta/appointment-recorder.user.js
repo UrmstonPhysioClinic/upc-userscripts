@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.2
+// @version      0.4.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.2';
+  const VERSION = '0.4.3';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -1330,9 +1330,10 @@
     if (anyLive()) { U().ui.toast('Another appointment is being recorded on this PC.', { kind: 'warning' }); return; }
     const w = window.open('', WIN, 'popup=yes,width=540,height=460');
     if (!w) { U().ui.toast('Firefox blocked the recorder window. Allow pop-ups for Halaxy, then press Start Appointment again.', { kind: 'danger', ms: 0 }); return; }
-    // Heidi's window opened now, so Heidi loads during the appointment (CH, 26 Nov 2026); an open one is left as it is.
-    // Firefox may allow only one window per press unless pop-ups are allowed for Halaxy: then Finish opens it.
-    if (REC.heidi) { try { heidiWindow(); w.focus(); } catch (e) { /* at Finish */ } }
+    // Heidi's window opened too, so Heidi loads during the appointment (CH, 26 Nov 2026); an open one is left as it is.
+    // A moment after the recorder's, not with it (CH, 1 Dec 2026: two windows opened at once came out each at the
+    // other's size on the PCs, with parts left unpainted). Needs pop-ups allowed for Halaxy; otherwise Finish opens it.
+    if (REC.heidi) setTimeout(() => { try { heidiWindow(); } catch (e) { /* at Finish */ } }, 1500);
     if (!(await reclaim(w))) { try { w.close(); } catch (e) { /* fine */ } U().ui.toast('Close the other recorder or Heidi window, then press Start Appointment again.', { kind: 'danger', ms: 0 }); return; }
     if (w.__upcRecorder || w.__upcStarting) { w.focus(); return; }   // already recording (its report not seen yet)
     w.__upcStarting = true;
