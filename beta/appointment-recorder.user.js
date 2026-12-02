@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.4
+// @version      0.4.5
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.4';
+  const VERSION = '0.4.5';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -1579,31 +1579,74 @@
     return String(md || '').split(/\r?\n/).map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim())
       .map((l) => { const h = l.match(/^#{1,6}\s+(.*)$/); return '<p>' + (h ? '<strong>' + inline(h[1]) + '</strong>' : inline(l.replace(/^\s*[*•]\s+/, '- '))) + '</p>'; }).join('');
   }
-  // Single-spaced, as typed with Shift+Enter (CH, 26 Nov 2026: each line its own paragraph showed double-spaced in Halaxy):
-  // a section's lines go in one paragraph with line breaks; an empty line or a heading ("Plan:", or bold on its own)
-  // starts the next section's paragraph. Lists and headings of other kinds stay as they are.
-  function singleSpaced(html) {
-    const root = U().htmlDoc('<div>' + html + '</div>').body.firstElementChild;
+  // Heidi's note as lines (CH, 2 Dec 2026): each line of a paragraph, each list point ("- ", "1. ") and each heading
+  // is a line; an empty line is a gap, and every heading but the first has a gap before it. Headings are bold: a
+  // short line ending in a colon ("Subjective:", "Past medical history:"), a line that is all bold, or a heading
+  // element. Tables and the like are kept whole.
+  function noteLines(html) {
+    const D = U().htmlDoc('<div>' + html + '</div>');
+    const root = D.body.firstElementChild;
+    const items = [];
+    const allBold = (box) => { const ts = []; const w = D.createTreeWalker(box, 4); while (w.nextNode()) if (w.currentNode.textContent.trim()) ts.push(w.currentNode); return ts.length && ts.every((t) => { for (let e = t.parentNode; e && e !== box; e = e.parentNode) if (/^(STRONG|B)$/.test(e.tagName)) return true; return false; }); };
+    const add = (part, head) => {
+      const box = D.createElement('div');
+      box.innerHTML = part.trim();
+      const tx = U().clean(box.textContent.replace(/ /g, ' '));
+      if (!tx) { items.push({ gap: true }); return; }
+      const isHead = head || (/^[A-Za-z(][^:]{0,40}:$/.test(tx) && tx.split(' ').length <= 5) || (allBold(box) && tx.length < 60);
+      items.push({ line: isHead && !allBold(box) ? '<strong>' + box.innerHTML + '</strong>' : box.innerHTML, head: isHead });
+    };
+    const unwrap = (el) => el.innerHTML.replace(/<\/?p[^>]*>/gi, (m) => (/^<\//.test(m) ? '<br>' : '')).replace(/(<br\s*\/?>\s*)+$/i, '');
+    [...root.childNodes].forEach((n) => {
+      if (n.nodeType === 3) { if (n.textContent.trim()) add(esc(n.textContent.trim())); return; }
+      if (n.nodeType !== 1) return;
+      if (/^(P|DIV)$/.test(n.tagName)) { if (!U().clean(n.textContent)) items.push({ gap: true }); else n.innerHTML.split(/<br\s*\/?>/i).forEach((part) => add(part)); return; }
+      if (/^H[1-6]$/.test(n.tagName)) { add(n.innerHTML, true); return; }
+      if (/^(UL|OL)$/.test(n.tagName)) { [...n.children].filter((li) => li.tagName === 'LI').forEach((li, i) => unwrap(li).split(/<br\s*\/?>/i).forEach((part, j) => add((j ? '' : n.tagName === 'OL' ? (i + 1) + '. ' : '- ') + part))); return; }
+      items.push({ block: n.outerHTML });
+    });
+    const out = [];
+    items.forEach((it) => {
+      const last = out[out.length - 1];
+      if (it.gap) { if (last && !last.gap) out.push(it); return; }
+      if (it.head && last && !last.gap) out.push({ gap: true });
+      out.push(it);
+    });
+    while (out.length && out[out.length - 1].gap) out.pop();
+    return out;
+  }
+  // The editor's own single-spaced line (recon 2 Dec 2026): notes made from Dec 2026 use Halaxy's customParagraph,
+  // saved as div.ck-customParagraph, where Enter stays single-spaced; older notes have "Single space" in the paragraph
+  // menu, div.single-spacing. Found by asking the editor how it reads each.
+  function lineClass(ed) {
+    for (const [cls, name] of [['ck-customParagraph', 'customParagraph'], ['single-spacing', 'div']]) {
+      try {
+        const f = ed.data.toModel(ed.data.processor.toView('<div class="' + cls + '">A</div>'));
+        const c = f && f.getChild && f.getChild(0);
+        if (c && c.name === name) return cls;
+      } catch (e) { /* not this kind of editor */ }
+    }
+    return '';
+  }
+  // One single-spaced line per line, an empty one for a gap. With no such line in the editor, a section's lines go in
+  // one paragraph with line breaks (as typed with Shift+Enter; CH, 26 Nov 2026: a paragraph per line showed
+  // double-spaced), a gap or heading starting the next paragraph.
+  function singleSpaced(html, cls) {
+    const items = noteLines(html);
+    if (cls) return items.map((it) => it.block || '<div class="' + cls + '">' + (it.gap ? '&nbsp;' : it.line) + '</div>').join('');
     const out = [];
     let lines = [];
     const flush = () => { if (lines.length) out.push('<p>' + lines.join('<br>') + '</p>'); lines = []; };
-    const heading = (el) => { const tx = U().clean(el.textContent); return (tx.length < 60 && /:$/.test(tx)) || (!!tx && [...el.childNodes].every((c) => c.nodeType === 1 && /^(STRONG|B|U)$/.test(c.tagName))); };
-    [...root.childNodes].forEach((n) => {
-      if (n.nodeType === 3) { if (n.textContent.trim()) lines.push(esc(n.textContent.trim())); return; }
-      if (n.nodeType !== 1) return;
-      if (n.tagName === 'P') {
-        if (!U().clean(n.textContent)) { flush(); return; }
-        if (heading(n)) flush();
-        lines.push(n.innerHTML.trim());
-        return;
-      }
-      flush();
-      out.push(n.outerHTML);
+    items.forEach((it) => {
+      if (it.gap) { flush(); return; }
+      if (it.block) { flush(); out.push(it.block); return; }
+      if (it.head) flush();
+      lines.push(it.line);
     });
     flush();
     return out.join('');
   }
-  const noteHtml = (n) => singleSpaced((n.html && cleanHtml(n.html)) || mdHtml(n.markdown));
+  const noteHtml = (n, ed) => singleSpaced((n.html && cleanHtml(n.html)) || mdHtml(n.markdown), ed ? lineClass(ed) : '');
   const hasText = (ed) => !!U().clean(U().htmlDoc('<div>' + ed.getData() + '</div>').body.textContent.replace(/ /g, ' '));
   function askHow() {
     return new Promise((ok) => {
@@ -1648,7 +1691,7 @@
         setHeidi(r.id, { state: 'ready', text: 'Heidi\'s note is ready', error: 'The note is published, so Heidi\'s note can\'t go in. Revert it to draft, then press Add Heidi\'s Note.' });
         return;
       }
-      const html = noteHtml(cur.heidiNote);
+      const html = noteHtml(cur.heidiNote, ed);
       if (!html) { await dropNote(cur, 'failed', { error: 'Heidi\'s note came back empty.' }); return; }
       let how = 'replace';   // an empty note: nothing above Heidi's note
       if (hasText(ed)) {
@@ -1859,5 +1902,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
-  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, singleSpaced, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
+  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
 })();
