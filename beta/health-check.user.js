@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.70
+// @version      1.1.71
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.70';
+  const VERSION = '1.1.71';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -219,7 +219,7 @@
     },
     {
       id: 'editor', title: "Halaxy's text editor",
-      scripts: ['HTML source for emails', 'Auto-expanding text boxes', 'Appointment recorder'],
+      scripts: ['HTML source for emails', 'Auto-expanding text boxes', 'Appointment recorder', 'Dictation'],
       applies: () => !!document.querySelector('.ck-editor__editable'),
       test: () => {
         const ed = document.querySelector('.ck-editor__editable').ckeditorInstance;
@@ -235,6 +235,8 @@
         if (/\/note\/id\/\d+/.test(location.pathname)) {
           const reads = (cls) => { try { const c = ed.data.toModel(ed.data.processor.toView('<div class="' + cls + '">A</div>')).getChild(0); return c && c.name; } catch (e) { return ''; } };
           if (reads('ck-customParagraph') !== 'customParagraph' && reads('single-spacing') !== 'div') out.push('a single-spaced line in notes (div.ck-customParagraph or div.single-spacing)');
+          // Dictation keeps its place with a marker and draws its badge from the editor's view of it.
+          if (!(ed.model.markers && typeof ed.model.markers.get === 'function' && ed.editing && ed.editing.mapper && ed.editing.view && ed.editing.view.domConverter)) out.push('the editor\'s markers and view (Dictation)');
         }
         return out;
       },

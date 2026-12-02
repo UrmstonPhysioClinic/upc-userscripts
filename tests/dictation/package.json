@@ -1,0 +1,8 @@
+{
+  "name": "upc-dictation-tests",
+  "private": true,
+  "description": "CKEditor 5 at Halaxy's version (35.2.1), to test dictation into a clinical note against the real editor.",
+  "dependencies": {
+    "@ckeditor/ckeditor5-build-classic": "35.2.1"
+  }
+}
