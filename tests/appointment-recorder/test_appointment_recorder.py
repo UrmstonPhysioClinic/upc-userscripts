@@ -272,6 +272,10 @@ async def _true(v):
     return v
 
 
+async def _true_async(coro, test):
+    return test(await coro)
+
+
 async def _state_is(pg, rid, state):
     h = await heidi_state(pg, rid)
     return bool(h) and h.get('state') == state
@@ -609,6 +613,20 @@ async def main():
         check('Send to Heidi there: the recording is copied from Halaxy, sent as one Ogg file, and Heidi\'s note goes into the note', len(S['heidi']) == n_heidi + 1 and sent['type'] == 'audio/ogg' and sent['size'] > 2000, sent)
         await until(pc2, "/Heidi's note added/.test(document.querySelector('.upc-rec-strip').textContent)")
         check('and that PC then has it: "Heidi\'s note added"', True)
+        # Continue Recording after Heidi's note: Finish sends the whole recording to Heidi again (CH, 2 Dec 2026)
+        rid24 = await pc2.evaluate("upcAppointmentRecorder.db.recs().then((r) => r.find((x) => x.noteId === '7004').id)")
+        nf0 = len(S['files'])
+        await pc2.click('.upc-rec-strip [data-a=start]')
+        await until(pc2, "!!document.querySelector('.upc-rec-strip [data-a=finish]')", timeout=30)
+        gone = await heidi_state(pc2, rid24)
+        await idle(pc2, 15000)   # the whole recording is past the test's 3-minute limit (2 hours on the PCs): it finishes by itself
+        await files_until(pc2, nf0 + 1)
+        await until_py(pc2, lambda: heidi_state(pc2, rid24), what='the Heidi step again')
+        again = await heidi_state(pc2, rid24)
+        check('Continue Recording after Heidi\'s note: the old "note added" is cleared, and Finish sends the recording to Heidi again', gone is None and again and again.get('state') != 'done' and S['files'][-1]['title'].endswith('note 7004, part 2'), [gone, again, S['files'][-1]['title']])
+        await until_py(pc2, lambda: _true_async(heidi_state(pc2, rid24), lambda h: h and h.get('state') in ('failed', 'done', 'ready')), timeout=90, what='that step ends')
+        for x in [x for x in ctx2.pages if 'heidihealth' in x.url]:
+            await x.close()
         # Continue Recording on another PC: copied from Halaxy, carried on as part 2
         await pc2.goto('https://eu.halaxy.com/a/pr/555/patient/9003/clinical/category/note/id/7003')
         await until(pc2, "!!document.querySelector('.upc-rec-strip') && /on another PC/.test(document.querySelector('.upc-rec-strip').textContent)", timeout=30)

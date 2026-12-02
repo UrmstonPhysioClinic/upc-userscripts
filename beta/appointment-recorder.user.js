@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.3
+// @version      0.4.4
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.3';
+  const VERSION = '0.4.4';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -1341,6 +1341,9 @@
       try { st = Object.assign({}, st, { saved: await importRemote(st.remote) }); } catch (e) { w.__upcStarting = false; try { w.close(); } catch (x) { /* fine */ } throw e; }
     }
     const prev = st.saved && Date.now() - st.saved.startedAt < CONTINUE_MS && st.saved.status !== 'recording' ? st.saved : null;
+    // Carried on after Heidi's step: Finish sends the whole recording again (all its parts as one file) as a new Heidi
+    // session, and the note, which now has Heidi's first note, asks Replace, Add Below or Cancel (CH, 2 Dec 2026).
+    if (prev) { store.del('heidi:' + prev.id); if (prev.heidiNote) { delete prev.heidiNote; await db.putRec(prev); } }
     const facts = prev && prev.patient ? prev : await noteFacts(st.ids.noteId);
     const cfg = Object.assign({}, REC, { id: prev ? prev.id : 'r' + Date.now().toString(36), noteId: st.ids.noteId, patientId: st.ids.patientId,
       patient: facts.patient || '', practitioner: facts.practitioner || U().user.name(), noteDate: facts.noteDate || '', by: U().user.name(), device: savedMic() });
