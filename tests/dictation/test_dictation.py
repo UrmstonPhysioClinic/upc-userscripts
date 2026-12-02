@@ -109,6 +109,7 @@ async def main():
         await pg.reload()
         await pg.wait_for_selector('.upc-dict select.upc-dict-model', timeout=10000)
         check('the model choice is kept on this PC', await pg.evaluate("document.querySelector('select.upc-dict-model').value") == 'onnx-community/moonshine-base-ONNX')
+        check('the engine loads from https, not blob: (Halaxy\'s pages refuse scripts from blob: addresses)', 'T.env.useWasmCache = false;' in SCRIPT)
         check('no page errors', not errors, errors)
         await browser.close()
     print('\n' + ('All passed' if not FAILS else '%d failed' % len(FAILS)))
