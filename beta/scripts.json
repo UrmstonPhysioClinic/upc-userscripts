@@ -176,7 +176,7 @@
     {
       "file": "text-boxes.user.js",
       "name": "UPC Look: Auto-expanding text boxes (beta)",
-      "version": "1.3",
+      "version": "1.4",
       "was": "textarea-autogrow.user.js"
     },
     {

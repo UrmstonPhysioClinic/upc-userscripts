@@ -1,5 +1,8 @@
 # Changelog
 
+## Text boxes 1.4, 2 Dec 2026 (beta)
+- "- " lines in clinical notes (CH, 2 Dec 2026: kept as "- " text rather than the editor's bullets, so notes match the clinic's and Heidi's and survive copying into portals and reports), as in Task stamps' boxes: Enter on a "- " line starts the next with "- ", Enter on an empty "- " ends the list (the "- " goes), Shift+Enter is a plain new line, Backspace on an empty "- " takes it off. Lines after a line break count too. Only the note's own editor: not emails, letters or a pop-up's editor on the note page.
+
 ## Text boxes 1.3, Appointment recorder 0.4.5, Health check 1.1.70, 2 Dec 2026 (beta)
 - Text boxes: rich text editors everywhere in Halaxy show every toolbar button, wrapping onto a second row, instead of hiding some under "Show more items" (CH, 2 Dec 2026). The editor's grouping is switched off once it is made (CKEditor 35.2.1 can't be set up that way afterwards).
 - Text boxes: single spacing (CH, 2 Dec 2026). Halaxy has two kinds of note editor (recon 2 Dec 2026): notes made now use Halaxy's own line (customParagraph, saved as `div.ck-customParagraph`), already single-spaced; older notes have Single space / Double space in the paragraph menu (`div.single-spacing` / `p`), and there Enter after a single-spaced line gave a double-spaced one (the editor treats that menu as headings). Now Enter keeps it single (one step for Undo), and an empty editor of that kind starts single-spaced when typing starts. Text a note loads with is left as it is.

@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         UPC Look: Auto-expanding text boxes (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.3
+// @version      1.4
 // @upc-was      textarea-autogrow.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/text-boxes.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/text-boxes.user.js
-// @description  Makes multi-line text boxes and rich text editors in Halaxy grow to fit their content instead of scrolling; editors show every toolbar button and start single-spaced.
+// @description  Makes multi-line text boxes and rich text editors in Halaxy grow to fit their content instead of scrolling; editors show every toolbar button and start single-spaced; "- " lines carry on in clinical notes.
 // @match        https://*.halaxy.com/*
 // @run-at       document-start
 // @grant        none
@@ -165,16 +165,67 @@
     }
     ed.model.document.on('change:data', first);
   }
-  function setUpEditor(ed) {
+  // "- " lines in clinical notes (CH, 2 Dec 2026), as in Task stamps' boxes: Enter on a "- " line starts the next
+  // line with "- "; Enter on an empty "- " line ends the list (the "- " goes, leaving a plain line); Shift+Enter is a
+  // plain new line; Backspace on an empty "- " takes the "- " off. Only the note itself (not emails or letters, nor a
+  // pop-up's editor on the note page). A line is a block's text between line breaks (Shift+Enter) or its ends.
+  const notePage = () => /\/patient\/\d+\/clinical\/(category\/note\/id\/\d+|\d+\/?$)/.test(location.pathname);
+  function lineOf(block, offset) {
+    let start = 0, end = block.maxOffset;
+    for (const c of block.getChildren()) {
+      if (!c.is('element', 'softBreak')) continue;
+      if (c.startOffset < offset) start = c.endOffset;
+      else if (end === block.maxOffset) end = c.startOffset;
+    }
+    let text = '';
+    for (const c of block.getChildren()) {
+      if (c.is('$text') && c.endOffset > start && c.startOffset < end) text += c.data.slice(Math.max(0, start - c.startOffset), Math.min(c.offsetSize, end - c.startOffset));
+    }
+    return { start, end, text };
+  }
+  function dashLines(ed) {
+    const model = ed.model;
+    const enter = ed.commands.get('enter');
+    if (enter) enter.on('afterExecute', (evt, data) => {
+      const w = data && data.writer;
+      const pos = model.document.selection.getFirstPosition();
+      const block = pos && pos.parent;
+      const prev = block && block.previousSibling;
+      if (!w || !prev || !prev.is('element') || !model.schema.checkChild(block, '$text') || pos.offset !== 0) return;
+      const line = lineOf(prev, prev.maxOffset);
+      if (!/^-[ \t]/.test(line.text) && line.text !== '-') return;
+      if (/^-[ \t]*$/.test(line.text) && block.isEmpty) {   // an empty "- ": the list ends here
+        w.remove(block);
+        w.remove(w.createRange(w.createPositionAt(prev, line.start), w.createPositionAt(prev, line.end)));
+        w.setSelection(prev, line.start);
+        return;
+      }
+      w.insertText('- ', pos);
+    }, { priority: 'lowest' });
+    ed.editing.view.document.on('delete', (evt, data) => {
+      if (data.direction !== 'backward') return;
+      const sel = model.document.selection;
+      if (!sel.isCollapsed) return;
+      const pos = sel.getFirstPosition();
+      const line = lineOf(pos.parent, pos.offset);
+      if (pos.offset !== line.end || !/^-[ \t]+$/.test(line.text)) return;
+      model.change((w) => w.remove(w.createRange(w.createPositionAt(pos.parent, line.start), w.createPositionAt(pos.parent, line.end))));
+      data.preventDefault();
+      evt.stop();
+    }, { priority: 'high' });
+  }
+
+  function setUpEditor(ed, el) {
     if (!ed || editorsDone.has(ed)) return;
     editorsDone.add(ed);
     const go = () => {
       try { showAllButtons(ed); } catch (e) { console.warn('[upc-text-boxes] toolbar', e); }
       try { singleByDefault(ed); } catch (e) { console.warn('[upc-text-boxes] spacing', e); }
+      try { if (notePage() && el && !el.closest('.modal, .modal-dialog, .upc-dialog')) dashLines(ed); } catch (e) { console.warn('[upc-text-boxes] dashes', e); }
     };
     if (ed.state === 'ready') go(); else if (ed.once) ed.once('ready', go);
   }
-  const findEditors = () => document.querySelectorAll('.ck-editor__editable').forEach((el) => setUpEditor(el.ckeditorInstance));
+  const findEditors = () => document.querySelectorAll('.ck-editor__editable').forEach((el) => setUpEditor(el.ckeditorInstance, el));
 
   function start() {
     scan(document.body);
