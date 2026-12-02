@@ -1,5 +1,8 @@
 # Changelog
 
+## Dictation 0.1.1, 2 Dec 2026 (beta)
+- The speech model loads (CH, 2 Dec 2026: "no available backend found", a module from a blob: address). Halaxy's pages allow scripts only from https addresses, and Transformers.js loaded its engine from its own cached copy at a blob: address; that copy is now off, so the engine loads from jsDelivr. Models are still kept in Firefox's cache after their first download.
+
 ## Appointment recorder 0.4.3, 1 Dec 2026 (beta)
 - Start opens Heidi's window a moment (1.5 seconds) after the recorder's, not at the same instant (CH, 1 Dec 2026: on the PCs the two came out each at the other's size, a small Heidi window and a large recorder window with parts left unpainted). Needs pop-ups allowed for Halaxy; otherwise Finish opens Heidi as before.
 

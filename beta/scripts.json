@@ -65,7 +65,7 @@
     {
       "file": "dictation.user.js",
       "name": "UPC Patients: Dictation (beta)",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "file": "email-html.user.js",

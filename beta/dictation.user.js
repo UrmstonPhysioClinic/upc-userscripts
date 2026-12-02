@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Dictation (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.0
+// @version      0.1.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
@@ -33,7 +33,7 @@
   if (window.__hxDictation) return;
   window.__hxDictation = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
   const ROUTE = 'upc-dictation';
   const MENU_CLS = 'upc-dict-menu';
   const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -57,6 +57,10 @@ self.onmessage = async (e) => {
   try {
     const T = await import(m.lib);
     T.env.allowLocalModels = false;
+    // Halaxy's pages allow scripts only from https addresses, and its rule covers this worker: the engine's own cached copy
+    // is loaded from a blob: address, which is refused (CH, 2 Dec 2026: "no available backend found ... blob:"). Without
+    // that cache it loads from jsDelivr (https). The models are still kept in Firefox's cache.
+    T.env.useWasmCache = false;
     if (m.t === 'load') {
       if (current !== m.model || !pipe) {
         pipe = null;
