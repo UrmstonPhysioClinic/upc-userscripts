@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.69
+// @version      1.1.70
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.69';
+  const VERSION = '1.1.70';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -226,7 +226,17 @@
         if (!(ed && ed.data && typeof ed.data.get === 'function' && ed.ui && ed.ui.view)) return ['editor instance on .ck-editor__editable'];
         // Appointment recorder puts Heidi's note in through these (as a paste does).
         const ins = ed.model && typeof ed.model.insertContent === 'function' && typeof ed.model.change === 'function' && typeof ed.data.toModel === 'function' && ed.data.processor && typeof ed.data.processor.toView === 'function';
-        return ins ? [] : ['the editor\'s insertContent, toModel and processor.toView'];
+        if (!ins) return ['the editor\'s insertContent, toModel and processor.toView'];
+        const out = [];
+        // Text boxes shows every toolbar button by switching off the toolbar's grouping (CKEditor 35's _behavior).
+        const tb = ed.ui.view.toolbar, b = tb && tb._behavior;
+        if (tb && tb.options && tb.options.shouldGroupWhenFull && !(b && b.groupedItems && typeof b._ungroupFirstItem === 'function')) out.push('the toolbar\'s grouping of buttons');
+        // Appointment recorder puts Heidi's note in as the note's own single-spaced lines (recon 2 Dec 2026).
+        if (/\/note\/id\/\d+/.test(location.pathname)) {
+          const reads = (cls) => { try { const c = ed.data.toModel(ed.data.processor.toView('<div class="' + cls + '">A</div>')).getChild(0); return c && c.name; } catch (e) { return ''; } };
+          if (reads('ck-customParagraph') !== 'customParagraph' && reads('single-spacing') !== 'div') out.push('a single-spaced line in notes (div.ck-customParagraph or div.single-spacing)');
+        }
+        return out;
       },
     },
   ];

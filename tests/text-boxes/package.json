@@ -1,0 +1,8 @@
+{
+  "name": "upc-text-boxes-tests",
+  "private": true,
+  "description": "CKEditor 5 at Halaxy's version (35.2.1), to test the editor changes against the real editor.",
+  "dependencies": {
+    "@ckeditor/ckeditor5-build-classic": "35.2.1"
+  }
+}

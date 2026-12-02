@@ -183,7 +183,7 @@ lx.onload = () => { plain = /plain/.test(lx.responseText); sheet = /sheet/.test(
 lx.send();
 home();
 </script></body></html>"""
-NOTE_IN = '<p><strong><u>Subjective:</u></strong><br>- Knee pain<br>- Better on stairs</p><p>Plan:<br>- Squats</p>'   # single-spaced (CH, 26 Nov 2026)
+NOTE_IN = '<p><strong><u>Subjective:</u></strong><br>- Knee pain<br>- Better on stairs</p><p><strong>Plan:</strong><br>- Squats</p>'   # single-spaced (CH, 26 Nov 2026), headings bold (2 Dec)
 LIST_PAGE = ("<!doctype html><html><head><title>Patients | Halaxy</title></head><body>" + MENU +
              "<div id='headerWrapper'></div><div id='content'>Patient list</div><script>window.HkUser = { pracName: 'Cara Hale' }; window.Hk = { jwt: 'jwt-test' };</script></body></html>")
 ATTACH_POPUP = ("<form name='form' method='post' id='fileupload' class='js-file-edit-form' data-upload-url='/api/v2/practitioner/file/upload/files?_locale=1'>"
@@ -577,6 +577,17 @@ async def main():
         content = await nt.evaluate("document.querySelector('.ck-editor__editable').ckeditorInstance.getData()")
         md_in = await nt.evaluate("upcAppointmentRecorder.singleSpaced(upcAppointmentRecorder.mdHtml('**Subjective:**\\n- Knee pain'))")
         check('moved on before Heidi finished: the note opens in a new tab and Heidi\'s note goes in there', content == md_in and 'Knee pain' in content, [content, md_in])
+        # Halaxy's two kinds of note editor (recon 2 Dec 2026): each line in the editor's own single-spaced line.
+        kinds = await nt.evaluate('''() => { const R = upcAppointmentRecorder;
+          const ed = (reads) => ({ data: { processor: { toView: (h) => h }, toModel: (h) => { const m = h.match(/class="([^"]+)"/); return { getChild: () => ({ name: reads[m && m[1]] || 'paragraph' }) }; } } });
+          const note = { html: "<h3>Subjective</h3><ul><li><p>Knee pain</p></li><li>Better on stairs</li></ul><p>Objective:</p><p>- Squat 90&deg;</p><p></p><p></p><p><strong>Plan</strong></p><ol><li>Squats</li></ol>" };
+          return { newer: R.noteHtml(note, ed({ 'ck-customParagraph': 'customParagraph' })), older: R.noteHtml(note, ed({ 'single-spacing': 'div' })), other: R.noteHtml(note, ed({})),
+            fake: R.lineClass(document.querySelector('.ck-editor__editable').ckeditorInstance) }; }''')
+        L = lambda c, x: '<div class="%s">%s</div>' % (c, x)
+        want = lambda c: ''.join([L(c, '<strong>Subjective</strong>'), L(c, '- Knee pain'), L(c, '- Better on stairs'), L(c, '&nbsp;'), L(c, '<strong>Objective:</strong>'), L(c, '- Squat 90°'), L(c, '&nbsp;'), L(c, '<strong>Plan</strong>'), L(c, '1. Squats')])
+        check('a newer note: each line of Heidi\'s note is one of Halaxy\'s single-spaced lines (div.ck-customParagraph), headings bold, one empty line between sections, lists as "- " lines', kinds['newer'] == want('ck-customParagraph'), kinds['newer'])
+        check('an older note: the same with its "Single space" lines (div.single-spacing)', kinds['older'] == want('single-spacing'), kinds['older'])
+        check('an editor with neither: a paragraph per section, lines joined by line breaks, headings bold', kinds['other'] == '<p><strong>Subjective</strong><br>- Knee pain<br>- Better on stairs</p><p><strong>Objective:</strong><br>- Squat 90°</p><p><strong>Plan</strong><br>1. Squats</p>' and kinds['fake'] == '', kinds)
         check('in a narrow window Heidi\'s page never fetches the note (no note panel): the step asks for it itself and gets it', True)
         await closed(pg, pop3)
         await until_py(pg, lambda: _true(not any('heidihealth' in x.url for x in ctx.pages)), what='its Heidi window closes')

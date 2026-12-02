@@ -1,5 +1,11 @@
 # Changelog
 
+## Text boxes 1.3, Appointment recorder 0.4.5, Health check 1.1.70, 2 Dec 2026 (beta)
+- Text boxes: rich text editors everywhere in Halaxy show every toolbar button, wrapping onto a second row, instead of hiding some under "Show more items" (CH, 2 Dec 2026). The editor's grouping is switched off once it is made (CKEditor 35.2.1 can't be set up that way afterwards).
+- Text boxes: single spacing (CH, 2 Dec 2026). Halaxy has two kinds of note editor (recon 2 Dec 2026): notes made now use Halaxy's own line (customParagraph, saved as `div.ck-customParagraph`), already single-spaced; older notes have Single space / Double space in the paragraph menu (`div.single-spacing` / `p`), and there Enter after a single-spaced line gave a double-spaced one (the editor treats that menu as headings). Now Enter keeps it single (one step for Undo), and an empty editor of that kind starts single-spaced when typing starts. Text a note loads with is left as it is.
+- Appointment recorder: Heidi's note goes in as the note's own single-spaced lines, one per line, whichever kind of editor the note has (found by asking the editor how it reads each), with an empty line between sections. Section headings are bold: short lines ending in a colon ("Subjective:", "Past medical history:"), lines already all bold and headings. List points become "- " (or "1. ") lines, as the clinic writes them.
+- Health check: the editor check also looks for the toolbar's grouping (Text boxes) and, on notes, a single-spaced line the recorder can use.
+
 ## Appointment recorder 0.4.4, 2 Dec 2026 (beta)
 - Continue Recording after Heidi's note is in (CH, 2 Dec 2026): Finish now sends the whole recording to Heidi again, its parts joined as one file, as a new Heidi session, and the note, which already has Heidi's first note, asks Replace, Add Below or Cancel. Before, the old "Heidi's note added" stayed and the longer recording wasn't sent. In Halaxy the new part is added as ", part 2" beside the first.
 ## Dictation 0.1.1, 2 Dec 2026 (beta)
