@@ -1,5 +1,7 @@
 # Changelog
 
+## Appointment recorder 0.4.4, 2 Dec 2026 (beta)
+- Continue Recording after Heidi's note is in (CH, 2 Dec 2026): Finish now sends the whole recording to Heidi again, its parts joined as one file, as a new Heidi session, and the note, which already has Heidi's first note, asks Replace, Add Below or Cancel. Before, the old "Heidi's note added" stayed and the longer recording wasn't sent. In Halaxy the new part is added as ", part 2" beside the first.
 ## Dictation 0.1.1, 2 Dec 2026 (beta)
 - The speech model loads (CH, 2 Dec 2026: "no available backend found", a module from a blob: address). Halaxy's pages allow scripts only from https addresses, and Transformers.js loaded its engine from its own cached copy at a blob: address; that copy is now off, so the engine loads from jsDelivr. Models are still kept in Firefox's cache after their first download.
 
