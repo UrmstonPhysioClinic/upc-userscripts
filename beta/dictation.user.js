@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Dictation (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.1
+// @version      0.2.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
@@ -47,7 +47,7 @@
   if (window.__hxDictation) return;
   window.__hxDictation = true;
 
-  const VERSION = '0.2.1';
+  const VERSION = '0.2.2';
   const ROUTE = 'upc-dictation';
   const MENU_CLS = 'upc-dict-menu';
   const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -328,7 +328,11 @@ self.onmessage = async (e) => {
   async function mic() {
     if (stream && stream.getAudioTracks().some((t) => t.readyState === 'live')) return stream;
     const saved = U().storage('upc-rec:').get('mic', null);   // the Appointment recorder's choice on this PC
-    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+    // Firefox's call-style cleaning (echo cancelling, noise reduction, level evening): on unless "Sound cleaning" is
+    // unticked on this PC (0.2.2, CH, 2 Dec 2026: the room microphone sounds distant; to compare). Dictation only:
+    // the Appointment recorder opens its own.
+    const clean = store.get('clean', true);
+    const audio = { echoCancellation: clean, noiseSuppression: clean, autoGainControl: clean, channelCount: 1 };
     if (saved && saved.id) audio.deviceId = { exact: saved.id };
     try { stream = await navigator.mediaDevices.getUserMedia({ audio }); } catch (e) {
       if (!audio.deviceId) throw e;
@@ -647,7 +651,7 @@ self.onmessage = async (e) => {
       if (testing) { l.box.value = ''; l.at = { start: 0, end: 0 }; }
       insertAt(l.box, l.at, r.text);
       const text = tidy(r.text, '', '');
-      const row = { model: m.name + (r.vocab ? ', vocabulary' : ''), spoke: audio.seconds * 1000, wrote: r.ms, text: text || '(nothing heard)', heard: r.text, expected: testing, sound };
+      const row = { model: m.name + (r.vocab ? ', vocabulary' : '') + (store.get('clean', true) ? '' : ', no cleaning'), spoke: audio.seconds * 1000, wrote: r.ms, text: text || '(nothing heard)', heard: r.text, expected: testing, sound };
       if (usePrompt() && !r.vocab) state.vocabNote = 'Clinic vocabulary not used for the last result' + (r.why ? ': ' + r.why : '') + '.';
       else state.vocabNote = '';
       if (testing) {
@@ -697,7 +701,8 @@ self.onmessage = async (e) => {
         '<div class="upc-dict-row"><select class="form-control upc-dict-model">' + MODELS.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === m.id ? ' selected' : '') + '>' + esc(x.name + ', ' + x.size) + '</option>').join('') + '</select>' +
         '<button type="button" class="btn btn-outline-primary" data-a="load">Load Model</button>' +
         '<span class="text-muted" data-upc-dict-model-status></span></div>' +
-        '<div class="upc-dict-row"><label class="m-0"><input type="checkbox" data-upc-dict-vocab> Clinic vocabulary (Whisper)</label></div>' +
+        '<div class="upc-dict-row"><label class="m-0"><input type="checkbox" data-upc-dict-vocab> Clinic vocabulary (Whisper)</label>' +
+        '<label class="m-0"><input type="checkbox" data-upc-dict-clean> Sound cleaning</label></div>' +
         '<div data-upc-dict-vocab-note></div>' +
         '<div class="text-muted">Also used in clinical notes on this PC.</div></div></div>' +
       '<div class="card"><div class="card-header"><h2>Test Phrases</h2></div><div class="card-body" data-upc-dict-test></div></div>' +
@@ -738,6 +743,7 @@ self.onmessage = async (e) => {
       (r.sound ? '<button type="button" class="btn btn-outline-primary-light btn-sm" data-a="play" data-i="' + i + '">Play</button>' : '') + '</td></tr>').join('');
     q('[data-upc-dict-results]').innerHTML = U().ui.page.card('Results', state.results.length, '', '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th>Model</th><th>Spoke</th><th>Written In</th><th>Text</th><th>Heard</th><th>Right</th><th>Sound</th></tr></thead><tbody>' + rows + '</tbody></table>');
     q('[data-upc-dict-vocab]').checked = store.get('vocab', true);
+    q('[data-upc-dict-clean]').checked = store.get('clean', true);
     q('[data-upc-dict-vocab-note]').innerHTML = state.vocabNote ? '<div class="alert alert-warning upc-warn">' + esc(state.vocabNote) + '</div>' : '';
     renderStatus();
   }
@@ -782,6 +788,7 @@ self.onmessage = async (e) => {
   }
   function onChange(e) {
     if (e.target.matches('[data-upc-dict-vocab]')) { store.set('vocab', e.target.checked); render(); return; }
+    if (e.target.matches('[data-upc-dict-clean]')) { store.set('clean', e.target.checked); closeMic(); render(); return; }   // reopened with the new setting
     const sel = e.target.closest('select.upc-dict-model');
     if (!sel) return;
     store.set('model', sel.value);
