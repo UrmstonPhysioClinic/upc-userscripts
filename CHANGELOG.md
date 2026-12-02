@@ -1,5 +1,13 @@
 # Changelog
 
+## Dictation 0.2.0, Health check 1.1.71, 2 Dec 2026 (beta)
+- Dictation in clinical notes (CH, 2 Dec 2026). Hold ` where the words should go and speak, then let go. A badge over the note shows the place: a microphone while listening, an hourglass while writing. You can keep typing; the words go in at the badge as one step for Undo. Hold again before the last is written and it queues. A quick tap types `. This works in the note's own editor while it can be edited, not in emails, letters, pop-ups or a published note.
+- Whisper Base is the default model (CH's trial, 2 Dec 2026: the best anatomy, about 5 s each on a clinic PC). The model chosen on the Dictation Test page is used in notes on that PC. It loads when a note is first clicked into, on a PC that has dictated before, or at the first press, and is let go after 30 minutes unused.
+- Sound from 0.3 s before the key and 0.25 s after it is kept, so the first and last words aren't clipped. The microphone stays open 2 minutes after the last use, through an AudioContext instead of MediaRecorder.
+- Clinic words: the models' near misses of anatomy and physio terms are put right against a list ("iliac Christ" to iliac crest, "supraspinator" to supraspinatus, "extensor digitorum longer" to longus, "Mcmurrays" to McMurray's). Rules: at most a quarter of the letters differ, and one letter in short words; never a word's other form ("fibular", plurals); nothing with a number ("L5"). Opposites a letter apart (abductors and adductors) are both on the list, so neither becomes the other, and a word as near to two terms is left as heard. UK spellings (programme, paraesthesia, mobilisation). A short snippet loses its full stop, a snippet mid-sentence starts in lower case, and labels like [BLANK_AUDIO] are dropped.
+- Dictation Test: a Test Phrases card (14 phrases, said one at a time and scored), Scores per model (phrases, all right, words right, average time), and a Heard column showing what the model wrote before the clinic words.
+- Health check: on notes, the editor's markers and view that Dictation uses.
+
 ## Text boxes 1.4, 2 Dec 2026 (beta)
 - "- " lines in clinical notes (CH, 2 Dec 2026: kept as "- " text rather than the editor's bullets, so notes match the clinic's and Heidi's and survive copying into portals and reports), as in Task stamps' boxes: Enter on a "- " line starts the next with "- ", Enter on an empty "- " ends the list (the "- " goes), Shift+Enter is a plain new line, Backspace on an empty "- " takes it off. Lines after a line break count too. Only the note's own editor: not emails, letters or a pop-up's editor on the note page.
 

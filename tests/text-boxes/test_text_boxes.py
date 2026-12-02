@@ -73,7 +73,7 @@ async def main():
         pg = await ctx.new_page()
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
-        await ctx.route('https://eu.halaxy.com/ck.js', lambda r: r.fulfill(body=CK_JS, content_type='application/javascript'))
+        await ctx.route('https://eu.halaxy.com/ck.js', lambda r: r.fulfill(body=CK_JS, content_type='application/javascript; charset=utf-8'))
         await ctx.route('https://eu.halaxy.com/a/**', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
         await pg.goto('https://eu.halaxy.com/a/pr/555/note')
         await pg.wait_for_function('window.ready === true')
