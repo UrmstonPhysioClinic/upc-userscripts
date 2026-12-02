@@ -1,5 +1,8 @@
 # Changelog
 
+## Dictation 0.2.2, 2 Dec 2026 (beta)
+- "Sound cleaning" tick box on the Dictation Test page (on by default): off, dictation opens the microphone without Firefox's echo cancelling, noise reduction and level evening, to compare with the room microphone (CH, 2 Dec 2026: it sounds distant and mildly echoey; Clinic vocabulary took Whisper Base from 55% to 77% of words right, 8 of 14 phrases fully right). Results say ", no cleaning". Dictation only; recordings for Heidi are unchanged.
+
 ## Dictation 0.2.1, 2 Dec 2026 (beta)
 - CH's Test Phrases run with the consultation rooms' microphones (the way it will be used; his first trial used a headset): Whisper Base and Moonshine Base each got about 55% of words right, with the anatomy mostly wrong.
 - Clinic vocabulary (on by default; a tick box on the Dictation Test page): Whisper is given a list of likely terms before it writes (its prompt), which steers it to those spellings. Transformers.js has no prompt option for Whisper, so the starting tokens are passed to generate (`<|startofprev|>` words `<|startoftranscript|><|notimestamps|>`) and only what follows is decoded. If that fails, or the result repeats the list (three or more of its terms in order), the plain run is used; the page says so and the result's model shows ", vocabulary" when it was used. Moonshine has no prompt. In notes too.
