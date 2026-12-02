@@ -59,8 +59,11 @@ ENGINE = r"""
 window.__engineCalls = [];
 window.upcDictationEngine = {
   load: async (model, progress) => { __engineCalls.push(['load', model]); if (progress) progress({ status: 'progress', loaded: 10485760, total: 31457280 }); await new Promise((r) => setTimeout(r, 200)); return { ms: 1234, device: 'processor' }; },
-  run: async (pcm) => { __engineCalls.push(['run', pcm.length]); await new Promise((r) => setTimeout(r, window.__runDelay || 100)); const t = window.__texts && window.__texts.length ? window.__texts.shift() : (pcm.length > 1000 ? 'knee pain' : ''); return { text: t, ms: 100 }; },
+  run: async (pcm, opts) => { const prompt = (opts && opts.prompt) || ''; __engineCalls.push(['run', pcm.length, prompt]); await new Promise((r) => setTimeout(r, window.__runDelay || 100)); const t = window.__texts && window.__texts.length ? window.__texts.shift() : (pcm.length > 1000 ? 'knee pain' : ''); return { text: t, ms: 100, vocab: !!prompt && !window.__noVocab, why: prompt && window.__noVocab ? 'wrote the word list' : '' }; },
 };
+window.__played = [];
+const RealAudio = window.Audio;
+window.Audio = function (src) { __played.push(src); return { play: () => Promise.resolve(), pause() {}, src }; };
 """
 
 
@@ -143,6 +146,12 @@ async def test_page(browser):
     await pg.wait_for_function("document.querySelectorAll('[data-upc-dict-results] tbody tr').length === 3", timeout=10000)
     check('Hold to Dictate does the same with the mouse, at the cursor', await pg.evaluate("document.querySelector('textarea[data-upc-dict-box]').value") == 'Plan: knee pain. Review')
 
+    calls = await pg.evaluate("__engineCalls.filter((c) => c[0] === 'run').map((c) => c[2])")
+    check('Moonshine is given no vocabulary (it has no such thing)', calls and all(c == '' for c in calls), calls)
+    await pg.click('[data-a=play]')
+    pl = await pg.evaluate("[__played.length, __played[0] && __played[0].slice(0, 5)]")
+    check('Play plays exactly what the model was given', pl == [1, 'blob:'], pl)
+
     # Test Phrases
     await pg.click('[data-a=test]')
     ph = await pg.evaluate("[document.querySelector('[data-upc-dict-test]').textContent, document.querySelector('.upc-dict-phrase').textContent]")
@@ -176,6 +185,30 @@ async def test_page(browser):
     check('clinic words: names written as the term is; everyday words left alone', fx[9:12] == ["McMurray's positive", 'This is a test dictation', 'Maybe I could cry'], fx[9:12])
     check('the words as they go in: lower case mid-sentence and no full stop on a short snippet; labels like [BLANK_AUDIO] dropped; a sentence kept as it is',
           fx[12:] == [' iliac crest', '', 'The patient reports pain on stairs.'], fx[12:])
+
+    # Whisper with the clinic vocabulary
+    await pg.select_option('select.upc-dict-model', 'Xenova/whisper-base.en')
+    await pg.evaluate("__engineCalls.length = 0")
+    await pg.click('textarea[data-upc-dict-box]')
+    await hold(pg, 0.6)
+    await pg.wait_for_function("document.querySelectorAll('[data-upc-dict-results] tbody tr').length === 7", timeout=10000)
+    v = await pg.evaluate("[__engineCalls.filter((c) => c[0] === 'run').map((c) => c[2]), document.querySelector('[data-upc-dict-results] tbody tr').cells[0].textContent, document.querySelector('[data-upc-dict-vocab]').checked]")
+    check('Whisper is given the clinic vocabulary first (on to start with), and the result says so', len(v[0]) == 1 and 'supraspinatus' in v[0][0].lower() and 'talofibular' in v[0][0] and v[1] == 'Whisper Base (English), vocabulary' and v[2], v)
+    await pg.evaluate("window.__noVocab = true")
+    await hold(pg, 0.6)
+    await pg.wait_for_function("document.querySelectorAll('[data-upc-dict-results] tbody tr').length === 8", timeout=10000)
+    v = await pg.evaluate("[document.querySelector('[data-upc-dict-results] tbody tr').cells[0].textContent, document.querySelector('[data-upc-dict-vocab-note]').textContent]")
+    check('when the vocabulary run is thrown away, the plain run is used and the page says why', v == ['Whisper Base (English)', 'Clinic vocabulary not used for the last result: wrote the word list.'], v)
+    await pg.evaluate("window.__noVocab = false; __engineCalls.length = 0")
+    await pg.click('[data-upc-dict-vocab]')
+    await pg.click('textarea[data-upc-dict-box]')
+    await hold(pg, 0.6)
+    await pg.wait_for_function("document.querySelectorAll('[data-upc-dict-results] tbody tr').length === 9", timeout=10000)
+    v = await pg.evaluate("[__engineCalls.filter((c) => c[0] === 'run').map((c) => c[2]), document.querySelector('[data-upc-dict-results] tbody tr').cells[0].textContent]")
+    check('Clinic vocabulary off: Whisper is given none', v == [[''], 'Whisper Base (English)'], v)
+    check('"lumber flexion" is lumbar in notes', await pg.evaluate("upcDictation.fixTerms('Reduced lumber flexion')") == 'Reduced lumbar flexion')
+    await pg.click('[data-upc-dict-vocab]')
+    await pg.select_option('select.upc-dict-model', 'onnx-community/moonshine-base-ONNX')
 
     await pg.reload()
     await pg.wait_for_selector('.upc-dict select.upc-dict-model', timeout=10000)
@@ -211,6 +244,8 @@ async def test_note(browser):
     check('the words go in where the key was held, even after typing on', d == '<p>Plan: knee pain today</p>', d)
     load = await pg.evaluate("__engineCalls.filter((c) => c[0] === 'load').map((c) => c[1])")
     check('notes use Whisper Base unless another model is chosen on the PC', load == ['Xenova/whisper-base.en'], load)
+    pr = await pg.evaluate("__engineCalls.filter((c) => c[0] === 'run').map((c) => c[2])")
+    check('... with the clinic vocabulary', len(pr) == 1 and 'Supraspinatus' in pr[0], pr)
 
     await pg.keyboard.press('Control+z')
     d = await data()

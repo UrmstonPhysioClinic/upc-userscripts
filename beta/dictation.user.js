@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Dictation (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.0
+// @version      0.2.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
@@ -36,6 +36,8 @@
  *    "extensor digitorum longer") are put right against a list of terms, by spelling distance (at most a quarter of
  *    the letters, and one letter in short words), never a plural for a singular. UK spellings. Short snippets lose a
  *    full stop at the end, and a snippet in the middle of a sentence starts in lower case.
+ *  - Clinic vocabulary (0.2.1): Whisper is given a list of likely words first (see PROMPT). Play on each test result
+ *    plays exactly what the model was given (CH tested with the consultation rooms' microphones, 2 Dec 2026).
  *  - The model loads when a note's editor is first clicked into on a PC that has dictated before, otherwise at the
  *    first press; it is let go after 30 minutes without use.
  *  - Tests replace the engine with window.upcDictationEngine ({ load(model, progress), run(pcm) }).
@@ -45,7 +47,7 @@
   if (window.__hxDictation) return;
   window.__hxDictation = true;
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const ROUTE = 'upc-dictation';
   const MENU_CLS = 'upc-dict-menu';
   const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -92,14 +94,14 @@
     'calcaneus', 'talus', 'navicular', 'cuboid', 'patella', 'sacrum', 'coccyx', 'pelvis', 'symphysis pubis',
     'abdominals', 'transversus abdominis', 'diaphragm', 'oedema', 'effusion', 'crepitus', 'orthopaedic', 'physiotherapy',
     // real words near a term above, so they are never 'put right' into it
-    'trapezium', 'trapezoid', 'scaphoid', 'pelvic', 'fibular', 'tibial', 'femoral', 'humeral', 'clavicular', 'sacral', 'lumber',
+    'trapezium', 'trapezoid', 'scaphoid', 'pelvic', 'fibular', 'tibial', 'femoral', 'humeral', 'clavicular', 'sacral',
     // opposites a letter or two apart: each is a term, so neither is ever turned into the other
     'abductor', 'abductors', 'adductor', 'abduction', 'adduction', 'flexors', 'extensors', 'flexion', 'extension',
     'supinator', 'pronator', 'supination', 'pronation', 'inversion', 'eversion', 'dorsiflexion', 'plantarflexion',
     'internal rotation', 'external rotation', 'anterior', 'posterior', 'superior', 'inferior', 'proximal', 'distal',
     'ipsilateral', 'contralateral', 'unilateral', 'bilateral', 'hyperextension', 'hyperflexion', 'subluxation',
     'dislocation', 'hypertonic', 'hypotonic', 'hypermobile', 'hypomobile', 'hypertrophy', 'hypotrophy', 'atrophy'];
-  const SPELL = { program: 'programme', programs: 'programmes', paresthesia: 'paraesthesia', paresthesias: 'paraesthesia',
+  const SPELL = { lumber: 'lumbar', program: 'programme', programs: 'programmes', paresthesia: 'paraesthesia', paresthesias: 'paraesthesia',
     paraesthesias: 'paraesthesia', mobilization: 'mobilisation', mobilizations: 'mobilisations', mobilize: 'mobilise',
     mobilized: 'mobilised', mobilizing: 'mobilising', edema: 'oedema', orthopedic: 'orthopaedic', orthopedics: 'orthopaedics',
     stabilization: 'stabilisation', stabilize: 'stabilise', minimize: 'minimise', recognize: 'recognise', localized: 'localised',
@@ -181,9 +183,47 @@
     return lead + t + trail;
   }
 
+  // Whisper is given the words it is likely to hear before it writes (its "prompt"), which steers it to those spellings
+  // (CH's test with the consultation rooms' microphones, 2 Dec 2026: anatomy was mostly wrong without it). Moonshine has
+  // no such thing. A prompt can make Whisper write a listed word that wasn't said, so a result that repeats the list is
+  // thrown away and the plain run used; the test page shows which each result used. Off with "Clinic vocabulary".
+  const PROMPT = 'Physiotherapy notes. Supraspinatus, infraspinatus, subscapularis, teres minor, rotator cuff, deltoid, ' +
+    'upper trapezius, levator scapulae, rhomboids, latissimus dorsi, pectoralis minor, long head of biceps, ' +
+    'common extensor origin, lateral epicondyle, sternocleidomastoid, erector spinae, multifidus, quadratus lumborum, ' +
+    'iliopsoas, gluteus medius, gluteus maximus, piriformis, tensor fasciae latae, iliotibial band, hamstrings, ' +
+    'quadriceps, vastus medialis, adductors, abductors, gastrocnemius, soleus, Achilles, tibialis posterior, ' +
+    'extensor digitorum longus, plantar fasciitis, iliac crest, greater trochanter, sacroiliac joint, ' +
+    'acromioclavicular joint, glenohumeral, subacromial, patellofemoral, patellar tendinopathy, tendinopathy, ' +
+    'anterior cruciate ligament, meniscus, anterior talofibular ligament, thoracic, lumbar, cervical, paraesthesia, ' +
+    'dermatome, radiculopathy, sciatica, Hawkins-Kennedy, empty can, slump test, straight leg raise, flexion, ' +
+    'extension, abduction, dorsiflexion, isometric, eccentric, mobilisation, exercise programme.';
+  const usePrompt = () => store.get('vocab', true) && /whisper/i.test(modelInfo().id);
+
   // ---------------------------------------------------------------- the engine (a worker running Transformers.js)
   const WORKER = `
 let pipe = null, current = '';
+// Whisper with words before it: <|startofprev|> the words <|startoftranscript|> <|notimestamps|>, then decode only what
+// comes after. Transformers.js has no prompt option for Whisper, but generate takes the starting tokens.
+async function prompted(pcm, prompt) {
+  const tk = pipe.tokenizer;
+  const one = (s) => { const ids = tk.encode(s, { add_special_tokens: false }); return ids.length === 1 ? Number(ids[0]) : null; };
+  const prev = one('<|startofprev|>'), sot = one('<|startoftranscript|>'), nots = one('<|notimestamps|>');
+  if (prev == null || sot == null || nots == null) return { text: null, why: 'no prompt tokens' };
+  const words = tk.encode(' ' + prompt, { add_special_tokens: false }).map(Number).slice(-200);
+  const ids = [prev].concat(words, [sot, nots]);
+  const feats = await pipe.processor(pcm);
+  const out = await pipe.model.generate({ inputs: feats.input_features, decoder_input_ids: ids, max_new_tokens: 128 });
+  const seq = (out.sequences || out).tolist()[0].map(Number);
+  const at = seq.lastIndexOf(sot);
+  const text = String(tk.decode(seq.slice(at + 1), { skip_special_tokens: true })).trim();
+  // the list written back (a run of its words in order) instead of what was said
+  const low = prompt.toLowerCase();
+  const parts = text.toLowerCase().split(/[,.]\s*/).filter((x) => x.length > 3);
+  let run = 0, most = 0;
+  parts.forEach((x) => { run = low.includes(x) ? run + 1 : 0; most = Math.max(most, run); });
+  if (most >= 3) return { text: null, why: 'wrote the word list' };
+  return { text };
+}
 self.onmessage = async (e) => {
   const m = e.data;
   try {
@@ -208,8 +248,13 @@ self.onmessage = async (e) => {
     }
     if (m.t === 'run') {
       const t0 = performance.now();
-      const out = await pipe(m.pcm);
-      self.postMessage({ t: 'text', text: String((out && out.text) || '').trim(), ms: performance.now() - t0 });
+      let r = null;
+      if (m.prompt && /whisper/i.test(current)) {
+        try { r = await prompted(m.pcm, m.prompt); } catch (err) { r = { text: null, why: String((err && err.message) || err) }; }
+      }
+      let text = r && r.text;
+      if (text == null) { const out = await pipe(m.pcm); text = String((out && out.text) || '').trim(); }
+      self.postMessage({ t: 'text', text, ms: performance.now() - t0, vocab: !!(r && r.text != null), why: (r && r.why) || '' });
     }
   } catch (err) {
     self.postMessage({ t: 'error', error: String((err && err.message) || err) });
@@ -237,7 +282,7 @@ self.onmessage = async (e) => {
     });
     return {
       load: (model, progress) => { onProgress = progress; return ask({ t: 'load', model }); },
-      run: (pcm) => ask({ t: 'run', pcm }, [pcm.buffer]),
+      run: (pcm, opts) => ask({ t: 'run', pcm, prompt: (opts && opts.prompt) || '' }, [pcm.buffer]),
       stop: () => { if (w) w.terminate(); w = null; },
     };
   }
@@ -260,10 +305,10 @@ self.onmessage = async (e) => {
     const job = queue.then(async () => {
       await ensureModel();
       const t0 = performance.now();
-      const r = await getEngine().run(pcm);
+      const r = await getEngine().run(pcm, { prompt: usePrompt() ? PROMPT : '' });
       model.lastUse = Date.now();
       idleLater();
-      return { text: r.text || '', ms: performance.now() - t0 };
+      return { text: r.text || '', ms: performance.now() - t0, vocab: !!r.vocab, why: r.why || '' };
     });
     queue = job.catch(() => {});
     return job;
@@ -531,7 +576,7 @@ self.onmessage = async (e) => {
   }
 
   const page = { root: null, unmount: null };
-  const state = { status: '', error: '', listening: null, writing: 0, results: [], test: -1 };
+  const state = { status: '', error: '', listening: null, writing: 0, results: [], test: -1, vocabNote: '' };
 
   async function loadModel() {
     const m = modelInfo();
@@ -597,11 +642,14 @@ self.onmessage = async (e) => {
       const k = await l.ready.catch(() => null);
       if (!k) return;
       const audio = await finish(k);
+      const sound = audio.pcm.slice(0);   // the engine takes the samples; this copy is for Play
       const r = await transcribe(audio.pcm);
       if (testing) { l.box.value = ''; l.at = { start: 0, end: 0 }; }
       insertAt(l.box, l.at, r.text);
       const text = tidy(r.text, '', '');
-      const row = { model: m.name, spoke: audio.seconds * 1000, wrote: r.ms, text: text || '(nothing heard)', heard: r.text, expected: testing };
+      const row = { model: m.name + (r.vocab ? ', vocabulary' : ''), spoke: audio.seconds * 1000, wrote: r.ms, text: text || '(nothing heard)', heard: r.text, expected: testing, sound };
+      if (usePrompt() && !r.vocab) state.vocabNote = 'Clinic vocabulary not used for the last result' + (r.why ? ': ' + r.why : '') + '.';
+      else state.vocabNote = '';
       if (testing) {
         row.score = score(testing, text);
         state.test = state.test + 1 < PHRASES.length ? state.test + 1 : -1;
@@ -617,6 +665,24 @@ self.onmessage = async (e) => {
     }
   }
 
+  // 16 kHz samples as a WAV file, to hear exactly what the model was given.
+  function wav(pcm) {
+    const b = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); b.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+    b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 16000, true); b.setUint32(28, 32000, true);
+    b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+    return new Blob([b.buffer], { type: 'audio/wav' });
+  }
+  let player = null;
+  function play(i) {
+    const r = state.results[i];
+    if (!r || !r.sound) return;
+    if (player) { player.pause(); URL.revokeObjectURL(player.src); }
+    player = new Audio(URL.createObjectURL(wav(r.sound)));
+    player.play().catch(() => {});
+  }
   function statusHtml() {
     if (state.listening) return state.listening.live ? U().ui.page.pill('Listening', 'warn') : U().ui.page.pill('Starting...', 'wait');
     if (state.writing) return U().ui.page.pill('Writing...', 'wait');
@@ -631,6 +697,8 @@ self.onmessage = async (e) => {
         '<div class="upc-dict-row"><select class="form-control upc-dict-model">' + MODELS.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === m.id ? ' selected' : '') + '>' + esc(x.name + ', ' + x.size) + '</option>').join('') + '</select>' +
         '<button type="button" class="btn btn-outline-primary" data-a="load">Load Model</button>' +
         '<span class="text-muted" data-upc-dict-model-status></span></div>' +
+        '<div class="upc-dict-row"><label class="m-0"><input type="checkbox" data-upc-dict-vocab> Clinic vocabulary (Whisper)</label></div>' +
+        '<div data-upc-dict-vocab-note></div>' +
         '<div class="text-muted">Also used in clinical notes on this PC.</div></div></div>' +
       '<div class="card"><div class="card-header"><h2>Test Phrases</h2></div><div class="card-body" data-upc-dict-test></div></div>' +
       '<div class="card"><div class="card-header"><h2>Try It</h2></div><div class="card-body">' +
@@ -665,9 +733,12 @@ self.onmessage = async (e) => {
       : '<div class="upc-dict-row"><span class="text-muted">Phrase ' + (state.test + 1) + ' of ' + PHRASES.length + '</span></div><div class="upc-dict-phrase">' + esc(PHRASES[state.test]) + '</div>' +
         '<div class="upc-dict-row"><button type="button" class="btn btn-outline-primary-light" data-a="skip">Skip</button><button type="button" class="btn btn-outline-primary-light" data-a="stop">Stop Test</button></div>';
     q('[data-upc-dict-scores]').innerHTML = scoresHtml();
-    const rows = state.results.map((r) => '<tr><td>' + esc(r.model) + '</td><td>' + esc(secs(r.spoke)) + '</td><td>' + esc(secs(r.wrote)) + '</td><td>' + esc(r.text) + '</td><td>' + esc(r.heard !== r.text ? r.heard : '') + '</td><td>' +
-      (r.score ? (r.score.right === r.score.of ? '<span class="upc-ok">Yes</span>' : '<span class="upc-warn">' + r.score.right + ' of ' + r.score.of + ' words</span>') : '') + '</td></tr>').join('');
-    q('[data-upc-dict-results]').innerHTML = U().ui.page.card('Results', state.results.length, '', '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th>Model</th><th>Spoke</th><th>Written In</th><th>Text</th><th>Heard</th><th>Right</th></tr></thead><tbody>' + rows + '</tbody></table>');
+    const rows = state.results.map((r, i) => '<tr><td>' + esc(r.model) + '</td><td>' + esc(secs(r.spoke)) + '</td><td>' + esc(secs(r.wrote)) + '</td><td>' + esc(r.text) + '</td><td>' + esc(r.heard !== r.text ? r.heard : '') + '</td><td>' +
+      (r.score ? (r.score.right === r.score.of ? '<span class="upc-ok">Yes</span>' : '<span class="upc-warn">' + r.score.right + ' of ' + r.score.of + ' words</span>') : '') + '</td><td>' +
+      (r.sound ? '<button type="button" class="btn btn-outline-primary-light btn-sm" data-a="play" data-i="' + i + '">Play</button>' : '') + '</td></tr>').join('');
+    q('[data-upc-dict-results]').innerHTML = U().ui.page.card('Results', state.results.length, '', '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th>Model</th><th>Spoke</th><th>Written In</th><th>Text</th><th>Heard</th><th>Right</th><th>Sound</th></tr></thead><tbody>' + rows + '</tbody></table>');
+    q('[data-upc-dict-vocab]').checked = store.get('vocab', true);
+    q('[data-upc-dict-vocab-note]').innerHTML = state.vocabNote ? '<div class="alert alert-warning upc-warn">' + esc(state.vocabNote) + '</div>' : '';
     renderStatus();
   }
   function renderStatus() {
@@ -707,8 +778,10 @@ self.onmessage = async (e) => {
     if (a.dataset.a === 'test') { state.test = 0; render(); box.focus(); }
     if (a.dataset.a === 'skip') { state.test = state.test + 1 < PHRASES.length ? state.test + 1 : -1; render(); box.focus(); }
     if (a.dataset.a === 'stop') { state.test = -1; render(); }
+    if (a.dataset.a === 'play') play(Number(a.dataset.i));
   }
   function onChange(e) {
+    if (e.target.matches('[data-upc-dict-vocab]')) { store.set('vocab', e.target.checked); render(); return; }
     const sel = e.target.closest('select.upc-dict-model');
     if (!sel) return;
     store.set('model', sel.value);

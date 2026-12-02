@@ -1,5 +1,11 @@
 # Changelog
 
+## Dictation 0.2.1, 2 Dec 2026 (beta)
+- CH's Test Phrases run with the consultation rooms' microphones (the way it will be used; his first trial used a headset): Whisper Base and Moonshine Base each got about 55% of words right, with the anatomy mostly wrong.
+- Clinic vocabulary (on by default; a tick box on the Dictation Test page): Whisper is given a list of likely terms before it writes (its prompt), which steers it to those spellings. Transformers.js has no prompt option for Whisper, so the starting tokens are passed to generate (`<|startofprev|>` words `<|startoftranscript|><|notimestamps|>`) and only what follows is decoded. If that fails, or the result repeats the list (three or more of its terms in order), the plain run is used; the page says so and the result's model shows ", vocabulary" when it was used. Moonshine has no prompt. In notes too.
+- Play on each test result plays exactly what the model was given (16 kHz), to judge the microphone's sound.
+- "lumber" is now put right to "lumbar" (0.2.0 had it on the list of real words to leave alone).
+
 ## Dictation 0.2.0, Health check 1.1.71, 2 Dec 2026 (beta)
 - Dictation in clinical notes (CH, 2 Dec 2026). Hold ` where the words should go and speak, then let go. A badge over the note shows the place: a microphone while listening, an hourglass while writing. You can keep typing; the words go in at the badge as one step for Undo. Hold again before the last is written and it queues. A quick tap types `. This works in the note's own editor while it can be edited, not in emails, letters, pop-ups or a published note.
 - Whisper Base is the default model (CH's trial, 2 Dec 2026: the best anatomy, about 5 s each on a clinic PC). The model chosen on the Dictation Test page is used in notes on that PC. It loads when a note is first clicked into, on a PC that has dictated before, or at the first press, and is let go after 30 minutes unused.
