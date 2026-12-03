@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.92
+// @version      0.1.93
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.92';
+  const VERSION = '0.1.93';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -1375,6 +1375,32 @@
         };
         out.push(line);
         last = line;
+      });
+      return out;
+    },
+    // Every referral dated from `start` (dd-Mon-yyyy; Halaxy's Contact > Referral report, type 14; capture 3 Dec 2026).
+    // Columns: Patient (link /patient/:linkPaGId), Referrer, Practice Name, Recipient, Funder ("Bupa", "AXA Health",
+    // "3rd Party Funded"), Referral Type ("WPA", "Premier Rehab", or blank), Referral Date, Expiry Date (may be blank),
+    // Status, Limit ("2 / 5 appointments attended", or "8 appointments attended" with no limit; the used count includes
+    // what the clinic adds by hand), Patient Status, GBP Limit.
+    // Returns [{ patientId, funder, type, date, expiry (ms or null), used, limit (or null) }].
+    async referrals(start) {
+      const p = new URLSearchParams([['type', '14'], ['referralDateStart', start], ['referralDateStop', ''], ['start', ''], ['stop', ''],
+        ['referralLimitType', 'appointment'], ['referralLimitOperator', ''], ['referralLimit', ''], ['appointmentSource', '0'], ['clicked', String(Date.now())]]);
+      const { names, grid } = await reportTable('/report/referral/0?' + p.toString(), 'Referral');
+      const col = (n) => names.indexOf(n);
+      const missing = ['Patient', 'Funder', 'Referral Type', 'Referral Date', 'Expiry Date', 'Limit'].filter((n) => col(n) < 0);
+      if (missing.length) throw new UPCError('Halaxy\'s Referral report has changed (' + missing.join(', ') + ' not found).');
+      const out = [];
+      grid.forEach((row) => {
+        const cell = (n) => clean(row[col(n)] && row[col(n)].textContent);
+        const a = row[col('Patient')] && row[col('Patient')].querySelector('a[href*="/patient/"]');
+        const id = a ? (a.getAttribute('href').match(/\/patient\/(\d+)/) || [])[1] : null;
+        const lim = /^(\d+)\s*(?:\/\s*(\d+)\s*)?appointments?\s+attended/i.exec(cell('Limit'));
+        const date = parseDay(cell('Referral Date'));
+        if (!id || !lim || date === null) return;
+        out.push({ patientId: String(id), funder: cell('Funder'), type: cell('Referral Type'), date, expiry: parseDay(cell('Expiry Date')),
+          used: +lim[1], limit: lim[2] !== undefined ? +lim[2] : null });
       });
       return out;
     },

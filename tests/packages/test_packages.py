@@ -23,7 +23,8 @@ FAILS = []
 S = {'log': [], 'user': 'Other Person', 'notes': {('organisation', 78842): [{'id': 49000, 'html': '<p>UPC clinic settings</p><p>packages.canChange = Reception Person</p>'}]}}
 MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 FEES = {'SF-FU-Package-5': 'Physiotherapy Consultation x 5', 'SF-IA-Package-5': 'Physiotherapy Consultation x 5 (inc. assessment)',
-        'SF-FU-Package': 'Package Follow-up Physiotherapy Consultation', 'SF-FU': 'Follow-Up Physiotherapy Consultation', 'AXA-FU': 'AXA Health: Follow-Up'}
+        'SF-FU-Package': 'Package Follow-up Physiotherapy Consultation', 'SF-FU': 'Follow-Up Physiotherapy Consultation', 'AXA-FU': 'AXA Health: Follow-Up',
+        'Bup-FU (AA361)': 'Bupa: Follow-Up Physiotherapy Consultation'}
 STATUS = {'': 'Attended', 'did-not-attend': 'Did not attend', 'cancelled': 'Cancelled'}
 
 
@@ -46,13 +47,13 @@ EVENTS, INVOICES = [], {}
 _ids = {'ev': 7000, 'inv': 500}
 
 
-def appt(patient, m, d, code, status='', invoice=None, payer=None):
+def appt(patient, m, d, code, status='', invoice=None, payer=None, funder='Self-Funded'):
     _ids['ev'] += 1
     t = ts(m, d)
     if invoice is None:
         _ids['inv'] += 1
         invoice = _ids['inv']
-        INVOICES[invoice] = {'payer': payer or 'Patient %d' % patient, 'payerId': 'P-%d' % patient, 'lines': []}
+        INVOICES[invoice] = {'payer': payer or 'Patient %d' % patient, 'payerId': 'P-%d' % patient, 'funder': funder, 'lines': []}
     future = t > NOW.timestamp()
     INVOICES[invoice]['lines'].append({'day': t, 'code': code, 'status': 'Booked' if future and not status else STATUS[status]})
     EVENTS.append({'id': _ids['ev'], 'type': 'appointment', 'start': t, 'end': t + 2700, 'linkPaGId': patient, 'patientID': patient + 100,
@@ -83,7 +84,16 @@ for d, st in [(9, ''), (16, ''), (23, ''), (30, 'did-not-attend')]:
 appt(9004, 11, 20, 'SF-FU-Package-5')
 D = appt(9004, 12, 9, 'SF-FU')
 # E: an insurance patient, no package.
-E = appt(9005, 12, 8, 'AXA-FU')
+E = appt(9005, 12, 8, 'AXA-FU', funder='AXA Health')
+# F: a Bupa referral from 01-Nov, limit 5, Halaxy's used count 3 (one added by hand for a billable non-attendance).
+F = [appt(9006, 11, 5, 'Bup-FU (AA361)', funder='Bupa'), appt(9006, 11, 12, 'Bup-FU (AA361)', funder='Bupa'),
+     appt(9006, 12, 10, 'Bup-FU (AA361)', funder='Bupa'), appt(9006, 12, 17, 'Bup-FU (AA361)', funder='Bupa')]
+F.append(appt(9006, 10, 1, 'Bup-FU (AA361)', funder='Bupa'))   # before the referral's date: not counted
+# G: an AXA referral with no limit, used 1.
+G = [appt(9007, 11, 20, 'AXA-FU', funder='AXA Health'), appt(9007, 12, 8, 'AXA-FU', funder='AXA Health')]
+REFERRALS = [(9006, 'Bupa', 'Bupa', '01-Nov-2026', '01-May-2027', '3 / 5 appointments attended'),
+             (9006, 'Bupa', 'Bupa', '01-Jun-2026', '', '5 / 5 appointments attended'),   # an older referral: the latest is used
+             (9007, 'AXA Health', '', '15-Nov-2026', '', '1 appointment attended')]
 
 COLS = ['Invoice / Deposit', 'Date', 'Due Date', 'Practitioner', 'Payer ID', 'Payer', 'Funder', 'Category', 'Fee', 'Quantity', 'Appointment Status',
         'Tax', 'Amount', 'Payments', '', 'Date', 'Method', 'Payments Inc. Fees', 'Balance', '']
@@ -97,11 +107,18 @@ def report_html():
             first = k == 0
             v = {'Invoice / Deposit': "<a href='/a/pr/555/invoice/%d'>UPC-0%d</a>" % (iid, iid) if first else '', 'Date': hx(inv['lines'][0]['day']) if first else '',
                  'Practitioner': 'Prac One' if first else '', 'Payer ID': inv['payerId'] if first else '', 'Payer': inv['payer'] if first else '',
-                 'Funder': 'Self-Funded' if first else '', 'Category': 'Treatment', 'Fee': FEES[l['code']] + ' - ' + l['code'], 'Quantity': '1',
+                 'Funder': inv['funder'] if first else '', 'Category': 'Treatment', 'Fee': FEES[l['code']] + ' - ' + l['code'], 'Quantity': '1',
                  'Appointment Status': l['status'], 'Tax': '£ 0.00', 'Amount': '£ 0.00'}
             body += '<tr>' + ''.join('<td>%s</td>' % v.get(c, '') for c in COLS[:14]) + '<td></td><td></td><td></td><td></td><td></td><td></td></tr>'
     body += "<tr><td colspan='12'>Total</td><td>£ 999.00</td></tr>"
     return "<html><body><table class='table-report'>%s<tbody>%s</tbody></table></body></html>" % (head, body)
+
+
+def referral_html():
+    cols = ['Patient', 'Referrer', 'Practice Name', 'Recipient', 'Funder', 'Referral Type', 'Referral Date', 'Expiry Date', 'Status', 'Limit', 'Patient Status', 'GBP Limit']
+    body = ''.join('<tr>' + ''.join('<td>%s</td>' % v for v in ["<a href='/a/pr/555/patient/%d'>Patient %d</a>" % (p, p), '', '', '', f, t, d, x, '', lim, 'Claimant', '']) + '</tr>'
+                   for p, f, t, d, x, lim in REFERRALS)
+    return "<html><body><table class='table-report'><thead><tr>%s</tr></thead><tbody>%s</tbody></table></body></html>" % (''.join('<th>%s</th>' % c for c in cols), body)
 
 
 PAGE = """<!doctype html><html><head><title>Calendar | Halaxy</title></head><body><div id='headerWrapper'></div><div id='RightHandPanel'></div>
@@ -130,6 +147,9 @@ async def halaxy(route):
         S.setdefault('reports', []).append(q.get('type', [''])[0])
         await asyncio.sleep(0.2)
         return await route.fulfill(body=report_html(), content_type='text/html')
+    if p.endswith('/report/referral/0'):
+        S.setdefault('referralReports', []).append(urllib.parse.parse_qs(u.query).get('referralDateStart', [''])[0])
+        return await route.fulfill(body=referral_html(), content_type='text/html')
     if p.endswith('/lookup/practitioner'):
         return await js([{'id': 11, 'name': 'Prac One'}])
     if p.endswith('/calendar/json'):
@@ -208,13 +228,33 @@ async def main():
         check('D: a normal fee while the package has sessions left', d and d['warn'] == ['This appointment has a normal fee, but the package has 4 sessions left.'], d)
         e = await side(E, expect=False)
         check('E: nothing for a patient with no package', e is None, e)
-        check('one Invoices report request (type 18) for all of them', S.get('reports') == ['18'], S.get('reports'))
+        check('one Invoices report request (type 18) and one Referral report (from 9 months back) for all of them', S.get('reports') == ['18'] and S.get('referralReports') == ['03-Mar-2026'], (S.get('reports'), S.get('referralReports')))
         bad = await pg.evaluate("JSON.parse(localStorage.getItem('upc-pkg:badges') || '{}')")
         want = {str(A['p']): '1/5', str(A['dna']): '3/5', str(A['s5']): '5/5', str(A['s6']): '6/5', str(C[3]): '4/5'}
         check('calendar badges listed for Calendar controls: session number of size; none for a cancelled one', all(bad.get(k) == v for k, v in want.items()) and str(A['cx']) not in bad and str(E) not in bad, bad)
+        refb = [bad.get(str(x)) for x in F] + [bad.get(str(x)) for x in G]
+        check('referral badges: numbered back from Halaxy\'s used count (raised by hand), booked ones after it, the latest referral only; no limit: the number alone',
+              refb == ['2/5', '3/5', '4/5', '5/5', None, '1', '2'], refb)
+        shared = [n for n in S['notes'].get(('organisation', 78842), []) if 'UPC shared list: Session counts' in n['html']]
+        check('the counts shared through UPC scripts (settings) for the other PCs, without names', len(shared) == 1 and 'Patient' not in re.sub(r'UPC shared list: Session counts', '', shared[0]['html']), [n['html'][:200] for n in shared])
         check('no buttons for someone not in "Extend a package or excuse a DNA"', not await pg.evaluate("!!document.querySelector('[data-upc-pkg]')"))
         notes_read = [x for x in S['log'] if '/communication-log/linkPaG/' in x]
         check('the patient\'s notes read (once per patient) for package patients only', sorted(set(notes_read)) == sorted({'/a/pr/555/communication-log/linkPaG/%d/list-data' % i for i in (9001, 9002, 9003, 9004)}), notes_read)
+
+        # Another PC: reads the shared counts, runs no report.
+        ctx2 = await browser.new_context(viewport={'width': 1300, 'height': 900}, timezone_id='Europe/London')
+        await ctx2.clock.install(time=(NOW + datetime.timedelta(minutes=2)).isoformat())
+        await ctx2.route('https://eu.halaxy.com/**', halaxy)
+        await ctx2.add_init_script(CORE)
+        await ctx2.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + SCRIPT + "\n});")
+        pg2 = await ctx2.new_page()
+        await pg2.goto('https://eu.halaxy.com/a/pr/555/calendar')
+        await pg2.wait_for_function('!!window.upcPackages')
+        await pg2.evaluate('showSidebar(%d)' % A['s5'])
+        await pg2.wait_for_selector('#RightHandPanel [data-upc-packages][data-id="%d"]' % A['s5'], timeout=15000)
+        other = await pg2.evaluate(SECTION)
+        check('another PC: the same count from the shared result, no report run', other and ['This appointment', 'Session 5 of 5'] in other['rows'] and S.get('reports') == ['18'] and len(S.get('referralReports')) == 1, (other, S.get('reports')))
+        await ctx2.close()
 
         # Someone allowed: excuse a DNA, then extend.
         S['user'] = 'Reception Person'
