@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.91
+// @version      0.1.92
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.91';
+  const VERSION = '0.1.92';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3363,6 +3363,7 @@
     { key: 'branding.on', script: 'Per person', label: 'Clinic branding for', type: 'audience', def: 'everyone' },
     { key: 'branding.polish', script: 'Per person', label: 'Modern look for', type: 'audience', def: 'everyone' },
     { key: 'branding.font', script: 'Per person', label: 'Branding font', type: 'choice', def: 'headings', options: { all: 'Website font everywhere', headings: 'Website font for headings only', halaxy: 'Halaxy\'s own font' } },
+    { key: 'packages.canChange', script: 'Per person', label: 'Extend a package or excuse a DNA', type: 'audience', def: [] },
     { key: 'blockReporting.userpilot', script: 'Per person', label: 'Halaxy\'s tours and announcements (Userpilot) shown to', type: 'audience', def: [] },
   ];
   const NAME_RE = /^[A-Za-z][A-Za-z' .-]{0,39}$/;
