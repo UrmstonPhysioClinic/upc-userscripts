@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.7
+// @version      0.4.8
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.7';
+  const VERSION = '0.4.8';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -515,7 +515,7 @@
       if (state === 'finished') h += '<div class="alert alert-success upc-ok">' + esc(rec && rec.stopped ? rec.stopped + ' ' : '') + 'Recording saved on this PC.' + (cfg.heidi ? ' Sending to Heidi...' : '') + '</div>';
       if (long && state === 'recording') h += '<div class="alert alert-warning upc-warn">Still recording after ' + Math.round(cfg.warnMs / 60e3) + ' minutes. Finish Appointment when the session is over.</div>';
       h += '<div class="upc-rec-big"><div class="upc-rec-bars" aria-hidden="true">' + '<span></span>'.repeat(cfg.bars) + '</div>' +
-        '<div class="upc-rec-time"></div></div>';
+        '<div class="upc-rec-time"></div><div class="upc-rec-plan"></div></div>';
       if (state !== 'finished') {
         h += '<div class="form-group"><select class="form-control upc-rec-mic" aria-label="Microphone">' +
           (devices.length ? devices : [{ id: part ? part.micId : '', label: part ? part.mic : 'Default microphone' }]).map((d) => '<option value="' + esc(d.id) + '"' + (part && d.id === part.micId ? ' selected' : '') + '>' + esc(d.label) + '</option>').join('') + '</select></div>';
@@ -538,10 +538,65 @@
       if (stuck && state === 'recording') return '<div class="alert alert-warning upc-warn">No sound from the microphone: unplug it and plug it back in.</div>';
       return quiet && levelsOk ? '<div class="alert alert-warning upc-warn">No sound</div>' : '';
     }
+    // ---- the finish time (0.4.8): the note page works it out (finishPlan) and hands it over; shown beside the timer,
+    // with soft chimes before it on this PC only (a patient is in the room).
+    let plan = null;
+    const chimed = {};
+    window.upcRecPlan = (p) => { plan = p; draw(); };
+    const hmOf = (t) => new Date(t).toTimeString().slice(0, 5);
+    function planText() {
+      if (!plan || state === 'finished') return '';
+      const t = now();
+      if (t >= plan.by) return 'Running ' + Math.max(1, Math.floor((t - plan.by) / 60e3)) + ' min over';
+      return 'Finish by ' + hmOf(plan.by) + (Math.abs(plan.full - plan.by) >= 60e3 ? ' (full time ' + hmOf(plan.full) + ')' : '');
+    }
+    function chimes() {
+      if (!plan || !plan.sound || state !== 'recording') return;
+      const t = now();
+      (plan.chimes || []).forEach((m, i) => {
+        const at = plan.by - m * 60e3;
+        if (chimed[i] || t < at) return;
+        chimed[i] = true;
+        if (t < at + 60e3) chime(i + 1);   // not one long past (a session started near its finish time)
+      });
+    }
+    // A soft two-note chime, once for the first, twice for the second; made as a short sound clip (Firefox plays clips
+    // under the site's autoplay rule, as the arrival chime does).
+    async function chime(times) {
+      try {
+        const rate = 44100, len = 1.4 + (times - 1) * 1.2;
+        const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
+        for (let k = 0; k < times; k++) {
+          [[784, 0], [659.3, 0.35]].forEach(([f, dt]) => {
+            const t0 = k * 1.2 + dt, o = off.createOscillator(), g = off.createGain();
+            o.type = 'sine';
+            o.frequency.value = f;
+            g.gain.setValueAtTime(0.0001, t0);
+            g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.0);
+            o.connect(g).connect(off.destination);
+            o.start(t0);
+            o.stop(t0 + 1.05);
+          });
+        }
+        const data = (await off.startRendering()).getChannelData(0);
+        const b = new DataView(new ArrayBuffer(44 + data.length * 2));
+        const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+        str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+        b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+        str(36, 'data'); b.setUint32(40, data.length * 2, true);
+        data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+        window.upcRecChimes = (window.upcRecChimes || 0) + 1;
+        await new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }))).play();
+      } catch (e) { /* no sound: the line still shows */ }
+    }
     function tick() {
       const t = root.querySelector('.upc-rec-time');
       const ms = rec ? (rec.parts || []).reduce((a, p) => a + ((p.endedAt || now()) - p.startedAt), 0) : 0;
       if (t) t.textContent = clock(ms);
+      const pl = root.querySelector('.upc-rec-plan');
+      if (pl && pl.textContent !== planText()) pl.textContent = planText();
+      chimes();
       document.title = (state === 'finished' ? 'Recording saved' : 'Recording ' + clock(ms)) + ' | Halaxy';
     }
 
@@ -1233,6 +1288,8 @@
     .upc-rec-big .upc-rec-bars { height: 76px; gap: 6px; }
     .upc-rec-big .upc-rec-bars > span { width: 8px; border-radius: 4px; }
     .upc-rec-big .upc-rec-time { font-size: 28px; }
+    .upc-rec-plan { font-size: 16px; font-weight: 600; min-height: 22px; text-align: center; }
+    .upc-rec-plan:empty { display: none; }
     .upc-rec-window { padding: 16px 20px; }
     .upc-rec-body { background: var(--vs-body-bg, #fff); }
     .upc-rec-covered { position: relative; }
@@ -1390,6 +1447,55 @@
         noteDate: d.date ? d.date + (d.time ? ' ' + d.time : '') : '' };
     } catch (e) { return {}; }
   }
+  // ---- the finish time (CH's design, 3 Dec 2026; heidi-recorder.md "Finish-time chimes"): helps bring a session to
+  // an end on time, from the recording's start, without cutting short a patient whose session started late because the
+  // practitioner was running behind. Booked length: the calendar entry's end minus its start. Started late (5 minutes or
+  // more after the booked start): the patient's fault if Halaxy's Arrived was marked late (core notices that), the
+  // practitioner's if marked in time; not marked: the practitioner's if their previous recording on this PC finished
+  // after this booked start, else the patient's. Finish by: the booked end (on time, or the patient late); the
+  // practitioner late: full time (start plus booked length) if the next booking doesn't clash, else the lost time split,
+  // half given back at most 5 minutes (or up to the next booking's start, if that is later; never past full time).
+  const rule = (k, d) => { try { return U().settings.def(k) ? U().settings.get(k) : d; } catch (e) { return d; } };
+  function finishPlan(p) {
+    const late = p.recStart - p.start, full = p.recStart + (p.end - p.start);
+    let why = 'on time', by = p.end;
+    if (late >= p.lateMs) {
+      if (p.arrivedAt != null) why = p.arrivedAt - p.start >= p.lateMs ? 'patient' : 'practitioner';
+      else why = p.prevEnd != null && p.prevEnd > p.start ? 'practitioner' : 'patient';
+      if (why === 'practitioner') by = p.next == null || p.next >= full ? full : Math.min(full, Math.max(p.end + Math.min(late / 2, p.giveMs), p.next));
+    }
+    const min = (t) => Math.round(t / 60e3) * 60e3;
+    return { by: min(by), full: min(full), why };
+  }
+  const msOf = (v) => (typeof v === 'number' || /^\d+$/.test(String(v)) ? Number(v) * 1000 : Date.parse(v));
+  // The practitioner's appointments today (one calendar read for them alone), this one (this patient's, nearest the
+  // recording's start), their next, and what is known of why it started late.
+  async function planFor(facts, recId, recStart) {
+    const pracs = await U().http.json('/lookup/practitioner?clinic=&include_id=&type=');
+    const name = U().clean(facts.practitioner || '').toLowerCase();
+    const p = (Array.isArray(pracs) ? pracs : []).find((x) => U().clean(x.name || '').toLowerCase() === name);
+    const pid = String(p ? p.id : ((window.HkUser || {}).pracID || ''));
+    if (!pid || !facts.patientId) return null;
+    const d0 = new Date(recStart);
+    d0.setHours(0, 0, 0, 0);
+    const qs = new URLSearchParams({ start: Math.floor(d0.getTime() / 1000), end: Math.floor(d0.getTime() / 1000) + 86400 });
+    qs.append('practitioners[0][id]', pid);
+    const cal = await U().http.json('/calendar/json?' + qs.toString());
+    const evs = ((cal && cal.payload && cal.payload.events) || [])
+      .filter((e) => e && e.type === 'appointment' && String(e.practitionerID) === pid && !/cancel|did-not-attend|declined|rejected/i.test(e.appointmentStatus || ''))
+      .map((e) => ({ id: e.id, patient: String(e.linkPaGId || ''), start: msOf(e.start), end: msOf(e.end), arrived: /^arrived$/i.test(U().clean(e.appointmentStatus || '')) }));
+    const appt = evs.filter((e) => e.patient === String(facts.patientId) && e.end > e.start && e.start - 90 * 60e3 <= recStart && recStart <= e.end + 30 * 60e3)
+      .sort((a, b) => Math.abs(a.start - recStart) - Math.abs(b.start - recStart))[0];
+    if (!appt) return null;
+    const next = evs.filter((e) => e.id !== appt.id && e.start > appt.start).sort((a, b) => a.start - b.start)[0];
+    const seen = U().storage('upc-arrivals:').get('state', null);
+    const told = appt.arrived && seen && seen.told ? seen.told[appt.id] : null;
+    const mine = (await db.recs()).filter((r) => r.id !== recId && U().clean(r.practitioner || '').toLowerCase() === name && r.startedAt < recStart);
+    const ends = mine.map((r) => Math.max(0, ...(r.parts || []).map((x) => x.endedAt || 0))).filter(Boolean);
+    const pl = finishPlan({ start: appt.start, end: appt.end, recStart, next: next ? next.start : null, arrivedAt: told || null,
+      prevEnd: ends.length ? Math.max(...ends) : null, lateMs: rule('recorder.lateAfter', 5) * 60e3, giveMs: rule('recorder.giveBack', 5) * 60e3 });
+    return Object.assign(pl, { sound: rule('recorder.chimes', 'on') === 'on', chimes: [rule('recorder.chimeFirst', 10), rule('recorder.chimeSecond', 5)] });
+  }
   // Start Appointment: the window is opened straight away (Firefox only allows a pop-up from the click itself).
   // A window of that name on another site (CH, 25 Nov 2026: up to 0.3.2 the recorder window itself went to Heidi, and one
   // left open stopped Start, as a page can't be written into another site's window): brought back to a blank page of ours.
@@ -1434,6 +1540,10 @@
     try {
       if (w.closed) return;
       openRecorder(w, cfg);
+      // The finish time, once worked out (continued: from the recording's first start).
+      planFor({ practitioner: cfg.practitioner, patientId: cfg.patientId }, cfg.id, prev ? prev.startedAt : Date.now())
+        .then((pl) => { if (pl && !w.closed && w.upcRecPlan) w.upcRecPlan(pl); })
+        .catch((e) => console.warn('[UPC recorder] finish time', e));
     } catch (e) {
       try { w.close(); } catch (x) { /* fine */ }
       U().ui.toast('The recorder window could not start: ' + (e.message || e), { kind: 'danger', ms: 0 });
@@ -1993,5 +2103,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
-  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
+  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, finishPlan, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
 })();
