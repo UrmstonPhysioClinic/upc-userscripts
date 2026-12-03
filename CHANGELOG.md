@@ -1,7 +1,7 @@
 # Changelog
 
-## Authorisations 0.1.0 (new), Health check 1.1.74, 3 Dec 2026 (beta)
-- New script, Authorisations (Billing group): in the appointment sidebar's claim section, under Expiry, "This appointment" (session n of the authorised number), "Booked" and "Left" (CH, 3 Dec 2026, after the package count). Used is Halaxy's own "(x / y appointments attended)" (CH: DNAs are already handled in Halaxy); booked and this appointment's place come from the count's Appointment Record pop-up. Prior appointments on the referral are counted.
+## Authorisations 0.1.1 (new), Health check 1.1.74, 3 Dec 2026 (beta)
+- New script, Authorisations (Billing group): in the appointment sidebar's claim section, under Expiry, "This appointment" (session n of the authorised number), "Booked" and "Left" (CH, 3 Dec 2026, after the package count). Used is Halaxy's own "(x / y appointments attended)", which the clinic raises by hand for each billable non-attendance, or the pop-up's attended list if that is ever higher; booked and this appointment's place come from the count's Appointment Record pop-up. Prior appointments on the referral are counted.
 - Warnings: a session beyond the authorisation (also shown on the referral's other appointments when a booking is beyond it); an appointment after the referral's expiry.
 - No requests: everything is in the sidebar Halaxy draws. If the count or the pop-up changes, the health check is told.
 

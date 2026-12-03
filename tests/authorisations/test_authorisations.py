@@ -87,6 +87,10 @@ async def main():
         check('booked appointment: numbered after those used', s and ['This appointment', 'Session 3 of 5'] in s['rows'], s)
         s = await show(901, 3, 5, '01-Mar-2027', [(901, '05-Nov-2026')], [])
         check('prior appointments on the referral counted (3 used, 1 attended here: this is session 3)', s and ['This appointment', 'Session 3 of 5'] in s['rows'] and ['Left', '2'] in s['rows'], s)
+        s = await show(903, 4, 5, '01-Mar-2027', [(902, '05-Nov-2026'), (904, '12-Nov-2026')], [(903, '10-Dec-2026')])
+        check('x raised by hand for a billable non-attendance (4 used, 2 attended listed): booked one is session 5, nothing left', s and ['This appointment', 'Session 5 of 5'] in s['rows'] and ['Left', '0'] in s['rows'] and s['warn'] == [], s)
+        s = await show(904, 1, 5, '01-Mar-2027', [(902, '05-Nov-2026'), (904, '12-Nov-2026')], [])
+        check('x lower than the attended list: the list is used', s and ['This appointment', 'Session 2 of 5'] in s['rows'] and ['Left', '3'] in s['rows'], s)
         four = [(811, '01-Oct-2026'), (812, '08-Oct-2026'), (813, '15-Oct-2026'), (814, '22-Oct-2026')]
         s = await show(816, 4, 5, '01-Mar-2027', four, [(815, '10-Dec-2026'), (816, '17-Dec-2026')])
         check('beyond the authorisation: session 6 of 5 warned, nothing left', s and ['This appointment', 'Session 6 of 5'] in s['rows'] and ['Left', '0'] in s['rows']

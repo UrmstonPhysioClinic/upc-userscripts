@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Authorisations (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.0
+// @version      0.1.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/authorisations.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/authorisations.user.js
@@ -20,7 +20,8 @@
  *    "Appointment Record" pop-up: groups headed "2 x Attended", "1 x Booked" (and others), each a table of the referral's
  *    appointments (date linking /appointment/:id, practitioner, invoice) (capture 3 Dec 2026).
  *  - Added under Expiry, in the same rows: This appointment ("Session 3 of 5"), Booked, Left. Used is Halaxy's own x
- *    (attended, plus any prior appointments on the referral; CH: DNAs are already handled in Halaxy, so its count is right).
+ *    (attended, plus prior appointments and the billable non-attendances the clinic adds by hand; CH: when it is higher
+ *    than the pop-up's attended list it is the right one), or the attended list if that is ever higher.
  *    Left = y - x - booked.
  *  - Warnings: a session beyond the authorisation; an appointment after the referral's expiry.
  *  - No requests: everything is in the sidebar Halaxy has drawn.
@@ -30,7 +31,7 @@
   if (window.__hxAuthorisations) return;
   window.__hxAuthorisations = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
   const FILE = 'authorisations.user.js';
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,13 +79,16 @@
     if (!span) return null;
     const count = /\((\d+)\s*\/\s*(\d+)\s+appointments?\s+attended\)/i.exec(clean(span.textContent));
     if (!count) { tellHealthCheck('Halaxy\'s referral count in the appointment sidebar has changed (no "x / y appointments attended").'); return null; }
-    const used = +count[1], limit = +count[2];
+    const limit = +count[2];
     const rec = readRecord(span);
     if (!rec.ok && span.getAttribute('data-content')) tellHealthCheck('Halaxy\'s Appointment Record pop-up has changed (no "N x Attended" groups).');
     const attended = rec.groups.attended || [], booked = rec.groups.booked || [];
+    // The clinic raises Halaxy's x by hand for each billable non-attendance (CH, 3 Dec 2026), so x can be above the
+    // pop-up's attended list: the higher of the two is the number used.
+    const used = Math.max(+count[1], attended.length);
     const edit = panel.querySelector('a.editAppointment[data-appointmentid]');
     const id = edit && edit.getAttribute('data-appointmentid');
-    const prior = Math.max(0, used - attended.length);   // prior appointments recorded on the referral
+    const prior = used - attended.length;   // prior appointments and billable non-attendances added by hand
     let n = 0, day = null;
     const ai = attended.findIndex((x) => x.id === id), bi = booked.findIndex((x) => x.id === id);
     if (ai >= 0) { n = prior + ai + 1; day = attended[ai].day; } else if (bi >= 0) { n = used + bi + 1; day = booked[bi].day; }
