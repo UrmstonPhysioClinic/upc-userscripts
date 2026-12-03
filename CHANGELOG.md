@@ -1,5 +1,11 @@
 # Changelog
 
+## Alerts 1.1.0, core 0.1.90, Health check 1.1.72, 3 Dec 2026 (late arrivals)
+- A patient marked arrived after the appointment's start now gets Halaxy's arrival toast, and the chime, on the practitioner's PCs (CH, 3 Dec 2026). Halaxy sends nothing at all for those (no toast, not even its "appointment" message; CH's logs, 3 Dec 2026).
+- Core (`UPC.arrivals`) spots them in the calendar data already being read, with no requests of its own: within about 30 seconds with the Calendar open, otherwise within 2 minutes (Outstanding actions). Once per PC, in every tab; not for arrivals Halaxy announced itself, nor for an appointment first seen already arrived.
+- Alerts shows them with Halaxy's own toast (`showToast`, map marker icon), so they look the same and the chime plays (whether or not the chime is on, the toast shows, as Halaxy's does).
+- Health check: Halaxy's arrival toast pieces (`showToast`, `Hk.PushNotification.onResponseType`, the toast template and container) on the Calendar.
+
 ## Appointment recorder 0.4.6, Dictation 0.2.3, 3 Dec 2026 (beta)
 - Recorder: a microphone that stops sending sound is reopened by itself, in the same file (CH, 3 Dec 2026). On the PCs the USB microphone sometimes sent nothing on the first recording, and after unplugging and plugging it back in the recording had to be restarted. It is reopened after 3 s of pure digital silence (a working microphone in a quiet room still sends a little noise), or a track Firefox has ended or muted: every 5 s for three tries, then every 20 s. After three tries the window and the note say "No sound from the microphone: unplug it and plug it back in." Unplugged: the PC's default microphone meanwhile, if there is one. Plugged back in: the microphones change, and the one chosen is reopened, found by name if its id changed. No restart. The ordinary "No sound" after 30 s of quiet is unchanged.
 - Heidi window: closes 5 s after a failure ("too short", refused) instead of 20 s, and Heidi's own "leave this page?" no longer keeps it open (CH, 3 Dec 2026: after "too short" it stayed open). The same for every time it closes itself.
