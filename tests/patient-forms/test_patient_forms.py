@@ -46,7 +46,7 @@ def setup():
     ev = lambda i, pid, name, start, prac, inv='', status='': {'id': i, 'type': 'appointment', 'linkPaGId': pid, 'title': '<b>Physio - %s (07000 000000)</b>' % name,
                                                               'appointmentStatus': status, 'practitionerID': prac, 'invoiceID': inv, 'start': start, 'end': start + 2700}
     S['events'] = [
-        ev(9001, 501, 'Patient One', ts(1, 10), 11, 7001),            # Bupa IA, booked late: Initial Assessment Form - Bupa
+        dict(ev(9001, 501, 'Patient One', ts(1, 10), 11, 7001), isRequest=True, requestStatus='Booked'),   # Bupa IA, booked late online (accepted): Initial Assessment Form - Bupa
         ev(9002, 502, 'Patient Two', ts(1, 11), 12, 7002),            # FU, 10th of 10: Follow-up Form
         ev(9003, 503, 'Patient Three', ts(1, 12), 11, 7003),          # FU: campaign sent the Progress Update at 05:04, unfilled
         ev(9004, 504, 'Patient Four', ts(1, 13), 11),                 # no fee yet (2a booking)

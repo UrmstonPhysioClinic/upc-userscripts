@@ -1,5 +1,8 @@
 # Changelog
 
+## Patient forms 0.1.12, Appointment reminders 0.1.1, 3 Dec 2026 (beta)
+- Online bookings (CH, 3 Dec 2026: a next-day online booking didn't appear in Patient forms, even after Check Now). Halaxy marks every online booking isRequest, with requestStatus "Booked" once accepted; both scripts left out every isRequest appointment. Now, as Outstanding actions already did, only requests still pending, rejected or declined are left out, so accepted online bookings get their forms, reminders and Halaxy reminder fixes.
+
 ## Appointment recorder 0.4.7, 3 Dec 2026 (beta)
 - Continue Recording after Heidi's note: Heidi wrote the new note but it never went into Halaxy; the note stayed on "Sending Heidi's note to Halaxy" (CH, 3 Dec 2026). Each tab remembered the recordings it had taken and inserted a note for, so a note isn't put in twice, and Continue Recording keeps the same recording, so the new note was taken for the old one and dropped. Now remembered per note. 0.4.4's test accepted the step ending without the note going in (the test's recordings can't be joined); the test now sends the second note and checks it goes in.
 
