@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Look: Branding (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      2.10.1
+// @version      2.11.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
@@ -58,6 +58,7 @@
     purpleDark: '#7A38C0',
     purpleDeep: '#5C2899',
     purplePale: '#F3EAFD',
+    rowHover:   'rgba(153, 77, 230, .08)',   // the row under the mouse in every table and list (clinic purple, faint)
     purpleMid:  '#DCC5F9',
     charcoal:   '#1E1E24',
     greyLight:  '#E8E8EC',
@@ -534,8 +535,10 @@ ${S} .mainmenu-collapsed #logoWrapper { height: 2.34rem !important; }
   //  - Rounded corners: buttons, fields, cards (with a faint shadow), pop-ups. Card headings keep Halaxy's grey
   //    (white made the profile's cards hard to tell apart, CH).
   //  - Amounts line up (every digit the same width) in tables and Halaxy's lists.
-  //  - Plain tables highlight the row under the mouse in grey, as Halaxy's lists already do (grey, not purple:
-  //    purple means selected, CH 23 Nov 2026).
+  //  - Every table and list highlights the row under the mouse in a faint purple (CH, 3 Dec 2026, back from grey):
+  //    our plain tables, Halaxy's striped lists (--vs-table-tr-hover-bg-color) and the report pages' filter tables
+  //    (ag-Grid, --ag-row-hover-color). Not in a patient's sent emails (#email-history-body and the email lists):
+  //    each email's own HTML is laid out in tables, and the highlight recoloured the email under the mouse.
   //  - Links in cards and tables underlined only on hover.
   //  - The current menu item gets a soft background (its spacing left alone).
   //  - A purple focus ring on whatever has keyboard focus: Halaxy's own misses its icon buttons (CH).
@@ -548,7 +551,9 @@ ${S} .card > .card-header:first-child { border-top-left-radius: 8px; border-top-
 ${S} .form-control, ${S} .custom-select, ${S} .chosen-single { border-radius: 6px; }
 ${S} .modal-content { border-radius: 10px; }
 ${S} td, ${S} .ag-cell { font-variant-numeric: tabular-nums; }
-${S} .table tbody tr:hover > td { background-color: rgba(0, 0, 0, .04) !important; }
+${S}, ${S} [class*="ag-theme-"] { --vs-table-tr-hover-bg-color: ${B.rowHover} !important; --ag-row-hover-color: ${B.rowHover} !important; }
+${S} .table tbody tr:hover > td:not(#email-history-body *):not(#email-message-list *):not(#patient-email-message-list *) { background-color: ${B.rowHover} !important; }
+${S} #email-history-body, ${S} #email-message-list, ${S} #patient-email-message-list { --vs-table-tr-hover-bg-color: transparent !important; }
 ${S} .card a:not(.btn), ${S} .table a:not(.btn), ${S} .ag-cell a { text-decoration: none; }
 ${S} .card a:not(.btn):hover, ${S} .table a:not(.btn):hover, ${S} .ag-cell a:hover { text-decoration: underline; }
 ${S} #mainMenu a.mainmenu-sublink.active { background: rgba(255, 255, 255, .1); border-radius: 6px; }
