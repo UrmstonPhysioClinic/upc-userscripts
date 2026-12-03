@@ -670,6 +670,17 @@ async def main():
         again = await heidi_state(pc2, rid24)
         check('Continue Recording after Heidi\'s note: the old "note added" is cleared, and Finish sends the recording to Heidi again', gone is None and again and again.get('state') != 'done' and S['files'][-1]['title'].endswith('note 7004, part 2'), [gone, again, S['files'][-1]['title']])
         await until_py(pc2, lambda: _true_async(heidi_state(pc2, rid24), lambda h: h and h.get('state') in ('failed', 'done', 'ready')), timeout=90, what='that step ends')
+        # Heidi's new note for the same recording, in the same tab that took the first one (CH, 3 Dec 2026: it never
+        # arrived; the tab took it for the old note). The test's recordings aren't real audio, so the two parts can't be
+        # joined here: the note is sent as Heidi's window sends it.
+        await pc2.evaluate("(id) => { UPC.storage('upc-rec:').set('heidi:' + id, { state: 'waiting', text: 'Waiting for Heidi\\'s note', at: Date.now(), beat: Date.now() }); return 0; }", rid24)
+        hw2 = [x for x in ctx2.pages if 'heidihealth' in x.url][0]
+        await hw2.evaluate("(id) => { window.opener.postMessage({ upc: 'heidi-note', id, markdown: 'Plan:\\n- Lunges', html: '<p>Plan:</p><p>- Lunges</p>', session: 'second' }, 'https://eu.halaxy.com'); return 0; }", rid24)
+        await until(pc2, "!!document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-how]')", timeout=30)
+        await pc2.click('.upc-dialog [data-how=replace]')
+        await until_py(pc2, lambda: _state_is(pc2, rid24, 'done'), what='the new note in')
+        content = await pc2.evaluate("document.querySelector('.ck-editor__editable').ckeditorInstance.getData()")
+        check('... and Heidi\'s new note goes into Halaxy in the same tab (asked, as the note has text), "Heidi\'s note added"', content == '<p><strong>Plan:</strong><br>- Lunges</p>' and await pc2.evaluate("/Heidi's note added/.test(document.querySelector('.upc-rec-strip').textContent)"), content)
         for x in [x for x in ctx2.pages if 'heidihealth' in x.url]:
             await x.close()
         # Continue Recording on another PC: copied from Halaxy, carried on as part 2

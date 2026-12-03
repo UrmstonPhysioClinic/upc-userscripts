@@ -1,5 +1,8 @@
 # Changelog
 
+## Appointment recorder 0.4.7, 3 Dec 2026 (beta)
+- Continue Recording after Heidi's note: Heidi wrote the new note but it never went into Halaxy; the note stayed on "Sending Heidi's note to Halaxy" (CH, 3 Dec 2026). Each tab remembered the recordings it had taken and inserted a note for, so a note isn't put in twice, and Continue Recording keeps the same recording, so the new note was taken for the old one and dropped. Now remembered per note. 0.4.4's test accepted the step ending without the note going in (the test's recordings can't be joined); the test now sends the second note and checks it goes in.
+
 ## Alerts 1.1.0, core 0.1.90, Health check 1.1.72, 3 Dec 2026 (late arrivals)
 - A patient marked arrived after the appointment's start now gets Halaxy's arrival toast, and the chime, on the practitioner's PCs (CH, 3 Dec 2026). Halaxy sends nothing at all for those (no toast, not even its "appointment" message; CH's logs, 3 Dec 2026).
 - Core (`UPC.arrivals`) spots them in the calendar data already being read, with no requests of its own: within about 30 seconds with the Calendar open, otherwise within 2 minutes (Outstanding actions). Once per PC, in every tab; not for arrivals Halaxy announced itself, nor for an appointment first seen already arrived.
