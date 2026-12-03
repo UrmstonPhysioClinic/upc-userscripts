@@ -1,5 +1,13 @@
 # Changelog
 
+## Packages 0.1.0 (new), core 0.1.91, Health check 1.1.73, 3 Dec 2026 (beta)
+- New script, Packages (Billing group), replacing the paper package card (CH, 3 Dec 2026; design in the project's packages.md). In an appointment's sidebar, after Fees and laid out like Halaxy's claim section: the package's size, start, which session this appointment is, booked, left, and the expiry with "(used / size sessions used)".
+  - A package starts at SF-IA-Package-5 or SF-FU-Package-5 (the number is the sessions; that appointment is session 1); SF-FU-Package appointments after it are its sessions. Attended and did not attend use a session; cancelled and rescheduled don't; booked ones count as booked. A new package fee starts a new package. Expiry: clinic setting "A package expires after" (4 months).
+  - Warnings: a session beyond the package, a session after it expired, expired with sessions unused, a new package started while the last had sessions unused, a normal self-funded fee while sessions are left, a package follow-up with no package before it.
+  - Worked out each time from Halaxy's Invoices report (one request) and the calendar, joined by invoice; kept 30 minutes on the PC; never stored. Reads only.
+- Core: `UPC.reports.feeLines(start, stop)` (Invoices report, Finance type 18, fees view); clinic setting `packages.expiryMonths`.
+- Health check: knows the Packages script.
+
 ## Patient forms 0.1.12, Appointment reminders 0.1.1, 3 Dec 2026 (beta)
 - Online bookings (CH, 3 Dec 2026: a next-day online booking didn't appear in Patient forms, even after Check Now). Halaxy marks every online booking isRequest, with requestStatus "Booked" once accepted; both scripts left out every isRequest appointment. Now, as Outstanding actions already did, only requests still pending, rejected or declined are left out, so accepted online bookings get their forms, reminders and Halaxy reminder fixes.
 
