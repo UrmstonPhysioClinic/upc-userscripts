@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.0
+// @version      0.2.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
-// @description  Prepaid packages: sessions used, booked and left, and the expiry, in the appointment's sidebar, with warnings for sessions beyond the package or after it expires.
+// @description  Prepaid packages: sessions used, booked and left, and the expiry, in the appointment's sidebar, with warnings; a session badge on the calendar; extend a package or excuse a DNA (Script settings decides who).
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -26,15 +26,16 @@
  *    appointment's date, status and patient) by invoice. Where several appointments share one invoice they are paired
  *    with its lines in date order. Read when an appointment's sidebar first needs it, then kept 30 minutes on this PC.
  *  - Shown in the appointment's sidebar (#RightHandPanel) after Fees, laid out like Halaxy's claim section.
- *  - Reads only. Later: excusing a DNA and extending a package (Admin Note on the patient), a calendar badge and the
- *    patient page.
+ *  - A badge "[3/5]" on each package appointment in the calendar (drawn by Calendar controls from this PC's list).
+ *  - Excusing a DNA and extending a package (0.2.0): a stamped line in an Admin Note on the patient ("UPC packages"),
+ *    read back each time. Only for the people in the clinic setting "Extend a package or excuse a DNA".
  */
 (() => {
   'use strict';
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -73,8 +74,9 @@
     return d.getTime();
   }
 
-  // lines: the Invoices report's fee lines; events: calendar appointments. Returns { byEvent, byPatient }.
-  function build(lines, events, now, expiryMonths) {
+  // lines: the Invoices report's fee lines; events: calendar appointments. Returns { byEvent, byPatient }: the package and
+  // self-funded sessions found, by appointment and by patient (in date order). Packages are made per patient by packsOf.
+  function build(lines, events, now) {
     const byInv = new Map();
     lines.forEach((l) => { if (l.invoiceId) { if (!byInv.has(l.invoiceId)) byInv.set(l.invoiceId, []); byInv.get(l.invoiceId).push(l); } });
     const evByInv = new Map();
@@ -90,7 +92,7 @@
     byInv.forEach((ls, inv) => {
       const evs = (evByInv.get(String(inv)) || []).slice().sort((a, b) => Number(a.start) - Number(b.start));
       const pk = ls.filter((l) => PACKAGE.test(l.code) || FOLLOW.test(l.code));
-      if (evs.length) evs.forEach((e) => { if (ls[0].payerId) payerToPatient.set(ls[0].payerId, String(e.linkPaGId)); });
+      if (evs.length && ls[0].payerId) payerToPatient.set(ls[0].payerId, String(evs[0].linkPaGId));
       if (!pk.length) {
         // A self-funded appointment that isn't a package fee: kept to warn when sessions are left.
         if (ls.some((l) => /^SF-/i.test(l.code))) evs.forEach((e) => sessions.push({ patient: String(e.linkPaGId), eventId: String(e.id), start: Number(e.start) * 1000, code: '', other: true, status: statusOfEvent(e, now) }));
@@ -116,43 +118,88 @@
       if (status === 'none' && !PACKAGE.test(l.code)) return;
       sessions.push({ patient, eventId: null, start: when, code: l.code, status: status === 'none' ? 'gone' : status, fromReport: true });
     });
-
-    const byPatient = new Map();
-    sessions.sort((a, b) => a.start - b.start).forEach((s) => { if (!byPatient.has(s.patient)) byPatient.set(s.patient, []); byPatient.get(s.patient).push(s); });
-    const byEvent = new Map();
-    const packs = new Map();
-    byPatient.forEach((ss, patient) => {
-      const list = [];
-      let cur = null;
-      ss.forEach((s) => {
-        const m = s.code.match(PACKAGE);
-        if (m) {
-          if (cur) cur.next = true;
-          cur = { patient, start: s.start, size: +m[2], kind: m[1].toUpperCase(), sessions: [], others: [], expiry: addMonths(s.start, expiryMonths) };
-          list.push(cur);
-        }
-        if (s.other) { if (cur) cur.others.push(s); }
-        else if (cur && (m || FOLLOW.test(s.code))) cur.sessions.push(s);
-        else s.orphan = true;
-        s.pack = s.other ? null : (s.orphan ? null : cur);
-        if (s.eventId) byEvent.set(s.eventId, s);
-      });
-      list.forEach((p) => {
-        let n = 0;
-        p.sessions.forEach((s) => {
-          if (counts(s) || s.status === 'booked') { n += 1; s.n = n; s.over = n > p.size; }
-          s.late = s.start > p.expiry && (counts(s) || s.status === 'booked');
-        });
-        p.used = p.sessions.filter(counts).length;
-        p.booked = p.sessions.filter((s) => s.status === 'booked').length;
-        p.left = p.size - p.used - p.booked;
-        // Unused sessions when the next package started, or when it expired.
-        p.unusedAtEnd = (p.next || p.expiry < now) ? Math.max(0, p.size - p.used) : 0;
-      });
-      packs.set(patient, list);
+    const byPatient = new Map(), byEvent = new Map();
+    sessions.sort((a, b) => a.start - b.start).forEach((s) => {
+      if (!byPatient.has(s.patient)) byPatient.set(s.patient, []);
+      byPatient.get(s.patient).push(s);
+      if (s.eventId) byEvent.set(s.eventId, s);
     });
-    return { byEvent, packs };
+    return { byEvent, byPatient };
   }
+
+  // One patient's packages, with what's written in their notes (ov: excused DNA days, extended expiries by start day).
+  // Sets each session's pack, number (n), over, late, excused and orphan.
+  function packsOf(ss, expiryMonths, ov, now) {
+    ov = ov || { excused: new Set(), extended: new Map() };
+    const list = [];
+    let cur = null;
+    (ss || []).forEach((s) => {
+      s.pack = null; s.n = 0; s.over = false; s.late = false; s.orphan = false;
+      s.excused = s.status === 'dna' && ov.excused.has(day(s.start));
+      const m = s.code.match(PACKAGE);
+      if (m) {
+        if (cur) cur.next = true;
+        const ext = ov.extended.get(day(s.start));
+        cur = { start: s.start, size: +m[2], kind: m[1].toUpperCase(), sessions: [], others: [], expiry: ext || addMonths(s.start, expiryMonths), extended: !!ext };
+        list.push(cur);
+      }
+      if (s.other) { if (cur) cur.others.push(s); return; }
+      if (cur) { cur.sessions.push(s); s.pack = cur; } else s.orphan = true;
+    });
+    const uses = (s) => counts(s) && !s.excused;
+    list.forEach((p) => {
+      let n = 0;
+      p.sessions.forEach((s) => {
+        if (uses(s) || s.status === 'booked') { n += 1; s.n = n; s.over = n > p.size; s.late = s.start > p.expiry; }
+      });
+      p.used = p.sessions.filter(uses).length;
+      p.booked = p.sessions.filter((s) => s.status === 'booked').length;
+      p.left = p.size - p.used - p.booked;
+      p.unusedAtEnd = (p.next || p.expiry < now) ? Math.max(0, p.size - p.used) : 0;
+    });
+    return list;
+  }
+
+  // ------------------------------------------------------------------ the patient's note (excused DNAs, extensions)
+  // One Admin Note per patient, first line "UPC packages", then one stamped line per decision, newest last:
+  //   2026-12-03 11:52 Carl Healy: DNA on 01-Dec-2026 not counted   (or "... counted", which takes it back)
+  //   2026-12-03 12:40 Carl Healy: package from 16-Jul-2026 extended to 30-Dec-2026
+  const NOTE_HEAD = 'UPC packages';
+  const DAY = '(\\d{2}-[A-Za-z]{3}-\\d{4})';
+  const DNA_LINE = new RegExp('^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} .+?: DNA on ' + DAY + ' (not counted|counted)$', 'i');
+  const EXT_LINE = new RegExp('^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} .+?: package from ' + DAY + ' extended to ' + DAY + '$', 'i');
+  function readNote(text) {
+    const ov = { excused: new Set(), extended: new Map() };
+    String(text || '').split('\n').forEach((l) => {
+      let m = l.trim().match(DNA_LINE);
+      if (m) { const d = day(U().parseDay(m[1])); if (/^not/i.test(m[2])) ov.excused.add(d); else ov.excused.delete(d); return; }
+      m = l.trim().match(EXT_LINE);
+      if (m) { const from = U().parseDay(m[1]), to = U().parseDay(m[2]); if (from !== null && to !== null) ov.extended.set(day(from), to); }
+    });
+    return ov;
+  }
+  const notes = new Map();   // patient -> { at, ov, note }
+  async function notesOf(patient, force) {
+    const had = notes.get(patient);
+    if (!force && had && Date.now() - had.at < FRESH_MS) return had;
+    const list = await U().adminNotes.list('patient', patient);
+    const note = list.find((n) => n.text.split('\n')[0].trim() === NOTE_HEAD) || null;
+    const got = { at: Date.now(), note, ov: readNote(note ? note.text : '') };
+    notes.set(patient, got);
+    return got;
+  }
+  function stamp() {
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ' ' + U().user.name([]);
+  }
+  async function writeLine(patient, line) {
+    const now = await notesOf(patient, true);
+    const text = stamp() + ': ' + line;
+    if (now.note) await U().adminNotes.update('patient', patient, now.note.id, now.note.text + '\n' + text);
+    else await U().adminNotes.add('patient', patient, NOTE_HEAD + '\n' + text);
+    notes.delete(patient);
+  }
+  const canChange = () => !!(U() && U().settings && U().settings.def('packages.canChange') && U().settings.forMe('packages.canChange'));
 
   // ------------------------------------------------------------------ data (per PC, 30 minutes)
 
@@ -179,62 +226,94 @@
           raw = { at: now, v: VERSION, lines: keepLines, events: keepEvents };
           st().set('raw', raw);
         }
-        mem = Object.assign({ at: raw.at }, build(raw.lines, raw.events, Date.now(), months()));
+        mem = Object.assign({ at: raw.at }, build(raw.lines, raw.events, Date.now()));
+        badges(mem);
         return mem;
       } finally { loading = null; }
     })();
     return loading;
   }
 
+  // ------------------------------------------------------------------ calendar badges
+  // "[3/5]" before the patient's name on each package appointment: Calendar controls adds it when it draws the calendar,
+  // from this list on the PC (as Missing details' warning sign). Notes aren't read for this, so an excused DNA is only
+  // left out once the patient's sidebar has been opened.
+  function badges(d) {
+    const out = {};
+    d.byPatient.forEach((ss, patient) => {
+      if (!ss.some((x) => PACKAGE.test(x.code))) return;
+      const had = notes.get(patient);
+      packsOf(ss, months(), had && had.ov, Date.now());
+      ss.forEach((x) => { if (x.eventId && x.pack && x.n) out[x.eventId] = x.n + '/' + x.pack.size; });
+    });
+    try { localStorage.setItem('upc-pkg:badges', JSON.stringify(out)); } catch (e) { /* storage full or blocked */ }
+    try { const HC = window.HkCalendar; if (HC && HC.eventsView && HC.eventsView.render) HC.eventsView.render(); } catch (e) { /* the next redraw shows them */ }
+  }
+
   // ------------------------------------------------------------------ the sidebar
 
   const esc = (s) => U().esc(s);
   const day = (ms) => U().dayLabel(ms);
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   function row(label, value) { return '<div class="viewRow"><span class="label">' + esc(label) + '</span> <span class="data">' + value + '</span></div>'; }
 
   // What to say for this appointment: its package (or the patient's package that covers its date), and warnings.
-  function describe(d, eventId, ev) {
-    const s = d.byEvent.get(String(eventId));
-    const patient = s ? s.patient : ev && ev.linkPaGId ? String(ev.linkPaGId) : null;
-    const list = patient ? d.packs.get(patient) || [] : [];
+  function describe(d, eventId, ev, ov) {
+    const s0 = d.byEvent.get(String(eventId));
+    const patient = s0 ? s0.patient : ev && ev.linkPaGId ? String(ev.linkPaGId) : null;
+    const ss = patient ? d.byPatient.get(patient) || [] : [];
+    if (!ss.some((x) => PACKAGE.test(x.code) || FOLLOW.test(x.code))) return null;
+    const list = packsOf(ss, months(), ov, Date.now());
+    const s = s0;
     const start = s ? s.start : ev ? Number(ev.start) * 1000 : null;
     let p = s && s.pack;
     if (!p && start !== null) p = list.filter((x) => x.start <= start).pop() || null;
     const warn = [];
     if (s && s.orphan) warn.push('Package follow-up, but no package fee found before it.');
-    if (!p) return warn.length ? { p: null, s, warn } : null;
+    if (!p) return warn.length ? { patient, p: null, s, warn } : null;
     const live = start !== null && start <= p.expiry && !p.next;
     if (s && s.other) {
       if (!live || p.left <= 0) return null;   // a normal fee after the package is done: nothing to say
-      warn.push('This appointment has a normal fee, but the package has ' + p.left + ' session' + (p.left === 1 ? '' : 's') + ' left.');
+      warn.push('This appointment has a normal fee, but the package has ' + plural(p.left, 'session') + ' left.');
     } else if (!s && !live) return null;
     if (s && s.over) warn.push('Session ' + s.n + ' of a ' + p.size + '-session package: beyond the package.');
     if (s && s.late) warn.push('After the package expired on ' + day(p.expiry) + '.');
     if (s && PACKAGE.test(s.code)) {
       const prev = list[list.indexOf(p) - 1];
-      if (prev && prev.unusedAtEnd) warn.push('Started while the last package still had ' + prev.unusedAtEnd + ' session' + (prev.unusedAtEnd === 1 ? '' : 's') + ' unused.');
+      if (prev && prev.unusedAtEnd) warn.push('Started while the last package still had ' + plural(prev.unusedAtEnd, 'session') + ' unused.');
     }
-    if (!p.next && p.expiry < Date.now() && p.unusedAtEnd) warn.push('Expired on ' + day(p.expiry) + ' with ' + p.unusedAtEnd + ' session' + (p.unusedAtEnd === 1 ? '' : 's') + ' unused.');
-    return { p, s, warn };
+    if (!p.next && p.expiry < Date.now() && p.unusedAtEnd) warn.push('Expired on ' + day(p.expiry) + ' with ' + plural(p.unusedAtEnd, 'session') + ' unused.');
+    return { patient, p, s, warn };
   }
 
-  function html(d, eventId, ev) {
-    const r = describe(d, eventId, ev);
-    if (!r) return '';
+  function html(r, eventId, noteErr) {
     let h = '<div class="border-bottom-medium pb-3 upc-native upc-pkg" data-upc-packages data-id="' + esc(eventId) + '"><div class="control-group full-width border-bottom-0"><div class="secondary px-3">';
     h += '<h3 class="pl-0">Package</h3><div class="viewData">';
+    const can = canChange() && !noteErr;
+    const B = U().ui.btn('light') + ' btn-sm ml-1';
     if (r.p) {
       const p = r.p;
-      h += row('Package', esc(p.size + ' sessions' + (p.kind === 'IA' ? ' (inc. assessment)' : '')));
+      h += row('Package', esc(plural(p.size, 'session') + (p.kind === 'IA' ? ' (inc. assessment)' : '')));
       h += row('Started', esc(day(p.start)));
-      if (r.s && r.s.n && !r.s.other) h += row('This appointment', esc('Session ' + r.s.n + ' of ' + p.size));
+      if (r.s && !r.s.other && r.s.pack === p) {
+        let what = r.s.n ? 'Session ' + r.s.n + ' of ' + p.size : '';
+        if (r.s.status === 'dna') what = r.s.excused ? 'Did not attend, not counted' : what + ' (did not attend)';
+        let btn = '';
+        if (can && r.s.status === 'dna') {
+          btn = r.s.excused ? ' <button type="button" class="' + B + '" data-upc-pkg="count">Count This DNA</button>'
+            : ' <button type="button" class="' + B + '" data-upc-pkg="excuse">Don\'t Count This DNA</button>';
+        }
+        if (what) h += row('This appointment', esc(what) + btn);
+      }
       h += row('Booked', esc(String(p.booked)));
       h += row('Left', esc(String(Math.max(0, p.left))));
       // As Halaxy's claim section: the date, then the count in brackets.
-      h += row('Expiry', esc(day(p.expiry)) + ' <span>' + esc('(' + p.used + ' / ' + p.size + ' sessions used)') + '</span>');
+      h += row('Expiry', esc(day(p.expiry)) + ' <span>' + esc('(' + p.used + ' / ' + p.size + ' sessions used)') + '</span>' +
+        (p.extended ? ' <span class="text-muted">extended</span>' : '') + (can ? ' <button type="button" class="' + B + '" data-upc-pkg="extend">Extend</button>' : ''));
     }
     h += '</div>';
-    r.warn.filter(Boolean).forEach((w) => { h += '<div class="alert alert-warning upc-warn mt-2 mb-0">' + esc(w) + '</div>'; });
+    if (noteErr) h += '<div class="alert alert-warning upc-warn mt-2 mb-0">' + esc('Excused DNAs and extensions not read: ' + noteErr) + '</div>';
+    r.warn.forEach((w) => { h += '<div class="alert alert-warning upc-warn mt-2 mb-0">' + esc(w) + '</div>'; });
     h += '</div></div></div>';
     return h;
   }
@@ -246,57 +325,140 @@
     return m ? (m.attributes || m) : null;
   }
 
-  let showing = null;   // the appointment id the sidebar shows
+  let working = null;   // the appointment id being worked out
+  let blank = null;     // an appointment with nothing to show (not worked out again on every change in the page)
+  let current = null;   // { id, r } for the buttons
   function tellHealthCheck(e) {
     const message = (e && e.message) || String(e);
     if (!/has changed/.test(message)) return;
     document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: FILE, message }) }));
   }
-  async function sidebar() {
+  const panelId = () => {
     const panel = document.getElementById('RightHandPanel');
     const edit = panel && panel.querySelector('a.editAppointment[data-appointmentid]');
-    const id = edit && edit.getAttribute('data-appointmentid');
+    return edit ? edit.getAttribute('data-appointmentid') : null;
+  };
+  function place(id, h) {
+    const panel = document.getElementById('RightHandPanel');
+    if (!panel || panelId() !== id) return;
+    const old = panel.querySelector('[data-upc-packages]');
+    if (old) old.remove();
+    const at = panel.querySelector('table.appointment-detail-fee-table');
+    const box = at && at.closest('.border-bottom-medium');
+    if (h && box) box.insertAdjacentHTML('afterend', h);
+  }
+  async function sidebar(again) {
+    const id = panelId();
+    const panel = document.getElementById('RightHandPanel');
     const have = panel && panel.querySelector('[data-upc-packages]');
-    if (!id) { showing = null; return; }
-    if (have && have.dataset.id === id) return;
-    if (showing === id && !have) return;   // being worked out, or nothing to show
-    if (have) have.remove();
-    showing = id;
-    const fees = panel.querySelector('table.appointment-detail-fee-table');
-    const anchor = fees && fees.closest('.border-bottom-medium');
-    if (!anchor || !U() || !U().reports || !U().reports.feeLines) return;
+    if (!id) { blank = null; return; }
+    if (!again) {
+      if (have && have.dataset.id === id) return;
+      if (working === id || blank === id) return;
+    }
+    if (have && have.dataset.id !== id) have.remove();
+    working = id;
+    try { await show(id, panel); } finally { if (working === id) working = null; }
+  }
+  async function show(id, panel) {
+    blank = null;
+    if (!panel.querySelector('table.appointment-detail-fee-table') || !U() || !U().reports || !U().reports.feeLines) return;
     const ev = eventOf(id);
     let d;
     try {
       d = await data(false);
       // An appointment booked since the last check, for a patient with a package: check again once.
-      if (!d.byEvent.has(String(id)) && ev && ev.linkPaGId && d.packs.has(String(ev.linkPaGId)) && Date.now() - d.at > 60e3) d = await data(true);
+      if (!d.byEvent.has(String(id)) && ev && ev.linkPaGId && d.byPatient.has(String(ev.linkPaGId)) && Date.now() - d.at > 60e3) d = await data(true);
     } catch (e) {
       tellHealthCheck(e);
-      if (showing !== id) return;
-      anchor.insertAdjacentHTML('afterend', '<div class="border-bottom-medium pb-3 upc-native upc-pkg" data-upc-packages data-id="' + esc(id) + '"><div class="secondary px-3">' +
-        '<div class="alert alert-danger upc-err mb-0">Package count not available: ' + esc((e && e.message) || String(e)) + '</div></div></div>');
+      place(id, '<div class="border-bottom-medium pb-3 upc-native upc-pkg" data-upc-packages data-id="' + esc(id) + '"><div class="secondary px-3">' +
+        '<div class="alert alert-danger upc-err mb-0">' + esc('Package count not available: ' + ((e && e.message) || String(e))) + '</div></div></div>');
       return;
     }
-    const now = document.getElementById('RightHandPanel');
-    const still = now && now.querySelector('a.editAppointment[data-appointmentid]');
-    if (!still || still.getAttribute('data-appointmentid') !== id || now.querySelector('[data-upc-packages]')) return;
-    const h = html(d, id, ev);
-    const at = now.querySelector('table.appointment-detail-fee-table');
-    const box = at && at.closest('.border-bottom-medium');
-    if (h && box) box.insertAdjacentHTML('afterend', h);
+    let r = describe(d, id, ev, null);
+    if (!r) { current = null; blank = id; place(id, ''); return; }
+    let noteErr = '';
+    try { r = describe(d, id, ev, (await notesOf(r.patient, false)).ov) || r; } catch (e) { tellHealthCheck(e); noteErr = (e && e.message) || String(e); }
+    current = { id, r, d, ev };
+    place(id, html(r, id, noteErr));
   }
+
+  // ------------------------------------------------------------------ the buttons (Script settings decides who sees them)
+
+  async function act(kind, btn) {
+    const c = current;
+    if (!c || !c.r || !c.r.p) return;
+    const { r } = c;
+    const busy = (on) => { btn.disabled = on; };
+    try {
+      if (kind === 'excuse' || kind === 'count') {
+        busy(true);
+        await writeLine(r.patient, 'DNA on ' + day(r.s.start) + (kind === 'excuse' ? ' not counted' : ' counted'));
+        U().ui.toast(kind === 'excuse' ? 'This DNA is no longer counted.' : 'This DNA is counted again.', { kind: 'success' });
+        await sidebar(true);
+        if (mem) badges(mem);
+        return;
+      }
+      if (kind === 'extend') extend(c);
+    } catch (e) {
+      busy(false);
+      U().ui.toast('Not changed: ' + ((e && e.message) || String(e)), { kind: 'danger' });
+    }
+  }
+  const iso = (ms) => { const x = new Date(ms), z = (n) => String(n).padStart(2, '0'); return x.getFullYear() + '-' + z(x.getMonth() + 1) + '-' + z(x.getDate()); };
+  function extend(c) {
+    const p = c.r.p;
+    const dlg = U().ui.dialog({ title: 'Extend Package', small: true, key: 'upc-pkg-extend' });
+    if (!dlg) return;
+    dlg.body.innerHTML = '<p>' + esc('Package from ' + day(p.start) + ', expiring ' + day(p.expiry) + '.') + '</p>' +
+      '<label for="upc-pkg-to">New expiry</label><input id="upc-pkg-to" type="date" class="form-control" value="' + iso(addMonths(p.expiry, 1)) + '" min="' + iso(p.expiry + 864e5) + '">' +
+      '<div class="upc-pkg-err"></div><div class="text-right mt-3"><button type="button" class="' + U().ui.btn('outline') + '" data-upc-close>Cancel</button> ' +
+      '<button type="button" class="' + U().ui.btn('primary') + '" data-upc-pkg-save>Save</button></div>';
+    dlg.body.querySelector('[data-upc-pkg-save]').addEventListener('click', async (e) => {
+      const b = e.currentTarget, v = dlg.body.querySelector('#upc-pkg-to').value;
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+      const to = m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN;
+      const err = dlg.body.querySelector('.upc-pkg-err');
+      if (!m || !(to > p.expiry)) { err.innerHTML = '<div class="alert alert-danger upc-err mt-2 mb-0">Choose a date after ' + esc(day(p.expiry)) + '.</div>'; return; }
+      b.disabled = true;
+      try {
+        await writeLine(c.r.patient, 'package from ' + day(p.start) + ' extended to ' + day(to));
+        dlg.close();
+        U().ui.toast('Package extended to ' + day(to) + '.', { kind: 'success' });
+        await sidebar(true);
+        if (mem) badges(mem);
+      } catch (x) {
+        b.disabled = false;
+        err.innerHTML = '<div class="alert alert-danger upc-err mt-2 mb-0">' + esc('Not changed: ' + ((x && x.message) || String(x))) + '</div>';
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ start
 
   let queued = false;
   function start() {
     new MutationObserver(() => {
       if (queued) return;
       queued = true;
-      requestAnimationFrame(() => { queued = false; sidebar().catch(() => {}); });
+      requestAnimationFrame(() => { queued = false; sidebar(false).catch(() => {}); });
     }).observe(document.body, { childList: true, subtree: true });
-    sidebar().catch(() => {});
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-upc-packages] [data-upc-pkg]');
+      if (b) { e.preventDefault(); act(b.getAttribute('data-upc-pkg'), b); }
+    });
+    sidebar(false).catch(() => {});
+    // Badges on the calendar: worked out once the calendar is open in a tab someone is looking at (one report request,
+    // then every 30 minutes at most on this PC, like any read).
+    const tick = () => {
+      if (!/\/calendar/.test(location.pathname) || document.hidden || !U() || !U().reports || !U().reports.feeLines) return;
+      if (U().http && U().http.pausedFor && U().http.pausedFor() > 0) return;
+      data(false).catch((e) => tellHealthCheck(e));
+    };
+    setTimeout(tick, 4000);
+    setInterval(tick, 5 * 60e3);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.upcPackages = { version: VERSION, build, describe, data, forget() { mem = null; try { U().storage('upc-pkg:').del('raw'); } catch (e) { /* */ } } };
+  window.upcPackages = { version: VERSION, build, packsOf, readNote, describe, data, forget() { mem = null; notes.clear(); try { U().storage('upc-pkg:').del('raw'); } catch (e) { /* */ } } };
 })();

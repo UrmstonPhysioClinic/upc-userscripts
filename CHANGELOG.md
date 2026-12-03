@@ -1,5 +1,11 @@
 # Changelog
 
+## Packages 0.2.0, core 0.1.92, Calendar controls 2.19, 3 Dec 2026 (beta)
+- Packages: "Don't Count This DNA" / "Count This DNA" on a DNA package appointment, and "Extend" on the package (pick a new expiry), for the people in the new clinic setting "Extend a package or excuse a DNA" (Script settings, Per person; nobody until set). Each is a stamped line, with the person's full name, in an Admin Note on the patient ("UPC packages"), which the count follows (CH, 3 Dec 2026). An extended expiry is marked "extended".
+- Packages: the calendar badge "[3/5]" (session number of the package's size) on each package appointment, worked out when the calendar is open in a tab being looked at (at most every 30 minutes per PC); Calendar controls draws it before the patient's name, as it does Missing details' warning sign.
+- Packages: the section comes back if Halaxy redraws the sidebar for the same appointment.
+- Nothing is shown on the patient's page (CH, 3 Dec 2026).
+
 ## Packages 0.1.0 (new), core 0.1.91, Health check 1.1.73, 3 Dec 2026 (beta)
 - New script, Packages (Billing group), replacing the paper package card (CH, 3 Dec 2026; design in the project's packages.md). In an appointment's sidebar, after Fees and laid out like Halaxy's claim section: the package's size, start, which session this appointment is, booked, left, and the expiry with "(used / size sessions used)".
   - A package starts at SF-IA-Package-5 or SF-FU-Package-5 (the number is the sessions; that appointment is session 1); SF-FU-Package appointments after it are its sessions. Attended and did not attend use a session; cancelled and rescheduled don't; booked ones count as booked. A new package fee starts a new package. Expiry: clinic setting "A package expires after" (4 months).

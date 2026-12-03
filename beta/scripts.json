@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.91"
+      "version": "0.1.92"
     },
     {
       "file": "alerts.user.js",
@@ -49,7 +49,7 @@
     {
       "file": "calendar-controls.user.js",
       "name": "UPC Calendar: Calendar controls (beta)",
-      "version": "2.18"
+      "version": "2.19"
     },
     {
       "file": "cards-on-file.user.js",
@@ -126,7 +126,7 @@
     {
       "file": "packages.user.js",
       "name": "UPC Billing: Packages (beta)",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     {
       "file": "patient-forms.user.js",

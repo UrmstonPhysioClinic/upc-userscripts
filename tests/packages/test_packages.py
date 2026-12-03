@@ -5,7 +5,9 @@ Checks: in an appointment's sidebar, after Fees, a "Package" section like Halaxy
 session this appointment is, booked, left, and the expiry with "(used / size sessions used)". Attended and did-not-attend
 use a session, cancelled doesn't, booked counts as booked; a package on one invoice is paired with its appointments in
 date order; warnings for a session beyond the package, after it expired (with sessions unused), and a normal fee while
-sessions are left; nothing for a patient with no package; one report request for several sidebars.
+sessions are left; nothing for a patient with no package; one report request for several sidebars. Calendar badges
+"[n/size]" listed for Calendar controls. Only people in "Extend a package or excuse a DNA" see the buttons; "Don't Count
+This DNA" and Extend write stamped lines to the patient's "UPC packages" Admin Note, which the count then follows.
 
 Run:  python3 tests/packages/test_packages.py
 """
@@ -18,7 +20,7 @@ CORE = (ROOT / 'beta' / 'core.user.js').read_text().replace('perMinute: 45,', 'p
 SCRIPT = (ROOT / 'beta' / 'packages.user.js').read_text()
 NOW = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.timezone.utc)
 FAILS = []
-S = {'log': []}
+S = {'log': [], 'user': 'Other Person', 'notes': {('organisation', 78842): [{'id': 49000, 'html': '<p>UPC clinic settings</p><p>packages.canChange = Reception Person</p>'}]}}
 MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 FEES = {'SF-FU-Package-5': 'Physiotherapy Consultation x 5', 'SF-IA-Package-5': 'Physiotherapy Consultation x 5 (inc. assessment)',
         'SF-FU-Package': 'Package Follow-up Physiotherapy Consultation', 'SF-FU': 'Follow-Up Physiotherapy Consultation', 'AXA-FU': 'AXA Health: Follow-Up'}
@@ -62,8 +64,8 @@ def appt(patient, m, d, code, status='', invoice=None, payer=None):
 A = {}
 A['p'] = appt(9001, 10, 1, 'SF-FU-Package-5')
 appt(9001, 10, 8, 'SF-FU-Package')
-appt(9001, 10, 15, 'SF-FU-Package', 'cancelled')
-appt(9001, 10, 22, 'SF-FU-Package', 'did-not-attend')
+A['cx'] = appt(9001, 10, 15, 'SF-FU-Package', 'cancelled')
+A['dna'] = appt(9001, 10, 22, 'SF-FU-Package', 'did-not-attend')
 appt(9001, 10, 29, 'SF-FU-Package')
 A['s5'] = appt(9001, 12, 10, 'SF-FU-Package')
 A['s6'] = appt(9001, 12, 17, 'SF-FU-Package')
@@ -104,7 +106,7 @@ def report_html():
 
 PAGE = """<!doctype html><html><head><title>Calendar | Halaxy</title></head><body><div id='headerWrapper'></div><div id='RightHandPanel'></div>
 <script>
-window.HkUser = { linkPrG: 11, pracID: 11, pracName: 'Reception Person' };
+window.HkUser = { linkPrG: 11, pracID: 11, pracName: USER };
 const EVENTS = %s;
 window.HkCalendar = { eventsView: { model: { models: EVENTS.map((e) => ({ id: e.id, attributes: e, get: (k) => e[k] })) } } };
 window.showSidebar = function (id) {
@@ -134,9 +136,27 @@ async def halaxy(route):
         q = urllib.parse.parse_qs(u.query)
         lo, hi = int(q['start'][0]), int(q['end'][0])
         return await js({'status': 'OK', 'payload': {'events': [e for e in EVENTS if lo <= e['start'] < hi]}})
+    m = re.match(r'^/a/pr/555/communication-log/(linkPaG|organisation)/(\d+)/list-data$', p)
+    if m:
+        key = ('patient' if m.group(1) == 'linkPaG' else 'organisation', int(m.group(2)))
+        return await js({'data': [{'id': n['id'], 'date': '2026-12-01 10:00:00', 'privacy': 'All', 'creator': 'Carl Healy', 'isImportant': False,
+                                   'content': '\n<p class="font-weight-bold">Log Notes</p>\n' + n['html'] + '\n<div class="form-row mt-4">\n    </div>\n'} for n in reversed(S['notes'].get(key, []))]})
+    m = re.match(r'^/a/pr/555/communication-log/(linkPaG|organisation)/(\d+)/(new|(\d+)/edit)$', p)
+    if m:
+        key = ('patient' if m.group(1) == 'linkPaG' else 'organisation', int(m.group(2)))
+        if req.method == 'GET':
+            old = next((n for n in S['notes'].get(key, []) if str(n['id']) == m.group(4)), None)
+            return await js({'status': 'FORM', 'message': "<form id='adminNoteForm'><input type='hidden' name='form[_token]' value='tn'><select name='form[privacy]'><option value='3' selected>All</option></select><textarea name='form[logContent]'>%s</textarea></form>" % (old['html'] if old else '')})
+        form = {k: v[0] for k, v in urllib.parse.parse_qs(req.post_data or '', keep_blank_values=True).items()}
+        S.setdefault('writes', []).append((key, m.group(3)))
+        if m.group(4):
+            next(n for n in S['notes'][key] if str(n['id']) == m.group(4))['html'] = form['form[logContent]']
+        else:
+            S['notes'].setdefault(key, []).append({'id': 50000 + len(S['writes']), 'html': form['form[logContent]']})
+        return await js({'status': 'CLOSE', 'url': '/a/pr/555/communication-log'})
     if '/communication-log/' in p or '/organisation/' in p:
         return await js({'data': []})
-    await route.fulfill(body=PAGE, content_type='text/html')
+    await route.fulfill(body=PAGE.replace('USER', json.dumps(S['user'])), content_type='text/html')
 
 
 SECTION = """(() => {
@@ -189,6 +209,41 @@ async def main():
         e = await side(E, expect=False)
         check('E: nothing for a patient with no package', e is None, e)
         check('one Invoices report request (type 18) for all of them', S.get('reports') == ['18'], S.get('reports'))
+        bad = await pg.evaluate("JSON.parse(localStorage.getItem('upc-pkg:badges') || '{}')")
+        want = {str(A['p']): '1/5', str(A['dna']): '3/5', str(A['s5']): '5/5', str(A['s6']): '6/5', str(C[3]): '4/5'}
+        check('calendar badges listed for Calendar controls: session number of size; none for a cancelled one', all(bad.get(k) == v for k, v in want.items()) and str(A['cx']) not in bad and str(E) not in bad, bad)
+        check('no buttons for someone not in "Extend a package or excuse a DNA"', not await pg.evaluate("!!document.querySelector('[data-upc-pkg]')"))
+        notes_read = [x for x in S['log'] if '/communication-log/linkPaG/' in x]
+        check('the patient\'s notes read (once per patient) for package patients only', sorted(set(notes_read)) == sorted({'/a/pr/555/communication-log/linkPaG/%d/list-data' % i for i in (9001, 9002, 9003, 9004)}), notes_read)
+
+        # Someone allowed: excuse a DNA, then extend.
+        S['user'] = 'Reception Person'
+        await pg.goto('https://eu.halaxy.com/a/pr/555/calendar')
+        await pg.wait_for_function('!!window.upcPackages && UPC.settings.readAt() > 0', timeout=20000)
+        dn = await side(A['dna'])
+        check('DNA appointment: "Session 3 of 5 (did not attend)" with "Don\'t Count This DNA"', dn and ['This appointment', "Session 3 of 5 (did not attend) Don't Count This DNA"] in dn['rows'], dn)
+        await pg.click('[data-upc-pkg="excuse"]')
+        await pg.wait_for_function("(() => { const b = document.querySelector('[data-upc-pkg=\"count\"]'); return !!b; })()", timeout=15000)
+        dn = await side(A['dna'])
+        note = [re.sub(r'<[^>]+>', '', x) for x in S['notes'][('patient', 9001)][0]['html'].split('</p>') if x.strip()]
+        check('excused: a stamped line in the patient\'s "UPC packages" note', note == ['UPC packages', '2026-12-03 10:00 Reception Person: DNA on 22-Oct-2026 not counted'], note)
+        check('excused: not counted (3 used), and it can be counted again', dn and ['This appointment', 'Did not attend, not counted Count This DNA'] in dn['rows'] and ['Expiry', '01-Feb-2027 (3 / 5 sessions used) Extend'] in dn['rows'], dn)
+        await pg.click('[data-upc-pkg="extend"]')
+        await pg.wait_for_selector('[data-upc-dialog="upc-pkg-extend"] #upc-pkg-to')
+        await pg.fill('#upc-pkg-to', '2027-01-15')
+        await pg.click('[data-upc-pkg-save]')
+        err = await pg.evaluate("(document.querySelector('.upc-pkg-err') || {}).textContent")
+        check('extend: a date before the current expiry is refused', err == 'Choose a date after 01-Feb-2027.', err)
+        await pg.fill('#upc-pkg-to', '2027-03-15')
+        await pg.click('[data-upc-pkg-save]')
+        await pg.wait_for_function("!document.querySelector('[data-upc-dialog]')", timeout=15000)
+        await pg.wait_for_timeout(500)
+        dn = await pg.evaluate(SECTION)
+        note = [re.sub(r'<[^>]+>', '', x) for x in S['notes'][('patient', 9001)][0]['html'].split('</p>') if x.strip()]
+        check('extend: the line added to the same note', len(S['notes'][('patient', 9001)]) == 1 and note[-1] == '2026-12-03 10:00 Reception Person: package from 01-Oct-2026 extended to 15-Mar-2027', note)
+        check('extend: the new expiry shown, marked extended', dn and ['Expiry', '15-Mar-2027 (3 / 5 sessions used) extended Extend'] in dn['rows'], dn)
+        bad = await pg.evaluate("JSON.parse(localStorage.getItem('upc-pkg:badges') || '{}')")
+        check('badges follow the note: the excused DNA has none, later sessions renumbered', str(A['dna']) not in bad and bad.get(str(A['s5'])) == '4/5' and bad.get(str(A['s6'])) == '5/5', bad)
         check('no page errors', not errors, errors)
         await browser.close()
     print('\n' + ('All passed' if not FAILS else '%d failed' % len(FAILS)))

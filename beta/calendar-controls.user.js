@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Calendar controls (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      2.18
+// @version      2.19
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/calendar-controls.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/calendar-controls.user.js
@@ -399,7 +399,23 @@
       }
       return missingSet;
     };
-    const marked = (ev) => (ev && ev.linkPaGId && missingIds().has(String(ev.linkPaGId)) && typeof ev.title === 'string' && !ev.title.startsWith('\u26a0') ? Object.assign({}, ev, { title: '\u26a0 ' + ev.title }) : null);
+    // Packages (3 Dec 2026): "[3/5]" before the name on each package appointment, from the Packages script's list on this PC.
+    let pkgAt = 0, pkgMap = {};
+    const pkgBadges = () => {
+      if (Date.now() - pkgAt > 5000) {
+        pkgAt = Date.now();
+        try { pkgMap = JSON.parse(localStorage.getItem('upc-pkg:badges') || '{}') || {}; } catch (e) { pkgMap = {}; }
+      }
+      return pkgMap;
+    };
+    const marked = (ev) => {
+      if (!ev || typeof ev.title !== 'string') return null;
+      let t = ev.title;
+      const b = ev.id !== undefined && pkgBadges()[String(ev.id)];
+      if (b && !t.startsWith('[' + b + '] ')) t = '[' + b + '] ' + t;
+      if (ev.linkPaGId && missingIds().has(String(ev.linkPaGId)) && !t.startsWith('\u26a0')) t = '\u26a0 ' + t;
+      return t !== ev.title ? Object.assign({}, ev, { title: t }) : null;
+    };
     function markMissing(data) {
       try {
         if (!data || typeof data !== 'object') return data;
