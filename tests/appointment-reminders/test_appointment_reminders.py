@@ -39,7 +39,7 @@ def ev(i, start, status=''):
 def setup():
     S.clear()
     S.update({'posts': [], 'cancels': [], 'views': [], 'notes': {}, 'user': 'Carl Healy',
-              'events': [ev(901, ts(2026, 11, 26, 10)), ev(902, ts(2026, 11, 26, 11)), ev(903, ts(2026, 11, 27, 9)), ev(904, ts(2026, 11, 24, 15)),
+              'events': [ev(901, ts(2026, 11, 26, 10)), ev(902, ts(2026, 11, 26, 11)), dict(ev(903, ts(2026, 11, 27, 9)), isRequest=True, requestStatus='Booked'), ev(904, ts(2026, 11, 24, 15)),
                          ev(905, ts(2026, 11, 26, 12), 'cancelled'), ev(906, ts(2026, 11, 27, 10))],
               # reminders pop-up rows per linkAPrPaG: [section, type, 'dd-Mon-yyyy at HH:MM', id, scheduled]
               'rem': {3901: [['reminders', 'Email', '25-Nov-2026 at 06:00', 4901, True], ['notifications', 'Email', '23-Nov-2026 at 19:30', 4801, False]],

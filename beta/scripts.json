@@ -29,7 +29,7 @@
     {
       "file": "appointment-reminders.user.js",
       "name": "UPC Calendar: Appointment reminders (beta)",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "file": "arrived-button.user.js",
@@ -131,7 +131,7 @@
     {
       "file": "patient-forms.user.js",
       "name": "UPC Patients: Patient forms (beta)",
-      "version": "0.1.11"
+      "version": "0.1.12"
     },
     {
       "file": "patient-statuses.user.js",

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Appointment reminders (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.0
+// @version      0.1.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-reminders.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-reminders.user.js
@@ -40,7 +40,7 @@
   if (window.__hxApptReminders) return;
   window.__hxApptReminders = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
   const DAY = 864e5, MIN = 60e3, HOUR = 3600e3;
   const EVERY = 10 * MIN, PER_RUN = 8, AHEAD = 4 * DAY, LOG_SIZE = 100;
   const U = () => window.UPC;
@@ -57,6 +57,9 @@
   const shared = () => U().shared('Appointment reminders', { keep: 14 * DAY, claimFor: 10 * MIN, file: 'appointment-reminders.user.js' });
   const store = () => U().storage('upc-appt-reminders:');
   const LIVE = (e) => !e.appointmentStatus || /^check-response$/i.test(e.appointmentStatus);
+  // Online bookings come with isRequest true; requestStatus "Booked" once accepted (live, 3 Dec 2026: a next-day online
+  // booking got no form). Only requests still pending, or rejected or declined, are left out, as in Outstanding actions.
+  const NOT_TAKEN = (e) => !!e.isRequest && /pending|reject|declin/i.test(String(e.requestStatus || ''));
   const nameOf = (e) => { let t = clean(U().htmlDoc(e.title || '').body.textContent); const i = t.lastIndexOf(' - '); if (i >= 0) t = t.slice(i + 3); return t.replace(/\s*\(?\+?[\d ]{9,}\)?\s*$/, '').replace(/^[\s*★]+/, '').trim() || 'Patient'; };
   // 06:00 two days before the appointment (Halaxy's own reminder time).
   const reminderTime = (start) => { const d = new Date(start); d.setHours(6, 0, 0, 0); d.setDate(d.getDate() - 2); return d.getTime(); };
@@ -65,7 +68,7 @@
 
   async function appointments(now) {
     const list = await U().calendar.appointments(now, now + AHEAD);
-    return list.filter((e) => e.type === 'appointment' && e.linkPaGId && !e.isGroupAppointment && !e.isRequest && LIVE(e) && Number(e.start) * 1000 > now)
+    return list.filter((e) => e.type === 'appointment' && e.linkPaGId && !e.isGroupAppointment && !NOT_TAKEN(e) && LIVE(e) && Number(e.start) * 1000 > now)
       .map((e) => ({ id: String(e.id), start: Number(e.start) * 1000, sec: String(e.start), prac: String(e.practitionerID || ''), patient: String(e.linkPaGId), name: nameOf(e) }))
       .sort((a, b) => a.start - b.start);
   }

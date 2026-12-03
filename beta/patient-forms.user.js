@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Patient forms (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.11
+// @version      0.1.12
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
@@ -51,7 +51,7 @@
   if (window.__hxPatientForms) return;
   window.__hxPatientForms = true;
 
-  const VERSION = '0.1.11';
+  const VERSION = '0.1.12';
   // Sending and reminders held (0.1.1): 0.1.0 read the form history as a table, but Halaxy lays it out in divs (live,
   // 17 Nov 2026), so it saw no forms and sent Progress Updates the campaign had already sent. 0.1.2 reads the divs and
   // stops if any sent form can't be read. While held, Check now works out what would happen (reads only).
@@ -102,10 +102,13 @@
   const titleText = (e) => clean(U().htmlDoc(e.title || '').body.textContent);
   const nameOf = (e) => { let t = titleText(e); const i = t.lastIndexOf(' - '); if (i >= 0) t = t.slice(i + 3); return t.replace(/\s*\(?\+?[\d ]{9,}\)?\s*$/, '').replace(/^[\s*★]+/, '').trim() || 'Patient'; };
   const LIVE = (e) => !e.appointmentStatus || /^check-response$/i.test(e.appointmentStatus);
+  // Online bookings come with isRequest true; requestStatus "Booked" once accepted (live, 3 Dec 2026: a next-day online
+  // booking got no form). Only requests still pending, or rejected or declined, are left out, as in Outstanding actions.
+  const NOT_TAKEN = (e) => !!e.isRequest && /pending|reject|declin/i.test(String(e.requestStatus || ''));
 
   async function appointments(fromMs, toMs) {
     const list = await U().calendar.appointments(fromMs, toMs);
-    return list.filter((e) => e.type === 'appointment' && e.linkPaGId && !e.isGroupAppointment && !e.isRequest && LIVE(e))
+    return list.filter((e) => e.type === 'appointment' && e.linkPaGId && !e.isGroupAppointment && !NOT_TAKEN(e) && LIVE(e))
       .map((e) => ({ id: String(e.id), start: Number(e.start) * 1000, patient: String(e.linkPaGId), name: nameOf(e), pracId: String(e.practitionerID || ''), invoiceId: e.invoiceID ? String(e.invoiceID) : '' }))
       .sort((a, b) => a.start - b.start);
   }
