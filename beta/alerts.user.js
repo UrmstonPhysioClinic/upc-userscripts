@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Alerts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.0.4
+// @version      1.1.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/alerts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/alerts.user.js
@@ -28,7 +28,7 @@
   if (window.__hxAlerts) return;
   window.__hxAlerts = true;
 
-  const VERSION = '1.0.4';
+  const VERSION = '1.1.0';
   const CHAT_BADGE_ID = 'btn-chat-popover-open';
   const REPEAT_EVERY_SECONDS = (window.__hxAlertsTest && window.__hxAlertsTest.repeatSeconds) || 15;   // chat alarm repeat
   const MAX_REPEATS = 10;            // set to 0 to sound once only
@@ -70,6 +70,20 @@
   const offer = (key, fn) => { window.__upcSettingOffers = window.__upcSettingOffers || {}; window.__upcSettingOffers[key] = fn; };
   offer('alerts.arrivalChime', () => (canStore && GM_getValue('arrivalChime', true) ? 'everyone' : []));
   offer('alerts.chatAlarm', () => (canStore && GM_getValue('chatAlarm', true) ? 'everyone' : []));
+
+  // ---- Late arrivals (CH, 3 Dec 2026) ----
+  // Halaxy shows no toast when a patient is marked arrived after the appointment's start. Core finds those in the
+  // calendar data (UPC.arrivals), and this shows Halaxy's own arrival toast for them (its showToast, with its map marker
+  // icon), so it looks the same and the chime below plays for it. Shown whether or not this PC's chime is on, as Halaxy's is.
+  const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function showLate(a) {
+    const U = window.UPC, esc = (t) => (U && U.esc ? U.esc(t) : String(t).replace(/[&<>"']/g, ''));
+    const title = esc(a.name) + ' has arrived', body = '<p class="mb-0">Appointment at ' + hhmm(a.start) + '</p>';
+    if (typeof window.showToast === 'function') window.showToast(title, body, 'icon-map-marker-solid');
+    else if (U && U.ui && U.ui.toast) U.ui.toast(a.name + ' has arrived (appointment at ' + hhmm(a.start) + ').', { kind: 'info' });
+  }
+  if (window.UPC && UPC.arrivals) UPC.arrivals.on(showLate);
+
   if (!arrivalOn && !chatOn) return;
 
   // ---- Turn a rendered sound into a playable audio clip ----

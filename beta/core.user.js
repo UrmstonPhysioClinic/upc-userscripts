@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.89
+// @version      0.1.90
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.89';
+  const VERSION = '0.1.90';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2916,6 +2916,111 @@
     },
   };
 
+  // ------------------------------------------------------------------ late arrivals
+
+  // Halaxy tells a practitioner's tabs that a patient has arrived (its toast, which Alerts chimes for) only when they are
+  // marked arrived before the appointment's start. Marked later, it sends nothing at all, not even its "appointment"
+  // message (CH's logs, 3 Dec 2026). So core watches the calendar data that is read anyway (Halaxy's calendar, Calendar
+  // controls every 30 seconds, Outstanding actions every 2 minutes), with no requests of its own, and finds the signed-in
+  // practitioner's appointments today that this PC last saw not arrived and now sees Arrived, after their start.
+  //  - Remembered per PC (localStorage, today only), so each is told once per PC however many tabs read it. The tab that
+  //    finds it tells this PC's other tabs (a storage event), and each tab hands it to `arrivals.on` (Alerts shows it).
+  //  - Arrivals Halaxy announced itself (its "appointment" message, which comes with its arrival toast) are left out.
+  //  - An appointment first seen already Arrived isn't told: when it happened can't be known.
+  const arrivals = (() => {
+    const st = storage('upc-arrivals:');
+    const subs = [];
+    const today = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+    const read = () => { const v = st.get('state', null); return v && v.day === today() ? v : { day: today(), seen: {}, told: {} }; };
+    const ms = (v) => (typeof v === 'number' || /^\d+$/.test(String(v)) ? Number(v) * 1000 : Date.parse(v));
+    const me = () => String((window.HkUser || {}).pracID || '');
+    const nameOf = (e) => {
+      let t = clean(htmlDoc(e.title || '').body.textContent);
+      const i = t.lastIndexOf(' - ');
+      if (i >= 0) t = t.slice(i + 3);
+      return t.replace(/\s*\(?\+?[\d ]{9,}\)?\s*$/, '').replace(/^[\s*★]+/, '').trim() || 'Patient';
+    };
+    const tell = (list) => list.forEach((a) => subs.forEach((f) => { try { f(a); } catch (x) { console.error('[UPC arrivals]', x); } }));
+    function feed(json) {
+      const events = json && json.payload && json.payload.events;
+      const pid = me();
+      if (!Array.isArray(events) || !pid) return;
+      const now = Date.now(), d0 = new Date(); d0.setHours(0, 0, 0, 0);
+      const s = read(), found = [];
+      events.forEach((e) => {
+        if (!e || e.type !== 'appointment' || !e.id || String(e.practitionerID) !== pid) return;
+        const start = ms(e.start);
+        if (!(start >= d0.getTime() && start < d0.getTime() + 86400e3)) return;
+        const arrived = /^arrived$/i.test(clean(e.appointmentStatus || ''));
+        if (arrived && s.seen[e.id] === 0 && now > start && !s.told[e.id]) found.push({ id: e.id, name: nameOf(e), start });
+        s.seen[e.id] = arrived ? 1 : 0;
+      });
+      const fresh = read().told;   // another tab may have told it meanwhile
+      const list = found.filter((a) => !fresh[a.id]);
+      list.forEach((a) => { s.told[a.id] = now; });
+      s.told = Object.assign({}, fresh, s.told);
+      st.set('state', s);
+      if (list.length) { st.set('news', { at: now, list }); tell(list); }
+    }
+    const later = (fn) => setTimeout(() => { try { fn(); } catch (e) { /* not calendar data */ } }, 0);
+    const isCal = (url) => /\/calendar\/json(\?|$)/.test(String(url || ''));
+    try {
+      const oOpen = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        try {
+          if (String(method).toUpperCase() === 'GET' && isCal(url)) {
+            this.addEventListener('load', () => {
+              if (this.status !== 200) return;
+              const r = this.responseType === 'json' ? this.response : this.responseType === '' || this.responseType === 'text' ? this.responseText : null;
+              if (r) later(() => feed(typeof r === 'string' ? JSON.parse(r) : r));
+            }, { once: true });
+          }
+        } catch (e) { /* never in Halaxy's way */ }
+        return oOpen.apply(this, arguments);
+      };
+      const oFetch = window.fetch;
+      if (oFetch) {
+        window.fetch = function (input) {
+          const p = oFetch.apply(this, arguments);
+          try {
+            const url = typeof input === 'string' ? input : input && input.url;
+            if (isCal(url)) p.then((r) => { if (r && r.ok) r.clone().json().then((j) => later(() => feed(j)), () => {}); }, () => {});
+          } catch (e) { /* never in Halaxy's way */ }
+          return p;
+        };
+      }
+    } catch (e) { console.error('[UPC arrivals] could not watch the calendar data', e); }
+    window.addEventListener('storage', (e) => {
+      if (e.key !== 'upc-arrivals:news' || !e.newValue) return;
+      try { const n = JSON.parse(e.newValue); if (n && Array.isArray(n.list)) tell(n.list); } catch (x) { /* ignore */ }
+    });
+    // Halaxy's own announcement: an "appointment" message within seconds of a "toast" message is the arrival it toasted.
+    let toastAt = 0, apptAt = 0, apptIds = [];
+    const halaxyTold = () => {
+      if (Math.abs(toastAt - apptAt) > 5000 || !apptIds.length) return;
+      const s = read();
+      apptIds.forEach((id) => { s.told[id] = Date.now(); });
+      apptIds = [];
+      st.set('state', s);
+    };
+    (function listen(n) {
+      const PN = window.Hk && window.Hk.PushNotification;
+      if (PN && typeof PN.onResponseType === 'function') {
+        PN.onResponseType('toast', () => { toastAt = Date.now(); halaxyTold(); });
+        PN.onResponseType('appointment', (p) => {
+          if (Date.now() - apptAt > 5000) apptIds = [];
+          apptAt = Date.now();
+          if (p && p.id) apptIds.push(p.id);
+          halaxyTold();
+        });
+      } else if (n < 60) setTimeout(() => listen(n + 1), 1000);
+    })(0);
+    return {
+      // fn({ id, name, start }) for each late arrival this PC finds, in every tab.
+      on(fn) { subs.push(fn); },
+    };
+  })();
+
   // ------------------------------------------------------------------ note wording
 
   // Phrases in clinical notes, shared so every script reads a note the same way. Only the kind's name is ever kept,
@@ -3456,6 +3561,6 @@
 
   window.UPC = Object.freeze({
     version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, settings, load, ui,
-    user, storage, calendar, wording, background,
+    user, storage, calendar, arrivals, wording, background,
   });
 })();

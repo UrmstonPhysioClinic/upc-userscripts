@@ -3,7 +3,7 @@
     {
       "file": "health-check.user.js",
       "name": "UPC System: Health check (beta)",
-      "version": "1.1.71"
+      "version": "1.1.72"
     },
     {
       "file": "block-reporting.user.js",
@@ -14,12 +14,12 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.89"
+      "version": "0.1.90"
     },
     {
       "file": "alerts.user.js",
       "name": "UPC Calendar: Alerts (beta)",
-      "version": "1.0.4"
+      "version": "1.1.0"
     },
     {
       "file": "appointment-recorder.user.js",

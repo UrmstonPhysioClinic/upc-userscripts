@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.71
+// @version      1.1.72
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.71';
+  const VERSION = '1.1.72';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -182,6 +182,13 @@
       applies: onCalendar,
       test: () => missingEls(['#alerts', '#mainMenu', '#footer', '#btn-chat-popover-open', '#practitioner-select .dropdown-menu'])
         .concat(document.body && document.body.classList.contains('vs-theme') ? [] : ['theme classes on the page (vs-theme)']),
+    },
+    {
+      // Late arrivals (core's arrivals, Alerts 1.1.0, 3 Dec 2026): Halaxy's toast, its live messages and the toast's template.
+      id: 'arrival-toast', title: "Halaxy's arrival toasts",
+      scripts: ['Alerts'],
+      applies: onCalendar,
+      test: () => missingIn(['showToast()', 'Hk.PushNotification.onResponseType()']).concat(missingEls(['#tpl-toast', '#toast-container'])),
     },
     {
       id: 'calendar', title: "Halaxy's calendar code",
