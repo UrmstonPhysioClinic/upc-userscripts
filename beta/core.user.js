@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.95
+// @version      0.1.96
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.95';
+  const VERSION = '0.1.96';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3340,6 +3340,12 @@
     { key: 'reviewRequests.quietDays', script: 'Review requests', label: 'Ask once there has been no visit for', unit: 'days', def: 14, min: 1, max: 60 },
     { key: 'reviewRequests.maxDays', script: 'Review requests', label: 'Stop asking after', unit: 'days since the last visit', def: 28, min: 7, max: 120 },
     { key: 'reviewRequests.minAge', script: 'Review requests', label: 'Leave out patients under', unit: 'years old', def: 16, min: 0, max: 25 },
+    // Appointment recorder: the finish time and its chimes (CH, 3 Dec 2026; heidi-recorder.md "Finish-time chimes").
+    { key: 'recorder.chimes', script: 'Appointment recorder', label: 'Chimes before the finish time', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
+    { key: 'recorder.chimeFirst', script: 'Appointment recorder', label: 'First chime', unit: 'minutes before the finish time', def: 10, min: 1, max: 30 },
+    { key: 'recorder.chimeSecond', script: 'Appointment recorder', label: 'Second chime', unit: 'minutes before the finish time', def: 5, min: 1, max: 30 },
+    { key: 'recorder.lateAfter', script: 'Appointment recorder', label: 'A session started late from', unit: 'minutes after the booked start', def: 5, min: 1, max: 30 },
+    { key: 'recorder.giveBack', script: 'Appointment recorder', label: 'Most time given back when running late', unit: 'minutes', def: 5, min: 0, max: 30 },
     { key: 'apptReminders.cancel', script: 'Appointment reminders', label: 'Cancel the reminder after a late booking', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
     { key: 'apptReminders.cancelWithin', script: 'Appointment reminders', label: 'Late booking: confirmation sent within', unit: 'hours of the reminder', def: 24, min: 1, max: 72 },
     { key: 'apptReminders.add', script: 'Appointment reminders', label: 'Add a missing reminder', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },

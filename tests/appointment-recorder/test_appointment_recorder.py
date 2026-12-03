@@ -40,7 +40,7 @@ assert 'warnMs: 75 * 60e3, maxMs: 2 * 3600e3' in SCRIPT
 SCRIPT = SCRIPT.replace('warnMs: 75 * 60e3, maxMs: 2 * 3600e3', 'warnMs: 120e3, maxMs: 180e3')
 NOW = datetime.datetime(2026, 11, 25, 10, 0, tzinfo=datetime.timezone.utc)
 FAILS = []
-S = {'files': [], 'uploads': [], 'deleted': [], 'blobs': {}, 'heidi': [], 'refuse': False, 'slow': False, 'landing': 'fresh', 'heidi_loads': 0}
+S = {'cal': [], 'files': [], 'uploads': [], 'deleted': [], 'blobs': {}, 'heidi': [], 'refuse': False, 'slow': False, 'landing': 'fresh', 'heidi_loads': 0}
 
 
 def check(name, ok, detail=''):
@@ -236,6 +236,16 @@ async def halaxy(route):
         S['deleted'].append(fid)
         S['files'] = [f for f in S['files'] if f['id'] != fid]
         return await js({'status': 'REFRESH'})
+    # The practitioner's calendar today (the finish time): Patient 9001 booked 09:36 to 10:06, the next at 10:06.
+    if path.endswith('/lookup/practitioner'):
+        return await js([{'id': 11, 'name': 'Practitioner One'}, {'id': 12, 'name': 'Practitioner Two'}])
+    if path.endswith('/calendar/json'):
+        S['cal'].append(urllib.parse.parse_qs(urllib.parse.urlparse(req.url).query))
+        t0 = int(NOW.timestamp())
+        return await js({'payload': {'events': [
+            {'id': 501, 'type': 'appointment', 'linkPaGId': 9001, 'practitionerID': 11, 'start': t0 - 24 * 60, 'end': t0 + 6 * 60, 'appointmentStatus': ''},
+            {'id': 502, 'type': 'appointment', 'linkPaGId': 9555, 'practitionerID': 11, 'start': t0 + 6 * 60, 'end': t0 + 51 * 60, 'appointmentStatus': ''},
+            {'id': 503, 'type': 'appointment', 'linkPaGId': 9001, 'practitionerID': 11, 'start': t0 - 5 * 86400, 'end': t0 - 5 * 86400 + 1800, 'appointmentStatus': 'cancelled'}]}})
     m = re.search(r'^/a/pr/555/note/(\d+)$', path)
     if m:
         n = int(m.group(1))
@@ -374,6 +384,26 @@ async def main():
         place = await pg.evaluate("(() => { const s = document.querySelector('.upc-rec-strip'); return [s.nextElementSibling.className, s.textContent.trim(), [...s.querySelectorAll('select option')].map((o) => o.textContent)]; })()")
         check('note page: a strip just above the editor with a microphone list and Start Appointment', place[0] == 'ck ck-editor' and 'Start Appointment' in place[1] and place[2] == ['Default microphone'], place)
 
+        # ---- the finish time, worked out (CH's design, 3 Dec 2026): booked 10:00 to 10:45, the next booking at 10:45
+        fp = await pg.evaluate('''() => { const F = upcAppointmentRecorder.finishPlan, T = (h, m) => Date.UTC(2026, 10, 25, h, m);
+          const base = { start: T(10, 0), end: T(10, 45), next: T(10, 45), arrivedAt: null, prevEnd: null, lateMs: 5 * 60e3, giveMs: 5 * 60e3 };
+          const hm = (p) => [new Date(p.by).toISOString().slice(11, 16), new Date(p.full).toISOString().slice(11, 16), p.why];
+          const run = (o) => hm(F(Object.assign({}, base, o)));
+          return [run({ recStart: T(10, 3) }), run({ recStart: T(10, 10), prevEnd: T(10, 8) }), run({ recStart: T(10, 10), prevEnd: T(10, 8), next: T(11, 30) }),
+            run({ recStart: T(10, 10), prevEnd: T(10, 8), next: T(10, 52) }), run({ recStart: T(10, 10) }), run({ recStart: T(10, 10), prevEnd: T(10, 9), arrivedAt: T(10, 8) }),
+            run({ recStart: T(10, 10), arrivedAt: T(9, 58) }), run({ recStart: T(10, 20), prevEnd: T(10, 18) }), run({ recStart: T(10, 10), prevEnd: T(10, 8), giveMs: 0 }),
+            [UPC.settings.def('recorder.chimeFirst').def, UPC.settings.def('recorder.chimeSecond').def, UPC.settings.def('recorder.lateAfter').def, UPC.settings.def('recorder.giveBack').def, UPC.settings.def('recorder.chimes').def]]; }''')
+        check('finish time: on time, the booked end', fp[0] == ['10:45', '10:48', 'on time'], fp[0])
+        check('finish time: the practitioner running late (their last recording ended after this start) and the next would be delayed: half the lost time given back (10:10 start: by 10:50, full time 10:55)', fp[1] == ['10:50', '10:55', 'practitioner'], fp[1])
+        check('... the next booking not delayed: full time', fp[2] == ['10:55', '10:55', 'practitioner'], fp[2])
+        check('... the next booking a little later: up to its start, never past full time', fp[3] == ['10:52', '10:55', 'practitioner'], fp[3])
+        check('finish time: the patient late (nothing says the practitioner was behind): the booked end, nothing given back', fp[4] == ['10:45', '10:55', 'patient'], fp[4])
+        check('finish time: Arrived marked late counts first (the patient late, even if the practitioner was behind too)', fp[5] == ['10:45', '10:55', 'patient'], fp[5])
+        check('finish time: Arrived marked in time, started late: the practitioner was behind', fp[6] == ['10:50', '10:55', 'practitioner'], fp[6])
+        check('finish time: at most 5 minutes given back (20 late: by 10:50, full 11:05)', fp[7] == ['10:50', '11:05', 'practitioner'], fp[7])
+        check('finish time: nothing given back when that setting is 0', fp[8] == ['10:45', '10:55', 'practitioner'], fp[8])
+        check('Clinic settings: chimes on, at 10 and 5 minutes before; late from 5 minutes; at most 5 minutes given back', fp[9] == [10, 5, 5, 5, 'on'], fp[9])
+
         # ---- Start
         await pg.evaluate("localStorage.setItem('upc-rec:mic', JSON.stringify({ id: 'mic-a', label: 'Desk Microphone' }))")
         # A window of the recorder's name left on Heidi (up to 0.3.2 the recorder window went there; CH, 25 Nov 2026: Start then did nothing)
@@ -390,6 +420,10 @@ async def main():
         check('Start works even with a window of the recorder\'s name left on Heidi: it is brought back and used', len(ctx.pages) == 3 and pop.url.startswith('https://eu.halaxy.com/'), [x.url for x in ctx.pages])
         check('Start also opens Heidi\'s window, a moment after the recorder\'s (two at once came out at each other\'s size), so Heidi loads during the appointment', len([x for x in ctx.pages if 'heidihealth' in x.url]) == 1)
         READY = "(() => { const c = document.querySelector('[data-upc-heidi-cover]'); return !!document.querySelector('input[type=file][data-testid=upload-audio-file-input-input]') && !!c && /Ready for the recording/.test(c.textContent); })()"
+        # the finish time: booked 09:36 to 10:06, recording from 10:00, no Arrived, no earlier recording: the patient was late
+        await until_py(pop, lambda: pop.evaluate("(document.querySelector('.upc-rec-plan') || {}).textContent === 'Finish by 10:06 (full time 10:30)'"), what='the finish time')
+        check('the recorder window shows the finish time: the booked end when the patient was late, and the full time beside it',
+              len(S['cal']) == 1 and S['cal'][0].get('practitioners[0][id]') == ['11'], S['cal'])
         await until_py(pg, lambda: hw.evaluate(READY), what='Heidi ready')
         check('and gets Heidi ready meanwhile: a new session with Upload session audio open, waiting for the recording', True)
         # Heidi's dialogs turn clicks off for the rest of the page (pointer-events: none on the body): the cover still takes them
@@ -470,6 +504,14 @@ async def main():
         await pop.evaluate("__mic.level = 0.5")
         await idle(pg, 2000)
         check('sound again: the warning goes', not await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('No sound')"))
+        await idle(pg, 15000)   # past 10:01
+        ch = await pop.evaluate("window.upcRecChimes || 0")
+        check('a soft chime 5 minutes before the finish time (10:01), not the 10-minute one already past at the start', ch == 1, ch)
+        await pop.evaluate("upcRecPlan({ by: Date.now() - 125000, full: Date.now(), chimes: [], sound: false }); 0")
+        await idle(pg, 1100)
+        over = await pop.evaluate("document.querySelector('.upc-rec-plan').textContent")
+        check('past the finish time: "Running n min over"', over == 'Running 2 min over', over)
+
 
         # ---- Finish, then the Heidi step
         rid = await pg.evaluate("upcAppointmentRecorder.db.recs().then((r) => r[0].id)")
@@ -674,7 +716,12 @@ async def main():
         # arrived; the tab took it for the old note). The test's recordings aren't real audio, so the two parts can't be
         # joined here: the note is sent as Heidi's window sends it.
         await pc2.evaluate("(id) => { UPC.storage('upc-rec:').set('heidi:' + id, { state: 'waiting', text: 'Waiting for Heidi\\'s note', at: Date.now(), beat: Date.now() }); return 0; }", rid24)
-        hw2 = [x for x in ctx2.pages if 'heidihealth' in x.url][0]
+        hw2 = [x for x in ctx2.pages if 'heidihealth' in x.url and not x.is_closed()]
+        if not hw2:   # closed after the failed join: a Heidi page opened from the note instead
+            await pc2.evaluate("window.open('https://scribe.heidihealth.com/', 'upc-test-heidi'); 0")
+            await until_py(pc2, lambda: _true(any('heidihealth' in x.url and not x.is_closed() for x in ctx2.pages)), what='a Heidi page')
+            hw2 = [x for x in ctx2.pages if 'heidihealth' in x.url and not x.is_closed()]
+        hw2 = hw2[0]
         await hw2.evaluate("(id) => { window.opener.postMessage({ upc: 'heidi-note', id, markdown: 'Plan:\\n- Lunges', html: '<p>Plan:</p><p>- Lunges</p>', session: 'second' }, 'https://eu.halaxy.com'); return 0; }", rid24)
         await until(pc2, "!!document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-how]')", timeout=30)
         await pc2.click('.upc-dialog [data-how=replace]')

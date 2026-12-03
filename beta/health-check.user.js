@@ -282,7 +282,7 @@
     const put = (id, title, scripts, problems, info, plain) => {
       saveResult(id, { title, scripts, problems, info: info || '', at: Date.now(), page: 'data', plain: !!plain });
     };
-    const OA = ['Outstanding actions'];
+    const OA = ['Outstanding actions', 'Appointment recorder'];
 
     let pracs = [];
     try {

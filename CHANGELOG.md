@@ -1,5 +1,13 @@
 # Changelog
 
+## Appointment recorder 0.4.8, core 0.1.96, Health check 1.1.72, 3 Dec 2026 (beta)
+- Finish time and chimes (CH's design, 3 Dec 2026; heidi-recorder.md "Finish-time chimes"). The recorder window shows "Finish by 10:50 (full time 10:55)" under the timer (the full time only when it differs), and "Running n min over" once past it. Soft chimes play 10 and 5 minutes before, only on that PC; one already long past when the session starts is skipped.
+  - The finish time is worked out at Start (Continue Recording: from the first start). It uses the practitioner's appointments today (one calendar read for them alone), this patient's nearest the recording's start, and their next booking.
+  - Booked length is the calendar entry's end minus its start. Started 5 minutes or more late, the cause is decided in this order. Arrived marked late (core notices it): the patient's. Marked in time: the practitioner's. Not marked: the practitioner's if their previous recording on this PC ended after this booked start, else the patient's.
+  - Finish by is the booked end when on time or the patient was late. When the practitioner was late: full time if the next booking isn't delayed, else half the lost time given back (at most 5 minutes), or up to the next booking's start if later, never past full time.
+- Clinic settings (core 0.1.96, Appointment recorder): chimes on or off, the two chime times (10 and 5 minutes), late from 5 minutes, at most 5 minutes given back.
+- Health check: the calendar data check lists Appointment recorder.
+
 ## Booking fee 0.2.0 (new), Packages 0.3.2, core 0.1.95, Health check 1.1.75, 3 Dec 2026 (beta)
 - New script, Booking fee (Calendar group; CH, 3 Dec 2026): in the appointment form, once a patient is chosen and the fee is still empty, it fills in the fee, with a line under it saying why: a package with sessions left: SF-FU-Package; one valid referral (dated in the last 6 months, not expired, sessions left or no limit): that insurer's assessment fee when nothing has been used or booked on it, else its follow-up; otherwise SF-FU if the patient attended in the last 3 months, else SF-IA. Two referrals, a package and a referral, a referral with no sessions left, or no single matching fee: nothing filled in, and the line says why. An online booking's 2a. / 2b. type is cleared when a referral's fee is filled in. Never changes a chosen fee, never saves.
 - Clinic settings: "Fill in the fee when booking" (on), "A new assessment when not seen for" (3 months).
