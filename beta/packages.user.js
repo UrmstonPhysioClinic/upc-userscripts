@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.0
+// @version      0.3.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
-// @description  Prepaid packages: sessions used, booked and left, and the expiry, in the appointment's sidebar, with warnings; a session badge on the calendar; extend a package or excuse a DNA (Script settings decides who).
+// @description  Prepaid packages: sessions used, booked and left, and the expiry, in the appointment's sidebar, with warnings; a session badge on package and referral appointments in the calendar; extend a package or excuse a DNA (Script settings decides who).
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -21,10 +21,12 @@
  *  - A session is used when the appointment is attended or did not attend. Cancelled and rescheduled ones aren't.
  *    Booked ones are counted as booked. One package at a time: a new package fee starts a new package.
  *  - A package expires a number of months after it starts (clinic setting, 4).
- *  - Worked out each time, never stored (a stored count goes stale when a patient cancels online): Halaxy's Invoices
- *    report (one request: every fee line with its code and appointment status) joined to the calendar (each
- *    appointment's date, status and patient) by invoice. Where several appointments share one invoice they are paired
- *    with its lines in date order. Read when an appointment's sidebar first needs it, then kept 30 minutes on this PC.
+ *  - Worked out again every 30 minutes, never kept as a running total (a stored count goes stale when a patient cancels
+ *    online): Halaxy's Invoices report (every fee line with its code and appointment status) joined to the calendar (each
+ *    appointment's date, status and patient) by invoice; where several appointments share one invoice they are paired
+ *    with its lines in date order. One PC works it out and shares it with the others (0.3.0).
+ *  - Referrals too (0.3.0): the Referral report's used count and limit for each patient's latest referral per insurer,
+ *    and the insurer appointments since its date, give each referral appointment its badge ("[3/5]", "[3]" with no limit).
  *  - Shown in the appointment's sidebar (#RightHandPanel) after Fees, laid out like Halaxy's claim section.
  *  - A badge "[3/5]" on each package appointment in the calendar (drawn by Calendar controls from this PC's list).
  *  - Excusing a DNA and extending a package (0.2.0): a stamped line in an Admin Note on the patient ("UPC packages"),
@@ -35,7 +37,7 @@
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -93,6 +95,13 @@
       const evs = (evByInv.get(String(inv)) || []).slice().sort((a, b) => Number(a.start) - Number(b.start));
       const pk = ls.filter((l) => PACKAGE.test(l.code) || FOLLOW.test(l.code));
       if (evs.length && ls[0].payerId) payerToPatient.set(ls[0].payerId, String(evs[0].linkPaGId));
+      // An insurer's fee (on the patient's invoice; the funder column names the insurer): kept for the referral count.
+      const ins = ls.filter((l) => l.funder && !/^self-funded$/i.test(l.funder) && !/^SF-/i.test(l.code));
+      if (ins.length && !pk.length) {
+        const pairs = evs.length === ls.length ? ls.map((l, i) => [l, evs[i]]) : evs.length === 1 ? [[ins[0], evs[0]]] : [];
+        pairs.forEach(([l, e]) => { if (ins.includes(l)) sessions.push({ patient: String(e.linkPaGId), eventId: String(e.id), start: Number(e.start) * 1000, code: l.code, funder: l.funder, insurer: true, status: statusOfEvent(e, now) }); });
+        return;
+      }
       if (!pk.length) {
         // A self-funded appointment that isn't a package fee: kept to warn when sessions are left.
         if (ls.some((l) => /^SF-/i.test(l.code))) evs.forEach((e) => sessions.push({ patient: String(e.linkPaGId), eventId: String(e.id), start: Number(e.start) * 1000, code: '', other: true, status: statusOfEvent(e, now) }));
@@ -201,32 +210,90 @@
   }
   const canChange = () => !!(U() && U().settings && U().settings.def('packages.canChange') && U().settings.forMe('packages.canChange'));
 
-  // ------------------------------------------------------------------ data (per PC, 30 minutes)
-
+  // ------------------------------------------------------------------ the counts, shared by every PC (0.3.0)
+  // One PC works the counts out (the Invoices report, the Referral report and the calendar) when they are over 30 minutes
+  // old and shares the result through UPC scripts (settings) ("UPC shared list: Session counts"); the other PCs read it
+  // (CH, 3 Dec 2026: lighter on Halaxy than every PC running the reports). Only what the counts need, no names:
+  //   pkg:  package patients' sessions [appointment id, start, fee code ('' for a normal self-funded fee), status]
+  //   refs: each patient's latest referral per insurer from the last 9 months, with the insurer sessions booked under it
+  //   rb:   the referral badge per appointment ("3/5", or "3" with no limit), from 30 days back
+  const DATA_V = 3;
+  const REF_MONTHS = 9;
   const st = () => U().storage('upc-pkg:');
+  const list = () => U().sharedResult('Session counts');
   let mem = null, loading = null;
+
+  function referralBadges(byPatient, refs, now) {
+    const rb = {}, from = now - 30 * 864e5;
+    Object.keys(refs).forEach((patient) => {
+      const ss = byPatient.get(patient) || [];
+      refs[patient].forEach((r) => {
+        const mine = ss.filter((x) => x.insurer && x.funder === r.f && x.start >= r.d);
+        const attended = mine.filter((x) => x.status === 'used'), booked = mine.filter((x) => x.status === 'booked');
+        r.b = booked.length;
+        r.a = attended.length;
+        const put = (x, n) => { if (x.eventId && x.start >= from) rb[x.eventId] = r.l ? n + '/' + r.l : String(n); };
+        attended.forEach((x, i) => { const n = r.u - (attended.length - 1 - i); put(x, n >= 1 ? n : i + 1); });
+        booked.forEach((x, j) => put(x, r.u + j + 1));
+      });
+    });
+    return rb;
+  }
+  async function compute(now) {
+    const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+    const from = day0.getTime() - BACK_DAYS * 864e5, to = day0.getTime() + AHEAD_DAYS * 864e5;
+    const [lines, events, referrals] = await Promise.all([
+      U().reports.feeLines(U().dayLabel(from), U().dayLabel(to)),
+      U().calendar.appointments(from, to),
+      U().reports.referrals(U().dayLabel(addMonths(day0.getTime(), -REF_MONTHS))),
+    ]);
+    const b = build(lines, events, now);
+    const pkg = {};
+    b.byPatient.forEach((ss, patient) => {
+      const own = ss.filter((x) => !x.insurer);
+      if (own.some((x) => PACKAGE.test(x.code) || FOLLOW.test(x.code))) pkg[patient] = own.map((x) => [x.eventId, x.start, x.other ? '' : x.code, x.status]);
+    });
+    const refs = {};
+    referrals.forEach((r) => {
+      const list = refs[r.patientId] || (refs[r.patientId] = []);
+      const i = list.findIndex((x) => x.f === r.funder);
+      const it = { f: r.funder, t: r.type, d: r.date, x: r.expiry, u: r.used, l: r.limit };
+      if (i < 0) list.push(it); else if (r.date > list[i].d) list[i] = it;
+    });
+    const rb = referralBadges(b.byPatient, refs, now);
+    return { at: now, v: DATA_V, pkg, refs, rb };
+  }
+  // The shared result as the sidebar and the badges use it.
+  function expand(r) {
+    const byPatient = new Map(), byEvent = new Map();
+    Object.keys(r.pkg || {}).forEach((patient) => {
+      const ss = r.pkg[patient].map(([eventId, start, code, status]) => ({ patient, eventId, start, code, status, other: code === '' }));
+      byPatient.set(patient, ss);
+      ss.forEach((x) => { if (x.eventId) byEvent.set(String(x.eventId), x); });
+    });
+    return { at: r.at, byPatient, byEvent, refs: r.refs || {}, rb: r.rb || {} };
+  }
+  // force: work it out now (an appointment the counts don't know yet), and share it.
   async function data(force) {
-    const now = Date.now();
-    if (!force && mem && now - mem.at < FRESH_MS) return mem;
+    if (!force && mem && Date.now() - mem.pulledAt < 10 * 60e3 && Date.now() - mem.at < FRESH_MS) return mem;
     if (loading) return loading;
     loading = (async () => {
       try {
-        const day0 = new Date(); day0.setHours(0, 0, 0, 0);
-        const from = day0.getTime() - BACK_DAYS * 864e5, to = day0.getTime() + AHEAD_DAYS * 864e5;
-        let raw = force ? null : st().get('raw', null);
-        if (!raw || now - raw.at > FRESH_MS || raw.v !== VERSION) {
-          if (force && U().calendar.forget) U().calendar.forget();
-          const [lines, events] = await Promise.all([
-            U().reports.feeLines(U().dayLabel(from), U().dayLabel(to)),
-            U().calendar.appointments(from, to),
-          ]);
-          // Kept small: only what the count needs (no names).
-          const keepLines = lines.filter((l) => l.invoiceId).map((l) => ({ invoiceId: l.invoiceId, date: l.date, payerId: l.payerId, code: l.code, apptStatus: l.apptStatus }));
-          const keepEvents = events.filter((e) => e && e.invoiceID && e.linkPaGId).map((e) => ({ id: e.id, type: e.type, start: e.start, invoiceID: e.invoiceID, linkPaGId: e.linkPaGId, appointmentStatus: e.appointmentStatus }));
-          raw = { at: now, v: VERSION, lines: keepLines, events: keepEvents };
-          st().set('raw', raw);
+        const L = list();
+        let r = null;
+        try { await L.pull(st(), force ? 0 : 5 * 60e3); r = st().get('result', null); } catch (e) { r = st().get('result', null); }
+        const usable = r && r.v === DATA_V;
+        if (force || !usable || Date.now() - r.at > FRESH_MS) {
+          let mine = false;
+          try { mine = await L.claim(); } catch (e) { /* work it out here anyway when there is nothing */ }
+          if (mine || force || !usable) {
+            const fresh = await compute(Date.now());
+            st().set('result', fresh);
+            r = fresh;
+            if (mine || force) await L.push(fresh).catch((e) => tellHealthCheck(e));
+          }
         }
-        mem = Object.assign({ at: raw.at }, build(raw.lines, raw.events, Date.now()));
+        mem = Object.assign(expand(r), { pulledAt: Date.now() });
         badges(mem);
         return mem;
       } finally { loading = null; }
@@ -235,11 +302,11 @@
   }
 
   // ------------------------------------------------------------------ calendar badges
-  // "[3/5]" before the patient's name on each package appointment: Calendar controls adds it when it draws the calendar,
-  // from this list on the PC (as Missing details' warning sign). Notes aren't read for this, so an excused DNA is only
-  // left out once the patient's sidebar has been opened.
+  // "[3/5]" before the patient's name on each package and referral appointment: Calendar controls adds it when it draws
+  // the calendar, from this list on the PC (as Missing details' warning sign). Package badges follow the notes this PC
+  // has read (an excused DNA is left out once that patient's sidebar has been opened here).
   function badges(d) {
-    const out = {};
+    const out = Object.assign({}, d.rb);
     d.byPatient.forEach((ss, patient) => {
       if (!ss.some((x) => PACKAGE.test(x.code))) return;
       const had = notes.get(patient);
@@ -456,7 +523,7 @@
       data(false).catch((e) => tellHealthCheck(e));
     };
     setTimeout(tick, 4000);
-    setInterval(tick, 5 * 60e3);
+    setInterval(tick, 10 * 60e3);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
