@@ -1,5 +1,10 @@
 # Changelog
 
+## Appointment recorder 0.4.6, Dictation 0.2.3, 3 Dec 2026 (beta)
+- Recorder: a microphone that stops sending sound is reopened by itself, in the same file (CH, 3 Dec 2026). On the PCs the USB microphone sometimes sent nothing on the first recording, and after unplugging and plugging it back in the recording had to be restarted. It is reopened after 3 s of pure digital silence (a working microphone in a quiet room still sends a little noise), or a track Firefox has ended or muted: every 5 s for three tries, then every 20 s. After three tries the window and the note say "No sound from the microphone: unplug it and plug it back in." Unplugged: the PC's default microphone meanwhile, if there is one. Plugged back in: the microphones change, and the one chosen is reopened, found by name if its id changed. No restart. The ordinary "No sound" after 30 s of quiet is unchanged.
+- Heidi window: closes 5 s after a failure ("too short", refused) instead of 20 s, and Heidi's own "leave this page?" no longer keeps it open (CH, 3 Dec 2026: after "too short" it stayed open). The same for every time it closes itself.
+- Dictation: a snippet of pure silence says "no sound from the microphone" and closes the microphone, so the next press opens it afresh.
+
 ## Branding 2.11.0, 3 Dec 2026 (purple row hover)
 - The row under the mouse is a faint purple again in every table and list (CH, 3 Dec 2026, back from grey): our tables, Halaxy's lists and the report pages' filter tables.
 - No highlight in a patient's sent emails: each email is laid out in tables, and the highlight recoloured the email under the mouse.

@@ -59,14 +59,15 @@ FAKE_MIC = r"""
     { deviceId: 'mon', groupId: 'g3', kind: 'audioinput', label: 'Monitor of Built-in Audio' },
     { deviceId: 'spk', groupId: 'g4', kind: 'audiooutput', label: 'Speakers' },
   ];
-  class Track { constructor(d) { this.d = d; this.label = d.label; this.kind = 'audio'; } getSettings() { return { deviceId: this.d.deviceId, channelCount: 1 }; } stop() { this.stopped = true; } }
+  window.__mic.devs = DEVS;   // the test unplugs and plugs microphones back in
+  class Track extends EventTarget { constructor(d) { super(); this.d = d; this.label = d.label; this.kind = 'audio'; this.readyState = 'live'; this.muted = false; } getSettings() { return { deviceId: this.d.deviceId, channelCount: 1 }; } stop() { this.stopped = true; this.readyState = 'ended'; } }
   class Stream { constructor(d) { this.t = [new Track(d)]; } getAudioTracks() { return this.t; } getTracks() { return this.t; } }
   const md = navigator.mediaDevices || {};
   md.getUserMedia = async (c) => {
     window.__mic.calls.push(JSON.parse(JSON.stringify(c)));
     const want = c.audio && c.audio.deviceId && c.audio.deviceId.exact;
-    const d = want ? DEVS.find((x) => x.deviceId === want) : DEVS[0];
-    if (!d) { const e = new Error('not found'); e.name = 'OverconstrainedError'; throw e; }
+    const d = want ? DEVS.find((x) => x.deviceId === want) : DEVS.find((x) => x.kind === 'audioinput');
+    if (!d) { const e = new Error('not found'); e.name = want ? 'OverconstrainedError' : 'NotFoundError'; throw e; }
     const s = new Stream(d);
     window.__mic.streams.push(s);
     return s;
@@ -86,7 +87,7 @@ FAKE_MIC = r"""
     createAnalyser() {
       return { fftSize: 1024, smoothingTimeConstant: 0, get frequencyBinCount() { return this.fftSize / 2; },
         getFloatFrequencyData(a) { const l = window.__mic.level; for (let i = 0; i < a.length; i++) a[i] = l > 0 ? -90 + 55 * l * (0.6 + 0.4 * Math.sin(i)) : -140; },
-        getFloatTimeDomainData(a) { const l = window.__mic.level; for (let i = 0; i < a.length; i++) a[i] = (i % 2 ? 1 : -1) * l * 0.5; } };
+        getFloatTimeDomainData(a) { const l = window.__mic.dead ? 0 : Math.max(window.__mic.level, 0.0004); for (let i = 0; i < a.length; i++) a[i] = (i % 2 ? 1 : -1) * l * 0.5; } };
     }
     createMediaStreamSource(s) { return { s, connect() {}, disconnect() { this.gone = true; } }; }
     createMediaStreamDestination() { return { stream: new Stream({ deviceId: 'mix', label: 'mix' }) }; }
@@ -173,7 +174,7 @@ function upload(e) {
 function poll(sid) {
   const x = new XMLHttpRequest();
   x.open('GET', 'https://uk.api.heidihealth.com/api/v2/ml-scribe/sessions/' + sid + '/consult-note');
-  x.onload = () => { const c = JSON.parse(x.responseText).consult_notes[0]; if (c.status === 'SHORT') { document.getElementById('ed').innerHTML = '<p>The transcript was too short to create a note</p>'; return; } if (c.status === 'COMPLETED') document.getElementById('ed').innerHTML = "<p data-x='1'><strong><u>Subjective:</u></strong></p><p class='y'>- Knee pain</p><p>- Better on stairs</p><p></p><p>Plan:</p><p>- Squats</p>"; else setTimeout(() => poll(sid), 1000); };
+  x.onload = () => { const c = JSON.parse(x.responseText).consult_notes[0]; if (c.status === 'SHORT') { document.getElementById('ed').innerHTML = '<p>The transcript was too short to create a note</p>'; window.onbeforeunload = (e) => { e.preventDefault(); e.returnValue = 'Leave?'; }; return; } if (c.status === 'COMPLETED') document.getElementById('ed').innerHTML = "<p data-x='1'><strong><u>Subjective:</u></strong></p><p class='y'>- Knee pain</p><p>- Better on stairs</p><p></p><p>Plan:</p><p>- Squats</p>"; else setTimeout(() => poll(sid), 1000); };
   x.send();
 }
 // Heidi often opens on a new, empty session of its own (after a moment); the test says which.
@@ -435,6 +436,31 @@ async def main():
         sel = await pg.evaluate("document.querySelector('.upc-rec-strip select').value")
         check('changing the microphone carries on in the same file on that microphone', sw == [2, {'exact': 'mic-b'}, True, 1, 'recording'] and one == [1, ['Desk Microphone', 'USB Microphone'], None] and sel == 'mic-b', (sw, one, sel))
 
+        # ---- a microphone sending nothing at all, then unplugged and plugged back in (CH, 3 Dec 2026)
+        await pop.evaluate("__mic.dead = true; __mic.calls.length = 0")
+        await idle(pg, 4000)
+        dd = await pop.evaluate("[__mic.calls.map((c) => c.audio.deviceId && c.audio.deviceId.exact), __mic.recorders.length, __mic.streams[__mic.streams.length - 2].t[0].stopped]")
+        one = await pg.evaluate("upcAppointmentRecorder.db.recs().then((r) => [r[0].parts.length, r[0].parts[0].mic])")
+        check('nothing at all from the microphone for 3 seconds: it is reopened by itself, in the same file', dd == [['mic-b'], 1, True] and one == [1, 'USB Microphone'], (dd, one))
+        await idle(pg, 12000)
+        stuck = [await pop.evaluate("(document.querySelector('.upc-rec-window .upc-rec-quiet') || {}).textContent"), await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('No sound from the microphone: unplug it and plug it back in')"), await pop.evaluate("__mic.calls.length")]
+        check('still nothing after three tries: "unplug it and plug it back in", in the window and on the note', stuck[0] == 'No sound from the microphone: unplug it and plug it back in.' and stuck[1] and stuck[2] == 3, stuck)
+        await pop.evaluate("__mic.dead = false")
+        await idle(pg, 2000)
+        gone = [await pop.evaluate("(document.querySelector('.upc-rec-window .upc-rec-quiet') || {}).textContent"), await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('unplug')")]
+        check('sound again: the message goes', gone == ['', False], gone)
+        # unplugged: Firefox ends the track; the PC's default microphone meanwhile, then the chosen one again when it is back
+        await pop.evaluate("__mic.calls.length = 0; const i = __mic.devs.findIndex((d) => d.deviceId === 'mic-b'); __mic.devs.splice(i, 1); const t = __mic.streams[__mic.streams.length - 1].t[0]; t.readyState = 'ended'; t.dispatchEvent(new Event('ended')); navigator.mediaDevices.dispatchEvent(new Event('devicechange')); 0")
+        await idle(pg, 1500)
+        un = await pop.evaluate("[__mic.calls.map((c) => (c.audio.deviceId && c.audio.deviceId.exact) || 'default'), __mic.recorders.length]")
+        mid = await pg.evaluate("upcAppointmentRecorder.db.recs().then((r) => [r[0].parts.length, r[0].parts[0].mic])")
+        check('unplugged: recording carries on in the same file from the PC\'s other microphone meanwhile', 'default' in un[0] and un[1] == 1 and mid == [1, 'Desk Microphone'], (un, mid))
+        await pop.evaluate("__mic.calls.length = 0; __mic.devs.splice(1, 0, { deviceId: 'mic-b2', groupId: 'g2b', kind: 'audioinput', label: 'USB Microphone' }); navigator.mediaDevices.dispatchEvent(new Event('devicechange')); 0")
+        await idle(pg, 1500)
+        re_ = await pop.evaluate("[__mic.calls.map((c) => c.audio.deviceId && c.audio.deviceId.exact), __mic.recorders.length]")
+        back = await pg.evaluate("upcAppointmentRecorder.db.recs().then((r) => [r[0].parts.length, r[0].parts[0].mic])")
+        check('plugged back in: back on that microphone (found by name, its id changed), still the same file, no restart', re_ == [['mic-b2'], 1] and back == [1, 'USB Microphone'], (re_, back))
+
         # ---- silence
         await pop.evaluate("__mic.level = 0")
         await idle(pg, 31000)
@@ -530,11 +556,19 @@ async def main():
         st = await pg.evaluate("document.querySelector('.upc-rec-strip').textContent")
         check('Heidi refusing the file: "No Note from Heidi" on the note with why, and Send to Heidi again', 'No Note from Heidi' in st and 'Unsupported file type' in st and await pg.evaluate("!!document.querySelector('.upc-rec-strip [data-a=heidi]')"), st)
         S['refuse'] = False
+        await until_py(pg, lambda: _true(not any('heidihealth' in x.url and not x.is_closed() for x in ctx.pages)), what='the Heidi window closes after the failure')
+        check('after a failure the Heidi window closes by itself (5 seconds, the message is on the note)', True)
         S['short'] = True   # Heidi: "The transcript was too short to create a note"
         await pg.click('.upc-rec-strip [data-a=heidi]')
         await until_py(pg, lambda: _err_has(pg, rid3, 'too short'), what='too short')
         st = await pg.evaluate("document.querySelector('.upc-rec-strip').textContent")
         check('Heidi making no note from too little speech: said at once on the note, not after 20 minutes', 'recording was too short' in st and len(S['heidi']) == 2, st)
+        leave = []
+        for x in ctx.pages:
+            if 'heidihealth' in x.url:
+                x.on('dialog', lambda d: (leave.append(d.message), asyncio.ensure_future(d.accept())))
+        await until_py(pg, lambda: _true(not any('heidihealth' in x.url and not x.is_closed() for x in ctx.pages)), what='the Heidi window closes after too short')
+        check('... and the Heidi window closes 5 seconds later, without Heidi asking whether to leave (CH, 3 Dec 2026: it stayed open)', not leave, leave)
         S['short'] = False
         S['landing'] = 'fresh'
         await pg.click('.upc-rec-strip [data-a=heidi]')
@@ -546,7 +580,7 @@ async def main():
         content = await pg.evaluate("document.querySelector('.ck-editor__editable').ckeditorInstance.getData()")
         check('Add Below puts Heidi\'s note after the text already there', content == '<p>Existing text</p>' + NOTE_IN, content)
         await until_py(pg, lambda: _true(hw.is_closed()), what='the Heidi window closes')
-        check('tried again in the window Start opened, which closes once the note is in', len(S['heidi']) == 3)
+        check('tried again in a new Heidi window, which closes once the note is in', len(S['heidi']) == 3)
 
         # ---- a session left running: a warning after 75 minutes, finished after two hours (2 and 3 minutes here)
         await pg.goto('https://eu.halaxy.com/a/pr/555/patient/9004/clinical/category/note/id/7004')
