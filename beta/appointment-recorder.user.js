@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.5
+// @version      0.4.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.5';
+  const VERSION = '0.4.6';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -68,7 +68,7 @@
     // Heidi's own full-size window, opened by the Finish press itself (CH, 25 Nov 2026: Firefox on the PCs ignores
     // resizing, and Heidi draws the small recorder window without Upload session audio).
     heidiUrl: 'https://scribe.heidihealth.com/', heidiName: 'upc-heidi', heidiWin: 'popup=yes,width=1100,height=820',
-    lowHz: 110, highHz: 4200, quietRms: 0.004, quietMs: 30e3, version: VERSION,
+    lowHz: 110, highHz: 4200, quietRms: 0.004, quietMs: 30e3, deadMs: 3000, version: VERSION,
   };
 
   if (location.hostname === 'scribe.heidihealth.com') { heidiSide(); return; }
@@ -188,6 +188,15 @@
     }
     let lastSaid = '';
     const say = (text) => { lastSaid = text; show(text); post({ upc: 'heidi-status', id: job.id, text }); };
+    // Closing this window when its work is over: Heidi's own "leave this page?" (it may ask after a session with no note)
+    // is kept from holding it open (CH, 3 Dec 2026: after "too short" the window stayed open).
+    function closeSelf() {
+      try {
+        window.onbeforeunload = null;
+        window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true);
+      } catch (e) { /* fine */ }
+      window.close();
+    }
     function fail(e) {
       if (!job || job.over) return;
       job.over = true;
@@ -195,7 +204,7 @@
       show(error, 'err', true);
       post({ upc: 'heidi-failed', id: job.id, error });
       const j = job;
-      setTimeout(() => { if (job === j) window.close(); }, 20e3);   // the message is on the note too; Send to Heidi opens a new window
+      setTimeout(() => { if (job === j) closeSelf(); }, 5000);   // the message is on the note too; Send to Heidi opens a new window
     }
     async function waitFor(test, ms, what) {
       const t0 = now();
@@ -410,15 +419,15 @@
       }
       // Done: the window closes (CH, 27 Nov 2026: notes are opened in new tabs, and a tab can't find a window another tab
       // opened, so each recording gets its own window: opened and readied at Start, closed once its note is in).
-      if (d.upc === 'heidi-done') { const j = job; j.over = true; show('Heidi\'s note is in Halaxy.'); setTimeout(() => { if (job === j) window.close(); }, 1500); }
-      if (d.upc === 'heidi-cancel') { job.over = true; if (!job.blob) job.settled = true; hide(); setTimeout(() => { if (job && job.over) window.close(); }, 1000); }
+      if (d.upc === 'heidi-done') { const j = job; j.over = true; show('Heidi\'s note is in Halaxy.'); setTimeout(() => { if (job === j) closeSelf(); }, 1500); }
+      if (d.upc === 'heidi-cancel') { job.over = true; if (!job.blob) job.settled = true; hide(); setTimeout(() => { if (job && job.over) closeSelf(); }, 1000); }
     });
     // Closing or reloading the window mid-step asks first (CH, 26 Nov 2026), as the recorder window does while recording.
     // Firefox asks only once the window has had a real click (sign-in, a press on the cover).
     window.addEventListener('beforeunload', (e) => { if (job && !job.over) { e.preventDefault(); e.returnValue = ''; } });
     if (window.name === 'upc-heidi') {
       // Ready but never sent (the recording finished elsewhere, or not at all): closed after the longest recording.
-      setTimeout(function idle() { if (!job || (job.over && job.settled)) window.close(); else setTimeout(idle, 10 * 60e3); }, 150 * 60e3);
+      setTimeout(function idle() { if (!job || (job.over && job.settled)) closeSelf(); else setTimeout(idle, 10 * 60e3); }, 150 * 60e3);
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => prepareSoon(0), { once: true });
       else prepareSoon(0);
     }
@@ -483,6 +492,7 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     let rec = null, part = null, mr = null, stream = null, ctx = null, meter = null, chain = Promise.resolve();
     let seq = 0, quietSince = now(), quiet = false, levelsOk = false, state = 'starting', error = '', devices = [], long = false;
+    let deadSince = 0, reviving = false, lastRevive = 0, tries = 0, stuck = false, wanted = null;
     const levels = new Array(cfg.bars).fill(0);
     window.__upcRecorder = { id: cfg.id, noteId: cfg.noteId };
 
@@ -491,7 +501,7 @@
 
     function snapshot() {
       return { t: 'st', id: rec ? rec.id : cfg.id, noteId: cfg.noteId, patientId: cfg.patientId, startedAt: rec ? rec.startedAt : now(),
-        status: state, mic: part ? part.mic : '', micId: part ? part.micId : '', devices, quiet: quiet && levelsOk, ok: levelsOk, error, part: part ? part.n : 0, long };
+        status: state, mic: part ? part.mic : '', micId: part ? part.micId : '', devices, quiet: quiet && levelsOk, ok: levelsOk, error, part: part ? part.n : 0, long, stuck };
     }
     const tell = () => { try { bc.postMessage(snapshot()); } catch (e) { /* channel closed */ } };
 
@@ -509,7 +519,7 @@
       if (state !== 'finished') {
         h += '<div class="form-group"><select class="form-control upc-rec-mic" aria-label="Microphone">' +
           (devices.length ? devices : [{ id: part ? part.micId : '', label: part ? part.mic : 'Default microphone' }]).map((d) => '<option value="' + esc(d.id) + '"' + (part && d.id === part.micId ? ' selected' : '') + '>' + esc(d.label) + '</option>').join('') + '</select></div>';
-        h += '<div class="upc-rec-quiet">' + (quiet && levelsOk ? '<div class="alert alert-warning upc-warn">No sound</div>' : '') + '</div>';
+        h += '<div class="upc-rec-quiet">' + quietHtml() + '</div>';
         if (recording && !levelsOk) h += '<button type="button" class="btn btn-outline-primary-light" data-a="level">Show Sound Level</button>';
       }
       root.innerHTML = h;
@@ -522,7 +532,11 @@
       const kind = !levelsOk ? 'bg-secondary' : quiet ? 'bg-warning' : 'bg-success';
       [...el.children].forEach((s, i) => { s.className = kind; s.style.height = Math.round(6 + levels[i] * 66) + 'px'; });
       const q = root.querySelector('.upc-rec-quiet');
-      if (q && (!!q.firstChild) !== (quiet && levelsOk)) q.innerHTML = quiet && levelsOk ? '<div class="alert alert-warning upc-warn">No sound</div>' : '';
+      if (q && q.innerHTML !== quietHtml()) q.innerHTML = quietHtml();
+    }
+    function quietHtml() {
+      if (stuck && state === 'recording') return '<div class="alert alert-warning upc-warn">No sound from the microphone: unplug it and plug it back in.</div>';
+      return quiet && levelsOk ? '<div class="alert alert-warning upc-warn">No sound</div>' : '';
     }
     function tick() {
       const t = root.querySelector('.upc-rec-time');
@@ -571,9 +585,15 @@
         if (ok) {
           an.getFloatFrequencyData(freq);
           an.getFloatTimeDomainData(wave);
-          let ss = 0;
-          for (let i = 0; i < wave.length; i++) ss += wave[i] * wave[i];
+          let ss = 0, peak = 0;
+          for (let i = 0; i < wave.length; i++) { ss += wave[i] * wave[i]; peak = Math.max(peak, Math.abs(wave[i])); }
           if (Math.sqrt(ss / wave.length) > cfg.quietRms) quietSince = now();
+          // Nothing at all coming in: a working microphone in a quiet room still sends a little noise, so pure digital
+          // silence (or a track Firefox has ended or muted) means the input is dead, and it is reopened (revive).
+          const t = stream && stream.getAudioTracks()[0];
+          if (peak < 1e-7 || (t && (t.readyState === 'ended' || t.muted))) { if (!deadSince) deadSince = now(); }
+          else if (deadSince || stuck) { deadSince = 0; tries = 0; if (stuck) { stuck = false; draw(); tell(); } }
+          if (state === 'recording' && deadSince && now() - deadSince >= cfg.deadMs) revive('silent');
           for (let b = 0; b < cfg.bars; b++) {
             const lo = Math.max(1, Math.floor(edges[b] / hz)), hi = Math.max(lo + 1, Math.ceil(edges[b + 1] / hz));
             let sum = 0, n = 0;
@@ -624,9 +644,10 @@
       const settings = track && track.getSettings ? track.getSettings() : {};
       return { mic: (track && track.label) || 'Microphone', micId: settings.deviceId || (device && device.id) || '' };
     };
-    async function startPart(device) {
+    async function startPart(device, again) {
       const s = await openMic(device);
       stream = s;
+      watch(s);
       const running = await ensureCtx();
       mode = running ? 'mixed' : 'direct';
       dest = null;
@@ -639,6 +660,7 @@
       const type = String(mr.mimeType || mime || 'audio/ogg').split(';')[0];
       const n = (rec.parts.length ? rec.parts[rec.parts.length - 1].n : 0) + 1;
       const m = micOf(s, device);
+      if (!again && !wanted) wanted = device && device.id ? device : { id: m.micId, label: m.mic };   // the microphone to go back to
       part = { n, mime: type, ext: /webm/.test(type) ? 'webm' : 'ogg', mic: m.mic, micId: m.micId, mics: [m.mic], startedAt: now(), endedAt: null, bytes: 0, chunks: 0 };
       rec.parts.push(part);
       seq = 0;
@@ -667,12 +689,14 @@
     async function roll() { const d = part ? { id: part.micId, label: part.mic } : null; await endPart(); await startPart(d); state = 'recording'; draw(); tell(); }
     async function switchMic(device) {
       if (state !== 'recording' || !device || (part && device.id === part.micId)) return;
+      wanted = device;
       if (mode === 'mixed' && ctx && ctx.state === 'running') {
         let s = null;
         try { s = await openMic(device); } catch (e) { error = 'That microphone is not available: ' + ((e && (e.message || e.name)) || e) + '.'; draw(); tell(); return; }
         const old = stream;
         stream = s;
         plug(s);
+        watch(s);
         if (old) old.getTracks().forEach((t) => t.stop());
         const m = micOf(s, device);
         part.mic = m.mic;
@@ -694,6 +718,66 @@
       draw();
       tell();
     }
+    // ---- a microphone that stops sending sound (CH, 3 Dec 2026: on the PCs the USB microphone sometimes sends nothing on
+    // the first recording, and after unplugging and plugging it back in the recording had to be restarted). The
+    // microphone is reopened in the same file: after 3 s of nothing at all (every 5 s for three tries, then every 20 s;
+    // after three, "unplug it and plug it back in"), when Firefox ends its track (unplugged), and when the microphones
+    // change (plugged back in: the one chosen, found by name if its id changed; meanwhile the PC's default one).
+    const pickWanted = () => (wanted && (devices.find((d) => d.id === wanted.id) || devices.find((d) => d.label === wanted.label))) || null;
+    async function reopen(device) {
+      if (mode === 'mixed' && ctx && ctx.state === 'running') {
+        const s = await openMic(device);
+        const old = stream;
+        stream = s;
+        plug(s);
+        watch(s);
+        if (old) old.getTracks().forEach((t) => t.stop());
+        const m = micOf(s, device);
+        if (m.mic !== part.mic) part.mics.push(m.mic);
+        part.mic = m.mic;
+        part.micId = m.micId;
+        await db.putRec(rec);
+        return;
+      }
+      state = 'switching';
+      draw();
+      await endPart();
+      try { await startPart(device, true); } catch (e) { await startPart(null, true); }
+      state = 'recording';
+    }
+    async function revive(why) {
+      if (state !== 'recording' || reviving) return;
+      if (why === 'silent' && now() - lastRevive < (tries < 3 ? 5000 : 20000)) return;
+      reviving = true;
+      lastRevive = now();
+      if (why === 'silent') tries += 1;
+      try {
+        await listDevices();
+        await reopen(pickWanted());
+        if (error) error = '';
+      } catch (e) {
+        error = devices.length ? 'The microphone couldn\'t be reopened: ' + ((e && (e.message || e.name)) || e) + '.' : 'No microphone found: plug it back in.';
+      } finally {
+        reviving = false;
+        deadSince = deadSince ? now() : 0;   // a fresh 3 s to hear it
+        stuck = tries >= 3;
+        draw();
+        tell();
+      }
+    }
+    function watch(s) {
+      const t = s && s.getAudioTracks()[0];
+      if (t && t.addEventListener) t.addEventListener('ended', () => { if (stream === s && state === 'recording') revive('ended').catch(() => {}); });
+    }
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', async () => {
+      await listDevices();
+      if (state === 'recording') {
+        const t = stream && stream.getAudioTracks()[0];
+        const w = pickWanted();
+        if (!t || t.readyState === 'ended' || deadSince || (w && part && w.id !== part.micId)) await revive('devicechange').catch(() => {});
+        else { draw(); tell(); }
+      }
+    });
     const total = () => (rec ? (rec.parts || []).reduce((a, p) => a + ((p.endedAt || now()) - p.startedAt), 0) : 0);
     async function finish(why) {
       if (state !== 'recording') return;
@@ -1191,7 +1275,7 @@
     const st = stripState();
     if (!st) return;
     const { mine, other, saved, remote } = st;
-    const key = JSON.stringify([mine ? [mine.id, mine.status, mine.micId, mine.devices, mine.quiet, mine.ok, mine.error, mine.long] : null, other ? other.id : null,
+    const key = JSON.stringify([mine ? [mine.id, mine.status, mine.micId, mine.devices, mine.quiet, mine.ok, mine.error, mine.long, mine.stuck] : null, other ? other.id : null,
       saved ? [saved.id, saved.status, (saved.parts || []).length, copyPill(saved), heidiOf(saved.id), !!saved.heidiNote] : null, remote ? [remote.id, remote.length] : null]);
     coverEditor();
     if (!force && key === stripKey) { timeNow(); return; }
@@ -1200,7 +1284,7 @@
     if (mine) {
       h += '<span class="upc-rec-time"><i class="icon icon-timer"></i> <span data-upc-rec-time></span></span>' +
         micSelect(mine.devices || savedDevices(), { id: mine.micId, label: mine.mic }) + barsHtml() +
-        (mine.quiet ? U().ui.page.pill('No sound', 'warn') : '') + (mine.long ? U().ui.page.pill('Still recording after ' + Math.round(REC.warnMs / 60e3) + ' minutes', 'warn') : '') + (!mine.ok && mine.status === 'recording' ? U().ui.page.pill('Level in the recorder window', 'info') : '') +
+        (mine.stuck ? U().ui.page.pill('No sound from the microphone: unplug it and plug it back in', 'warn') : mine.quiet ? U().ui.page.pill('No sound', 'warn') : '') + (mine.long ? U().ui.page.pill('Still recording after ' + Math.round(REC.warnMs / 60e3) + ' minutes', 'warn') : '') + (!mine.ok && mine.status === 'recording' ? U().ui.page.pill('Level in the recorder window', 'info') : '') +
         '<button type="button" class="btn btn-outline-primary" data-a="finish"' + (mine.status === 'recording' ? '' : ' disabled') + '><i class="icon icon-stop-circle"></i> ' +
         (mine.status === 'finishing' ? 'Finishing...' : 'Finish Appointment') + '</button>';
       if (mine.error) h += '</div><div class="alert alert-danger upc-err">' + esc(mine.error) + '</div><div>';

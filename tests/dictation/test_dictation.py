@@ -284,6 +284,15 @@ async def test_note(browser):
     d = await data('mail')
     check('a pop-up\'s editor on the note page (an email) is left alone: ` is typed', '`' in d and await pg.evaluate("__engineCalls.filter((c) => c[0] === 'run').length") == runs, d)
 
+    # a microphone sending nothing at all: said, and opened afresh at the next press
+    await pg.evaluate("window.__dead = true; const G = window.AudioBuffer; window.__origGCD = AudioBuffer.prototype.getChannelData; AudioBuffer.prototype.getChannelData = function (c) { const d = window.__origGCD.call(this, c); if (window.__dead && this.length < 100000) d.fill(0); return d; }; 0")
+    await asyncio.sleep(0.6)   # the 0.3 s kept before the key is silent too
+    await pg.click(ed)
+    await hold(pg, 0.6)
+    await pg.wait_for_function("[...document.querySelectorAll('.upc-toast')].some((t) => /no sound from the microphone/.test(t.textContent))", timeout=5000)
+    await pg.evaluate("window.__dead = false; AudioBuffer.prototype.getChannelData = window.__origGCD; 0")
+    check('a microphone sending nothing at all: said in a toast, nothing written, no mark left', await pg.evaluate("!document.querySelector('.upc-dict-mark')"))
+
     await pg.evaluate("eds.note.enableReadOnlyMode('published')")
     await pg.click(ed)
     await hold(pg, 0.6)

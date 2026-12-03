@@ -24,7 +24,7 @@
     {
       "file": "appointment-recorder.user.js",
       "name": "UPC Patients: Appointment recorder (beta)",
-      "version": "0.4.5"
+      "version": "0.4.6"
     },
     {
       "file": "appointment-reminders.user.js",
@@ -65,7 +65,7 @@
     {
       "file": "dictation.user.js",
       "name": "UPC Patients: Dictation (beta)",
-      "version": "0.2.2"
+      "version": "0.2.3"
     },
     {
       "file": "email-html.user.js",

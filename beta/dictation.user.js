@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Dictation (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.2
+// @version      0.2.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
@@ -47,7 +47,7 @@
   if (window.__hxDictation) return;
   window.__hxDictation = true;
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const ROUTE = 'upc-dictation';
   const MENU_CLS = 'upc-dict-menu';
   const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -388,6 +388,9 @@ self.onmessage = async (e) => {
     drop(k);
     const n = k.chunks.reduce((a, d) => a + d.length, 0);
     if (!n) return { pcm: new Float32Array(0), seconds: 0 };
+    // Nothing at all (a working microphone always sends a little noise): the microphone is closed, so the next press
+    // opens it afresh (CH, 3 Dec 2026: the USB microphone sometimes sends nothing until reopened).
+    if (k.chunks.every((d) => d.every((v) => Math.abs(v) < 1e-7))) { closeMic(); throw new Error('no sound from the microphone. Hold the key again; if it keeps happening, unplug the microphone and plug it back in'); }
     const rate = k.c.rate;
     const buf = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: rate });
     const ch = buf.getChannelData(0);
