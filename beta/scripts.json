@@ -3,7 +3,7 @@
     {
       "file": "health-check.user.js",
       "name": "UPC System: Health check (beta)",
-      "version": "1.1.73"
+      "version": "1.1.74"
     },
     {
       "file": "block-reporting.user.js",
@@ -35,6 +35,11 @@
       "file": "arrived-button.user.js",
       "name": "UPC Calendar: Arrived button (beta)",
       "version": "0.1.1"
+    },
+    {
+      "file": "authorisations.user.js",
+      "name": "UPC Billing: Authorisations (beta)",
+      "version": "0.1.0"
     },
     {
       "file": "bank-statement.user.js",

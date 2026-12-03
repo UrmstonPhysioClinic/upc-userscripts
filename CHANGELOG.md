@@ -1,5 +1,10 @@
 # Changelog
 
+## Authorisations 0.1.0 (new), Health check 1.1.74, 3 Dec 2026 (beta)
+- New script, Authorisations (Billing group): in the appointment sidebar's claim section, under Expiry, "This appointment" (session n of the authorised number), "Booked" and "Left" (CH, 3 Dec 2026, after the package count). Used is Halaxy's own "(x / y appointments attended)" (CH: DNAs are already handled in Halaxy); booked and this appointment's place come from the count's Appointment Record pop-up. Prior appointments on the referral are counted.
+- Warnings: a session beyond the authorisation (also shown on the referral's other appointments when a booking is beyond it); an appointment after the referral's expiry.
+- No requests: everything is in the sidebar Halaxy draws. If the count or the pop-up changes, the health check is told.
+
 ## Packages 0.2.0, core 0.1.92, Calendar controls 2.19, 3 Dec 2026 (beta)
 - Packages: "Don't Count This DNA" / "Count This DNA" on a DNA package appointment, and "Extend" on the package (pick a new expiry), for the people in the new clinic setting "Extend a package or excuse a DNA" (Script settings, Per person; nobody until set). Each is a stamped line, with the person's full name, in an Admin Note on the patient ("UPC packages"), which the count follows (CH, 3 Dec 2026). An extended expiry is marked "extended".
 - Packages: the calendar badge "[3/5]" (session number of the package's size) on each package appointment, worked out when the calendar is open in a tab being looked at (at most every 30 minutes per PC); Calendar controls draws it before the patient's name, as it does Missing details' warning sign.
