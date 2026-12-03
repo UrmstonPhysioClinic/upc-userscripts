@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.93
+// @version      0.1.95
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.93';
+  const VERSION = '0.1.95';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3332,6 +3332,9 @@
     { key: 'openEnded.upToDays', script: 'Open-ended recalls', label: 'and at most', unit: 'days ago', def: 91, min: 30, max: 365 },
     { key: 'patientStatuses.gapDays', script: 'Patient statuses', label: 'Discharged when nothing is booked and no appointment for', unit: 'days', def: 42, min: 14, max: 365 },
     { key: 'packages.expiryMonths', script: 'Packages', label: 'A package expires after', unit: 'months', def: 4, min: 1, max: 24 },
+    { key: 'bookingFee.on', script: 'Booking fee', label: 'Fill in the fee when booking', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
+    { key: 'bookingFee.newAfterMonths', script: 'Booking fee', label: 'A new assessment when not seen for', unit: 'months', def: 3, min: 1, max: 36 },
+    { key: 'bookingFee.onlineFix', script: 'Booking fee', label: 'Set the fee on online 2a. / 2b. bookings', type: 'choice', def: 'off', options: { on: 'On', off: 'Off' } },
     { key: 'patientStatuses.maxChanges', script: 'Patient statuses', label: 'Most status changes in one run', unit: 'changes', def: 15, min: 1, max: 50 },
     { key: 'reviewRequests.sendAt', script: 'Review requests', label: 'Send at (weekdays)', unit: '', def: '10:30', min: '07:00', max: '20:00', type: 'time' },
     { key: 'reviewRequests.quietDays', script: 'Review requests', label: 'Ask once there has been no visit for', unit: 'days', def: 14, min: 1, max: 60 },
@@ -3366,6 +3369,7 @@
     { key: 'remittances.taskFor', script: 'Who gets tasks', label: 'Remittances', type: 'person', def: CARL },
     { key: 'bankStatement.taskFor', script: 'Who gets tasks', label: 'Bank statement', type: 'person', def: CARL },
     { key: 'portalFill.taskFor', script: 'Who gets tasks', label: 'Portal fill stopped', type: 'person', def: CARL },
+    { key: 'bookingFee.taskFor', script: 'Who gets tasks', label: 'Online bookings needing a fee', type: 'person', def: CARL },
     { key: 'rebateSync.taskFor', script: 'Who gets tasks', label: 'Rebate sync stopped', type: 'person', def: CARL },
     { key: 'forecourtLights.staff', script: 'Forecourt lights', label: 'Who can be reminded', type: 'people', def: [CARL, 'Diana Satalova', 'Lottie Harold', 'Roxanna Healy', 'Stephen Sharples', WENDY] },
     // Stage 3 (CH, 15 Nov 2026). Forecourt lights: until these are saved here, each PC keeps the schedule it had.
