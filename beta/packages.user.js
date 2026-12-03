@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.0
+// @version      0.3.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
@@ -37,7 +37,7 @@
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.3.2';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -481,6 +481,8 @@
       '<label for="upc-pkg-to">New expiry</label><input id="upc-pkg-to" type="date" class="form-control" value="' + iso(addMonths(p.expiry, 1)) + '" min="' + iso(p.expiry + 864e5) + '">' +
       '<div class="upc-pkg-err"></div><div class="text-right mt-3"><button type="button" class="' + U().ui.btn('outline') + '" data-upc-close>Cancel</button> ' +
       '<button type="button" class="' + U().ui.btn('primary') + '" data-upc-pkg-save>Save</button></div>';
+    // Halaxy's own date picker (CH, 3 Dec 2026: always), as dd-Mon-yyyy; the box keeps its ISO value for the check below.
+    U().ui.datePicker(dlg.body.querySelector('#upc-pkg-to'));
     dlg.body.querySelector('[data-upc-pkg-save]').addEventListener('click', async (e) => {
       const b = e.currentTarget, v = dlg.body.querySelector('#upc-pkg-to').value;
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
@@ -527,5 +529,18 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.upcPackages = { version: VERSION, build, packsOf, readNote, describe, data, forget() { mem = null; notes.clear(); try { U().storage('upc-pkg:').del('raw'); } catch (e) { /* */ } } };
+  // For Booking fee (0.3.1): the patient's package that covers `at` with sessions left, and their referrals.
+  async function forBooking(patient, at) {
+    const d = await data(false);
+    const ss = d.byPatient.get(String(patient)) || [];
+    let pkg = null;
+    if (ss.length) {
+      const had = notes.get(String(patient));
+      const p = packsOf(ss, months(), had && had.ov, Date.now()).filter((x) => x.start <= at).pop();
+      if (p && !p.next && at <= p.expiry && p.left > 0) pkg = { left: p.left, expiry: p.expiry, size: p.size };
+    }
+    return { pkg, refs: (d.refs[String(patient)] || []).map((r) => Object.assign({}, r)) };
+  }
+
+  window.upcPackages = { version: VERSION, build, packsOf, readNote, describe, data, forBooking, forget() { mem = null; notes.clear(); try { U().storage('upc-pkg:').del('raw'); } catch (e) { /* */ } } };
 })();

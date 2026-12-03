@@ -3,7 +3,7 @@
     {
       "file": "health-check.user.js",
       "name": "UPC System: Health check (beta)",
-      "version": "1.1.74"
+      "version": "1.1.75"
     },
     {
       "file": "block-reporting.user.js",
@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.93"
+      "version": "0.1.95"
     },
     {
       "file": "alerts.user.js",
@@ -45,6 +45,11 @@
       "file": "bank-statement.user.js",
       "name": "UPC Billing: Bank statement (beta)",
       "version": "0.2.11"
+    },
+    {
+      "file": "booking-fee.user.js",
+      "name": "UPC Calendar: Booking fee (beta)",
+      "version": "0.2.0"
     },
     {
       "file": "branding.user.js",
@@ -131,7 +136,7 @@
     {
       "file": "packages.user.js",
       "name": "UPC Billing: Packages (beta)",
-      "version": "0.3.0"
+      "version": "0.3.2"
     },
     {
       "file": "patient-forms.user.js",
