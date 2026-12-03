@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.90
+// @version      0.1.91
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.90';
+  const VERSION = '0.1.91';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -1338,6 +1338,43 @@
         ['date', 'invoiceStatus', 'payerId', 'payer', 'funder'].forEach((k) => { const v = (ls.find((l) => l[k]) || {})[k]; if (v) ls.forEach((l) => { l[k] = v; }); });
         const withBal = ls.filter((l) => l.balance !== null && l.balance !== undefined);
         if (withBal.length) { const b = withBal[withBal.length - 1].balance; ls.forEach((l) => { l.balance = b; }); }
+      });
+      return out;
+    },
+    // Every fee line of every invoice dated from `start` to `stop` (dd-Mon-yyyy; Halaxy's Invoices report, Finance type 18,
+    // fees view; capture 3 Dec 2026). Columns: Invoice / Deposit (link /invoice/:id), Date (the invoice's), Payer ID, Payer,
+    // Funder, Category, Fee ("<fee name> - <fee code>"), Quantity, Appointment Status ("Attended", "Did not attend",
+    // "Cancelled", "Booked", "Rescheduled", or blank for a fee with no appointment), Amount ... An invoice's later lines
+    // leave the invoice cells blank: they get the invoice's values, so every line has its invoice, date and payer.
+    // Returns [{ invoiceId, invoice, date, payerId, payer, funder, category, fee, code, apptStatus, amount (pence) }].
+    async feeLines(start, stop) {
+      const p = new URLSearchParams([['type', '18'], ['start', start], ['stop', stop], ['payer', 'All'], ['showTotalMode', '0'], ['incomeType', 'fees'],
+        ['hideLineOptions', 'hide'], ['displayNames', '1'], ['plTaxTypeStatus', 'exclusive'], ['lineStatus', 'write-off'], ['lineStatus', 'voided'],
+        ['usedDepositOption', 'all'], ['creditSummaryOption', 'summary'], ['clicked', String(Date.now())]]);
+      const { names, body, grid } = await reportTable('/report/finance/0?' + p.toString(), 'Invoices');
+      const col = (n) => names.indexOf(n);
+      const missing = ['Invoice / Deposit', 'Date', 'Payer', 'Fee', 'Appointment Status', 'Amount'].filter((n) => col(n) < 0);
+      if (missing.length) throw new UPCError('Halaxy\'s Invoices report has changed (' + missing.join(', ') + ' not found).');
+      const out = [];
+      let last = null;
+      grid.forEach((row, ri) => {
+        if ([...body[ri].cells].some((td) => (td.colSpan || 1) > 3)) return;   // totals and headings
+        const cell = (n) => { const i = col(n); return i < 0 ? '' : clean(row[i] && row[i].textContent); };
+        const fee = cell('Fee');
+        if (!fee) return;
+        const link = row[col('Invoice / Deposit')] && row[col('Invoice / Deposit')].querySelector('a[href*="/invoice/"]');
+        let invoiceId = link ? (link.getAttribute('href').match(/\/invoice\/(\d+)/) || [])[1] || null : null;
+        const text = cell('Invoice / Deposit');
+        if (!invoiceId && last && last.invoiceId && (!text || text === last.invoice)) invoiceId = last.invoiceId;
+        const same = !!last && !!invoiceId && last.invoiceId === invoiceId;
+        const line = {
+          invoiceId, invoice: text || (same ? last.invoice : ''), date: cell('Date') || (same ? last.date : ''),
+          payerId: cell('Payer ID') || (same ? last.payerId : ''), payer: cell('Payer') || (same ? last.payer : ''),
+          funder: cell('Funder') || (same ? last.funder : ''), category: cell('Category'), fee,
+          code: (fee.match(/\s-\s(\S+)\s*$/) || [])[1] || '', apptStatus: cell('Appointment Status'), amount: money.cents(cell('Amount')),
+        };
+        out.push(line);
+        last = line;
       });
       return out;
     },
@@ -3268,6 +3305,7 @@
     { key: 'openEnded.afterDays', script: 'Open-ended recalls', label: 'List patients last seen at least', unit: 'days ago', def: 21, min: 7, max: 90 },
     { key: 'openEnded.upToDays', script: 'Open-ended recalls', label: 'and at most', unit: 'days ago', def: 91, min: 30, max: 365 },
     { key: 'patientStatuses.gapDays', script: 'Patient statuses', label: 'Discharged when nothing is booked and no appointment for', unit: 'days', def: 42, min: 14, max: 365 },
+    { key: 'packages.expiryMonths', script: 'Packages', label: 'A package expires after', unit: 'months', def: 4, min: 1, max: 24 },
     { key: 'patientStatuses.maxChanges', script: 'Patient statuses', label: 'Most status changes in one run', unit: 'changes', def: 15, min: 1, max: 50 },
     { key: 'reviewRequests.sendAt', script: 'Review requests', label: 'Send at (weekdays)', unit: '', def: '10:30', min: '07:00', max: '20:00', type: 'time' },
     { key: 'reviewRequests.quietDays', script: 'Review requests', label: 'Ask once there has been no visit for', unit: 'days', def: 14, min: 1, max: 60 },

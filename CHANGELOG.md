@@ -1,5 +1,13 @@
 # Changelog
 
+## Packages 0.1.0 (new), core 0.1.91, Health check 1.1.73, 3 Dec 2026 (beta)
+- New script, Packages (Billing group), replacing the paper package card (CH, 3 Dec 2026; design in the project's packages.md). In an appointment's sidebar, after Fees and laid out like Halaxy's claim section: the package's size, start, which session this appointment is, booked, left, and the expiry with "(used / size sessions used)".
+  - A package starts at SF-IA-Package-5 or SF-FU-Package-5 (the number is the sessions; that appointment is session 1); SF-FU-Package appointments after it are its sessions. Attended and did not attend use a session; cancelled and rescheduled don't; booked ones count as booked. A new package fee starts a new package. Expiry: clinic setting "A package expires after" (4 months).
+  - Warnings: a session beyond the package, a session after it expired, expired with sessions unused, a new package started while the last had sessions unused, a normal self-funded fee while sessions are left, a package follow-up with no package before it.
+  - Worked out each time from Halaxy's Invoices report (one request) and the calendar, joined by invoice; kept 30 minutes on the PC; never stored. Reads only.
+- Core: `UPC.reports.feeLines(start, stop)` (Invoices report, Finance type 18, fees view); clinic setting `packages.expiryMonths`.
+- Health check: knows the Packages script.
+
 ## Appointment recorder 0.4.7, 3 Dec 2026 (beta)
 - Continue Recording after Heidi's note: Heidi wrote the new note but it never went into Halaxy; the note stayed on "Sending Heidi's note to Halaxy" (CH, 3 Dec 2026). Each tab remembered the recordings it had taken and inserted a note for, so a note isn't put in twice, and Continue Recording keeps the same recording, so the new note was taken for the old one and dropped. Now remembered per note. 0.4.4's test accepted the step ending without the note going in (the test's recordings can't be joined); the test now sends the second note and checks it goes in.
 
