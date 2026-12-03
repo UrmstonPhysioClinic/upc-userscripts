@@ -1,5 +1,9 @@
 # Changelog
 
+## Branding 2.11.0, 3 Dec 2026 (purple row hover)
+- The row under the mouse is a faint purple again in every table and list (CH, 3 Dec 2026, back from grey): our tables, Halaxy's lists and the report pages' filter tables.
+- No highlight in a patient's sent emails: each email is laid out in tables, and the highlight recoloured the email under the mouse.
+
 ## Dictation 0.2.2, 2 Dec 2026 (beta)
 - "Sound cleaning" tick box on the Dictation Test page (on by default): off, dictation opens the microphone without Firefox's echo cancelling, noise reduction and level evening, to compare with the room microphone (CH, 2 Dec 2026: it sounds distant and mildly echoey; Clinic vocabulary took Whisper Base from 55% to 77% of words right, 8 of 14 phrases fully right). Results say ", no cleaning". Dictation only; recordings for Heidi are unchanged.
 
