@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.6
+// @version      0.4.7
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.6';
+  const VERSION = '0.4.7';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -1611,8 +1611,12 @@
     if (d.upc === 'heidi-note') {
       try { e.source.postMessage({ upc: 'heidi-done', id: d.id }, HEIDI_ORIGIN); } catch (x) { /* closed */ }
       if (job) endJob(job);
-      if (noted.has(d.id)) return;
-      noted.add(d.id);
+      // Each note once (it comes to the sending tab and the opener, maybe the same one). Keyed by the note, not the
+      // recording: Continue Recording keeps the recording, and its new note was being taken for the old one and dropped
+      // (CH, 3 Dec 2026: Heidi wrote it, Halaxy never got it).
+      const nk = d.id + '|' + (d.session || '') + '|' + String(d.markdown || '').length + '|' + String(d.html || '').length;
+      if (noted.has(nk)) return;
+      noted.add(nk);
       const r = await db.rec(d.id);
       if (!r) return;
       if (!r.heidiNote) {
@@ -1759,11 +1763,14 @@
     setHeidi(r.id, Object.assign({ state }, extra || {}));
     await loadRecs();
   }
+  // Tried once per note (its arrival time), not per recording: see noted.
+  const triedKey = (r) => r.id + '|' + ((r.heidiNote && r.heidiNote.at) || '');
   async function insertHeidi(r) {
-    if (tried.has(r.id)) return;
-    tried.add(r.id);
+    const k = triedKey(r);
+    if (tried.has(k)) return;
+    tried.add(k);
     const ran = await exclusive('insert:' + r.id, () => insertHeidiNow(r).then(() => true));
-    if (!ran) tried.delete(r.id);   // another tab has it
+    if (!ran) tried.delete(k);   // another tab has it
   }
   async function insertHeidiNow(r) {
     try {
@@ -1771,7 +1778,7 @@
       const cur = await db.rec(r.id);
       if (!ed || !cur || !cur.heidiNote) return;
       if (ed.isReadOnly) {
-        tried.delete(r.id);
+        tried.delete(triedKey(r));
         setHeidi(r.id, { state: 'ready', text: 'Heidi\'s note is ready', error: 'The note is published, so Heidi\'s note can\'t go in. Revert it to draft, then press Add Heidi\'s Note.' });
         return;
       }
@@ -1786,7 +1793,7 @@
       await dropNote(cur, 'done');
       U().ui.toast('Heidi\'s note added.', { ms: 30000, action: { label: 'Undo', fn: () => { try { ed.execute('undo'); } catch (e) { /* nothing to undo */ } } } });
     } catch (e) {
-      tried.delete(r.id);
+      tried.delete(triedKey(r));
       setHeidi(r.id, { state: 'ready', text: 'Heidi\'s note is ready', error: 'Heidi\'s note couldn\'t go in: ' + (e.message || e) });
       tellHealthCheck(e);
     }
@@ -1841,7 +1848,7 @@
       return true;
     }
     if (a.dataset.a === 'heidi-add') {
-      if (hereFor(r)) { tried.delete(r.id); insertHeidi(r); } else window.open(noteUrl(r), '_blank');
+      if (hereFor(r)) { tried.delete(triedKey(r)); insertHeidi(r); } else window.open(noteUrl(r), '_blank');
       return true;
     }
     return false;
