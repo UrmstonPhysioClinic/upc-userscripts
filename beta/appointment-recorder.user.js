@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.11
+// @version      0.4.12
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.11';
+  const VERSION = '0.4.12';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -1079,8 +1079,16 @@
   // so nothing at all means it isn't working. Opening it may wake it: so once more before saying so. Then the
   // "Microphone Not Working" pop-up and the alarm here, with Check Again; a check that hears sound closes it.
   // Can't tell (Firefox not letting the page listen, no microphone permission yet): nothing said.
+  // While that pop-up is up (0.4.12, CH, 4 Dec 2026: noticing the microphone back without pressing Check Again): a
+  // check as soon as a device is plugged in (1.5 s to settle), and every 20 s in case it comes back by itself; these
+  // checks don't sound the alarm again. Heard: the pop-up closes and "Microphone working." shows.
   const notePlay = makeClips();
-  let checkDlg = null, checking = false;
+  let checkDlg = null, checking = false, recheckTimer = null;
+  const RECHECK_MS = 20e3;
+  function recheck() {
+    if (!checkDlg || document.hidden || anyLive()) return;
+    micCheck(true, true);
+  }
   async function listenOnce() {
     const saved = savedMic();
     const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
@@ -1108,7 +1116,7 @@
       Promise.resolve(ctx.close()).catch(() => {});
     }
   }
-  async function micCheck(force) {
+  async function micCheck(force, quiet) {
     if (checking || !navigator.mediaDevices || !window.AudioContext) return;
     if (!force && (document.hidden || !noteIds() || anyLive())) return;
     if (!force && Date.now() - (Number(store.get('micChecked', 0)) || 0) < 10 * 60e3) return;
@@ -1118,16 +1126,19 @@
         store.set('micChecked', Date.now());
         let ok = await listenOnce();
         if (ok === false) { await new Promise((r) => setTimeout(r, 500)); ok = await listenOnce(); }
-        if (ok === false) checkWarning(); else if (ok && checkDlg) { const d = checkDlg; checkDlg = null; d.close(); }
+        if (ok === false) checkWarning(quiet);
+        else if (ok && checkDlg) { const d = checkDlg; checkDlg = null; d.close(); U().ui.toast('Microphone working.', { kind: 'success' }); }
       });
     } catch (e) { /* no permission yet or no microphone: Start says so */ } finally { checking = false; }
   }
-  function checkWarning() {
-    notePlay('alarm', 1.6, ALARM(3));
+  function checkWarning(quiet) {
+    if (!quiet) notePlay('alarm', 1.6, ALARM(3));
     if (checkDlg) return;
-    const dlg = U().ui.dialog({ title: 'Microphone Not Working', key: 'upc-rec-mic-check', onClose: () => { checkDlg = null; } });
+    const dlg = U().ui.dialog({ title: 'Microphone Not Working', key: 'upc-rec-mic-check', onClose: () => { checkDlg = null; clearInterval(recheckTimer); recheckTimer = null; } });
     if (!dlg) return;
     checkDlg = dlg;
+    clearInterval(recheckTimer);
+    recheckTimer = setInterval(recheck, RECHECK_MS);
     dlg.body.innerHTML = '<div class="alert alert-danger upc-err">The microphone isn\'t picking anything up: unplug it and plug it back in.</div>' +
       '<div class="text-right"><button type="button" class="btn btn-outline-primary" data-upc-close>OK</button> <button type="button" class="btn btn-primary" data-a="mic-again">Check Again</button></div>';
     dlg.body.addEventListener('click', (e) => {
@@ -2219,7 +2230,8 @@
       bc.postMessage({ t: 'ver', v: VERSION });
     }
     setTimeout(() => micCheck(false), 3000);   // after the tabs have said what is recording
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => micCheck(false), 1000); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => (checkDlg ? recheck() : micCheck(false)), 1000); });
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => { if (checkDlg) setTimeout(recheck, 1500); });
     setInterval(() => micCheck(false), 60e3);   // a note opened within the page
     U().ui.ensureMenuItem('Recordings', (section) => {
       const list = section && [...section.querySelectorAll('a.mainmenu-sublink')].find((a) => /^patient list$/i.test(U().clean(a.textContent)));
