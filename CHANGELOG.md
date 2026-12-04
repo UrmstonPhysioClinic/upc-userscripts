@@ -1,5 +1,11 @@
 # Changelog
 
+## Appointment recorder 0.4.12, 4 Dec 2026 (beta)
+- The "Microphone Not Working" pop-up before the session notices the microphone coming back without Check Again (CH, 4 Dec 2026).
+  - **Plugged back in:** checked about 1.5 s after a device is plugged in.
+  - **Coming back by itself:** checked every 20 s while the pop-up is up (and on coming back into view). These checks don't sound the alarm again.
+  - **Heard:** the pop-up closes and "Microphone working." shows. Check Again still works as before.
+
 ## Appointment recorder 0.4.11, 4 Dec 2026 (beta)
 - The microphone checked before the session (CH, 4 Dec 2026: most of the subjective assessment is at the start of a session, so a dead microphone must be found before it).
   - **When:** a clinical note is open in view, nothing is recording on this PC, and the microphone hasn't been checked or used for 10 minutes (shared by the tabs). Checked on opening, on coming back into view, and once a minute while it stays open.

@@ -775,6 +775,24 @@ async def main():
         check('Continue Recording on another PC carries on the same recording: its new part goes to Halaxy as part 2', S['files'][-1]['title'].endswith('note 7003, part 2'), S['files'][-1]['title'])
         parts = await pc2.evaluate("upcAppointmentRecorder.db.recs().then((r) => r.find((x) => x.noteId === '7003').parts.map((p) => p.n))")
         check('and on that PC the recording has both parts, so Heidi gets one file', parts == [1, 2], parts)
+        # ---- the pop-up up: the microphone noticed when it comes back, without Check Again (CH, 4 Dec 2026); here as the clock no longer matters
+        await pc2.evaluate("window.__audios = 0; const A = window.Audio; window.Audio = function (u) { window.__audios++; return new A(u); }; 0")
+        a0 = 0
+        await pc2.evaluate("__mic.dead = true; UPC.storage('upc-rec:').set('micChecked', 0); upcAppointmentRecorder.micCheck(false); 0")
+        await until_py(pc2, lambda: pc2.evaluate("!!document.querySelector('[data-upc-dialog=upc-rec-mic-check]') && window.__audios > %d" % a0), what='the pop-up again')
+        n = await pc2.evaluate("[__mic.calls.length, window.__audios]")
+        await until_py(pc2, lambda: pc2.evaluate("__mic.calls.length >= %d" % (n[0] + 2)), what='a check every 20 s')
+        await idle(pc2, 3000)
+        m = await pc2.evaluate("[__mic.calls.length, window.__audios, !!document.querySelector('[data-upc-dialog=upc-rec-mic-check]')]")
+        check('pop-up up, still nothing heard: checked again every 20 s, without sounding the alarm again', m[0] == n[0] + 2 and m[1] == n[1] and m[2], [n, m])
+        t0 = await pc2.evaluate("[Date.now(), __mic.calls.length, __mic.dead = false, navigator.mediaDevices.dispatchEvent(new Event('devicechange'))][0]")
+        await until_py(pc2, lambda: pc2.evaluate("!document.querySelector('[data-upc-dialog=upc-rec-mic-check]')"), what='the pop-up closes by itself')
+        dc = await pc2.evaluate("[Date.now() - %d, document.body.textContent.includes('Microphone working.')]" % t0)
+        check('... plugged back in: checked within seconds, the pop-up closes and "Microphone working." shows', dc[0] < 6000 and dc[1], dc)
+        c1 = await pc2.evaluate("__mic.calls.length")
+        await idle(pc2, 25000)
+        check('... and no more checks once it has closed', await pc2.evaluate("__mic.calls.length") == c1)
+
         check('no page errors on the other PC', not errors2, errors2)
         await ctx2.close()
 
