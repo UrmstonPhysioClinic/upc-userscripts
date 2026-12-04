@@ -1,5 +1,9 @@
 # Changelog
 
+## Appointment recorder 0.4.10, core 0.1.97, 4 Dec 2026 (beta)
+- No sound alarm (CH, 4 Dec 2026: with only the visible warnings, a colleague didn't notice the microphone wasn't picking anything up, and didn't unplug and replug it). The recorder window sounds an alarm on that PC, again every 15 seconds, while "No sound" (30 s of quiet), "unplug it and plug it back in" or "No microphone found" shows. It stops when sound comes back or the session is finished. Short low beeps, C then A, three times, as loud as the Alerts sounds and unlike the other sounds. The finish-time chime and the alarm now share one way of making sounds (kept once made).
+- Clinic settings (core 0.1.97, Appointment recorder): "No sound alarm", on or off (on).
+
 ## Appointment recorder 0.4.9, 4 Dec 2026 (beta)
 - Finish-time chimes as loud as the Alerts sounds (CH, 4 Dec 2026: background music plays in the consultation rooms, so the arrival chime's level is right and quieter would be too quiet). They go through the same limiter, with the same bell-like tone (triangle plus a soft octave), but keep their own falling notes, G then E: once 10 minutes before, twice 5 minutes before.
 

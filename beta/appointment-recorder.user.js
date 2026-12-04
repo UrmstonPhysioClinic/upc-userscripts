@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.9
+// @version      0.4.10
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.9';
+  const VERSION = '0.4.10';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -560,47 +560,69 @@
         if (t < at + 60e3) chime(i + 1);   // not one long past (a session started near its finish time)
       });
     }
-    // A two-note chime going down (G, E), once for the first, twice for the second; made as a short sound clip (Firefox
-    // plays clips under the site's autoplay rule, as the arrival chime does). As loud as the Alerts sounds, through the
-    // same limiter and with the same bell-like tone (CH, 4 Dec 2026: background music plays in the rooms; quieter would
-    // be too quiet), but lower and falling, so it isn't taken for an arrival or a chat message.
-    async function chime(times) {
+    // Sounds are made as short clips (Firefox plays clips under the site's autoplay rule, as the arrival chime does), as
+    // loud as the Alerts sounds, through the same limiter and with the same bell-like tone (CH, 4 Dec 2026: background
+    // music plays in the rooms; quieter would be too quiet). notes: [start s, frequency Hz, length s]. Kept once made.
+    const clips = {};
+    async function playClip(name, len, notes) {
       try {
-        const rate = 44100, len = 1.5 + (times - 1) * 1.2;
-        const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
-        const limiter = off.createDynamicsCompressor();
-        limiter.threshold.value = -20;
-        limiter.knee.value = 0;
-        limiter.ratio.value = 20;
-        limiter.attack.value = 0.001;
-        limiter.release.value = 0.1;
-        limiter.connect(off.destination);
-        for (let k = 0; k < times; k++) {
-          [[784, 0], [659.3, 0.35]].forEach(([f, dt]) => {
-            const t0 = k * 1.2 + dt;
+        if (!clips[name]) {
+          const rate = 44100;
+          const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
+          const limiter = off.createDynamicsCompressor();
+          limiter.threshold.value = -20;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 20;
+          limiter.attack.value = 0.001;
+          limiter.release.value = 0.1;
+          limiter.connect(off.destination);
+          notes.forEach(([t0, f, dur]) => {
             [[f, 1.0, 'triangle'], [f * 2, 0.3, 'sine']].forEach(([fr, level, type]) => {
               const o = off.createOscillator(), g = off.createGain();
               o.type = type;
               o.frequency.value = fr;
               g.gain.setValueAtTime(0.0001, t0);
               g.gain.exponentialRampToValueAtTime(level, t0 + 0.01);
-              g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
+              g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
               o.connect(g).connect(limiter);
               o.start(t0);
-              o.stop(t0 + 1.15);
+              o.stop(t0 + dur + 0.05);
             });
           });
+          const data = (await off.startRendering()).getChannelData(0);
+          const b = new DataView(new ArrayBuffer(44 + data.length * 2));
+          const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+          str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+          b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+          str(36, 'data'); b.setUint32(40, data.length * 2, true);
+          data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+          clips[name] = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
         }
-        const data = (await off.startRendering()).getChannelData(0);
-        const b = new DataView(new ArrayBuffer(44 + data.length * 2));
-        const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
-        str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
-        b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
-        str(36, 'data'); b.setUint32(40, data.length * 2, true);
-        data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
-        window.upcRecChimes = (window.upcRecChimes || 0) + 1;
-        await new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }))).play();
-      } catch (e) { /* no sound: the line still shows */ }
+        await new Audio(clips[name]).play();
+      } catch (e) { /* no sound: the window still shows it */ }
+    }
+    // The finish-time chime: G then E, falling, once for the first, twice for the second; lower than the Alerts sounds.
+    function chime(times) {
+      window.upcRecChimes = (window.upcRecChimes || 0) + 1;
+      const notes = [];
+      for (let k = 0; k < times; k++) notes.push([k * 1.2, 784, 1.1], [k * 1.2 + 0.35, 659.3, 1.1]);
+      return playClip('chime' + times, 1.5 + (times - 1) * 1.2, notes);
+    }
+    // ---- no sound (0.4.10, CH, 4 Dec 2026: with only the visible warnings, a colleague didn't notice the microphone
+    // wasn't picking anything up, and didn't unplug and replug it): an alarm on this PC, again every 15 s, while
+    // "No sound" (30 s of quiet) or "unplug it and plug it back in" shows, or no microphone is found; it stops when
+    // sound comes back or the session is finished. Short low beeps, C then A, three times: not like the other sounds.
+    // Off with the Clinic setting "No sound alarm".
+    let lastAlarm = 0;
+    function alarms() {
+      const on = cfg.noSoundAlarm !== false && state === 'recording' && (stuck || (quiet && levelsOk) || /^No microphone found/.test(error || ''));
+      if (!on) { lastAlarm = 0; return; }
+      if (lastAlarm && now() - lastAlarm < 15000) return;
+      lastAlarm = now();
+      window.upcRecAlarms = (window.upcRecAlarms || 0) + 1;
+      const notes = [];
+      for (let k = 0; k < 3; k++) notes.push([k * 0.5, 523.3, 0.22], [k * 0.5 + 0.25, 440, 0.22]);
+      playClip('alarm', 1.6, notes);
     }
     function tick() {
       const t = root.querySelector('.upc-rec-time');
@@ -609,6 +631,7 @@
       const pl = root.querySelector('.upc-rec-plan');
       if (pl && pl.textContent !== planText()) pl.textContent = planText();
       chimes();
+      alarms();
       document.title = (state === 'finished' ? 'Recording saved' : 'Recording ' + clock(ms)) + ' | Halaxy';
     }
 
@@ -1548,7 +1571,8 @@
     if (prev) { store.del('heidi:' + prev.id); if (prev.heidiNote) { delete prev.heidiNote; await db.putRec(prev); } }
     const facts = prev && prev.patient ? prev : await noteFacts(st.ids.noteId);
     const cfg = Object.assign({}, REC, { id: prev ? prev.id : 'r' + Date.now().toString(36), noteId: st.ids.noteId, patientId: st.ids.patientId,
-      patient: facts.patient || '', practitioner: facts.practitioner || U().user.name(), noteDate: facts.noteDate || '', by: U().user.name(), device: savedMic() });
+      patient: facts.patient || '', practitioner: facts.practitioner || U().user.name(), noteDate: facts.noteDate || '', by: U().user.name(), device: savedMic(),
+      noSoundAlarm: rule('recorder.noSoundAlarm', 'on') === 'on' });
     try {
       if (w.closed) return;
       openRecorder(w, cfg);
