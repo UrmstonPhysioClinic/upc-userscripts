@@ -1,5 +1,8 @@
 # Changelog
 
+## Appointment recorder 0.4.9, 4 Dec 2026 (beta)
+- Finish-time chimes as loud as the Alerts sounds (CH, 4 Dec 2026: background music plays in the consultation rooms, so the arrival chime's level is right and quieter would be too quiet). They go through the same limiter, with the same bell-like tone (triangle plus a soft octave), but keep their own falling notes, G then E: once 10 minutes before, twice 5 minutes before.
+
 ## Appointment recorder 0.4.8, core 0.1.96, Health check 1.1.72, 3 Dec 2026 (beta)
 - Finish time and chimes (CH's design, 3 Dec 2026; heidi-recorder.md "Finish-time chimes"). The recorder window shows "Finish by 10:50 (full time 10:55)" under the timer (the full time only when it differs), and "Running n min over" once past it. Soft chimes play 10 and 5 minutes before, only on that PC; one already long past when the session starts is skipped.
   - The finish time is worked out at Start (Continue Recording: from the first start). It uses the practitioner's appointments today (one calendar read for them alone), this patient's nearest the recording's start, and their next booking.
