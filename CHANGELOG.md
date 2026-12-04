@@ -1,5 +1,13 @@
 # Changelog
 
+## Appointment recorder 0.4.10, core 0.1.97, 4 Dec 2026 (beta)
+- No sound alarm (CH, 4 Dec 2026: with only the visible warnings, a colleague didn't notice the microphone wasn't picking anything up, and didn't unplug and replug it; it must be hard to ignore).
+  - **The problem:** a dead microphone (nothing at all for 3 s: a quiet room still sends a little noise; now at once, before the three reopening tries), "No sound" (30 s of quiet), "unplug it and plug it back in", or no microphone found.
+  - **While it lasts:** the recorder window sounds an alarm on that PC, again every 10 s, and after a minute a longer one every 5 s. Every Halaxy tab on that PC shows a "Microphone Not Working" pop-up: "The microphone isn't picking anything up (recording <patient>): unplug it and plug it back in." OK hides the pop-up in every tab for a minute.
+  - **It stops** when sound comes back or the session is finished.
+  - **The sound:** short low beeps, C then A, as loud as the Alerts sounds and unlike the other sounds. The finish-time chime and the alarm share one way of making sounds (kept once made).
+- Clinic settings (core 0.1.97, Appointment recorder): "No sound alarm", on or off (on). Off silences the alarm; the pop-up still shows.
+
 ## Appointment recorder 0.4.9, 4 Dec 2026 (beta)
 - Finish-time chimes as loud as the Alerts sounds (CH, 4 Dec 2026: background music plays in the consultation rooms, so the arrival chime's level is right and quieter would be too quiet). They go through the same limiter, with the same bell-like tone (triangle plus a soft octave), but keep their own falling notes, G then E: once 10 minutes before, twice 5 minutes before.
 

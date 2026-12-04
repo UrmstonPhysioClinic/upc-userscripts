@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.96
+// @version      0.1.97
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.96';
+  const VERSION = '0.1.97';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3341,6 +3341,7 @@
     { key: 'reviewRequests.maxDays', script: 'Review requests', label: 'Stop asking after', unit: 'days since the last visit', def: 28, min: 7, max: 120 },
     { key: 'reviewRequests.minAge', script: 'Review requests', label: 'Leave out patients under', unit: 'years old', def: 16, min: 0, max: 25 },
     // Appointment recorder: the finish time and its chimes (CH, 3 Dec 2026; heidi-recorder.md "Finish-time chimes").
+    { key: 'recorder.noSoundAlarm', script: 'Appointment recorder', label: 'No sound alarm', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
     { key: 'recorder.chimes', script: 'Appointment recorder', label: 'Chimes before the finish time', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
     { key: 'recorder.chimeFirst', script: 'Appointment recorder', label: 'First chime', unit: 'minutes before the finish time', def: 10, min: 1, max: 30 },
     { key: 'recorder.chimeSecond', script: 'Appointment recorder', label: 'Second chime', unit: 'minutes before the finish time', def: 5, min: 1, max: 30 },

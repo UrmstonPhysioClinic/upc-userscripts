@@ -476,13 +476,20 @@ async def main():
         dd = await pop.evaluate("[__mic.calls.map((c) => c.audio.deviceId && c.audio.deviceId.exact), __mic.recorders.length, __mic.streams[__mic.streams.length - 2].t[0].stopped]")
         one = await pg.evaluate("upcAppointmentRecorder.db.recs().then((r) => [r[0].parts.length, r[0].parts[0].mic])")
         check('nothing at all from the microphone for 3 seconds: it is reopened by itself, in the same file', dd == [['mic-b'], 1, True] and one == [1, 'USB Microphone'], (dd, one))
+        early = [await pop.evaluate("window.upcRecAlarms || 0"), await pg.evaluate("(document.querySelector('[data-upc-dialog=upc-rec-mic]') || {}).textContent || ''")]
+        check('... and at once an alarm on this PC, and a pop-up in Halaxy: "The microphone isn\'t picking anything up (recording ...): unplug it and plug it back in."',
+              early[0] == 1 and 'Microphone Not Working' in early[1] and "The microphone isn't picking anything up (recording Patient 9001): unplug it and plug it back in." in early[1], early)
+        gap = await pop.evaluate("[upcRecAlarmGap(30e3), upcRecAlarmGap(61e3)]")
+        check('the alarm comes every 10 seconds, every 5 (and longer) after a minute', gap == [10000, 5000], gap)
         await idle(pg, 12000)
         stuck = [await pop.evaluate("(document.querySelector('.upc-rec-window .upc-rec-quiet') || {}).textContent"), await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('No sound from the microphone: unplug it and plug it back in')"), await pop.evaluate("__mic.calls.length")]
         check('still nothing after three tries: "unplug it and plug it back in", in the window and on the note', stuck[0] == 'No sound from the microphone: unplug it and plug it back in.' and stuck[1] and stuck[2] == 3, stuck)
+        al = await pop.evaluate("window.upcRecAlarms || 0")
+        check('... and an alarm sounds on this PC (CH, 4 Dec 2026: the warning alone went unnoticed)', al >= 1, al)
         await pop.evaluate("__mic.dead = false")
         await idle(pg, 2000)
-        gone = [await pop.evaluate("(document.querySelector('.upc-rec-window .upc-rec-quiet') || {}).textContent"), await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('unplug')")]
-        check('sound again: the message goes', gone == ['', False], gone)
+        gone = [await pop.evaluate("(document.querySelector('.upc-rec-window .upc-rec-quiet') || {}).textContent"), await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('unplug')"), await pg.evaluate("!!document.querySelector('[data-upc-dialog=upc-rec-mic]')")]
+        check('sound again: the message and the pop-up go by themselves', gone == ['', False, False], gone)
         # unplugged: Firefox ends the track; the PC's default microphone meanwhile, then the chosen one again when it is back
         await pop.evaluate("__mic.calls.length = 0; const i = __mic.devs.findIndex((d) => d.deviceId === 'mic-b'); __mic.devs.splice(i, 1); const t = __mic.streams[__mic.streams.length - 1].t[0]; t.readyState = 'ended'; t.dispatchEvent(new Event('ended')); navigator.mediaDevices.dispatchEvent(new Event('devicechange')); 0")
         await idle(pg, 1500)
@@ -496,14 +503,25 @@ async def main():
         check('plugged back in: back on that microphone (found by name, its id changed), still the same file, no restart', re_ == [['mic-b2'], 1] and back == [1, 'USB Microphone'], (re_, back))
 
         # ---- silence
+        await pop.evaluate("window.upcRecAlarms = 0")
         await pop.evaluate("__mic.level = 0")
         await idle(pg, 31000)
         q = await pg.evaluate("[document.querySelector('.upc-rec-strip').textContent.includes('No sound'), [...document.querySelectorAll('.upc-rec-strip .upc-rec-bars > span')].every((b) => b.className === 'bg-warning')]")
         qw = await pop.evaluate("!!document.querySelector('.upc-rec-window .alert-warning')")
         check('30 seconds of silence: "No sound" and amber bars, on the note and in the window', q == [True, True] and qw, (q, qw))
+        a0 = await pop.evaluate("window.upcRecAlarms || 0")
+        await pg.click('[data-upc-dialog=upc-rec-mic] [data-upc-close].btn')
+        await idle(pg, 15500)
+        check('OK hides the pop-up for a minute, the alarm goes on', not await pg.evaluate("!!document.querySelector('[data-upc-dialog=upc-rec-mic]')"))
+        a01 = await pop.evaluate("window.upcRecAlarms || 0")
+        check('"No sound": an alarm on this PC, again every 15 seconds while it lasts', a0 == 1 and a01 == 2, (a0, a01))
         await pop.evaluate("__mic.level = 0.5")
         await idle(pg, 2000)
+        a1 = await pop.evaluate("window.upcRecAlarms || 0")
         check('sound again: the warning goes', not await pg.evaluate("document.querySelector('.upc-rec-strip').textContent.includes('No sound')"))
+        await idle(pg, 16000)
+        a2 = await pop.evaluate("window.upcRecAlarms || 0")
+        check('... and it stops once there is sound again', a1 == 2 and a2 == 2, (a1, a2))
         await idle(pg, 15000)   # past 10:01
         ch = await pop.evaluate("window.upcRecChimes || 0")
         check('a soft chime 5 minutes before the finish time (10:01), not the 10-minute one already past at the start', ch == 1, ch)

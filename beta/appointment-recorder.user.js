@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.9
+// @version      0.4.10
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.9';
+  const VERSION = '0.4.10';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -492,7 +492,7 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     let rec = null, part = null, mr = null, stream = null, ctx = null, meter = null, chain = Promise.resolve();
     let seq = 0, quietSince = now(), quiet = false, levelsOk = false, state = 'starting', error = '', devices = [], long = false;
-    let deadSince = 0, reviving = false, lastRevive = 0, tries = 0, stuck = false, wanted = null;
+    let deadSince = 0, deadFrom = 0, reviving = false, lastRevive = 0, tries = 0, stuck = false, wanted = null;
     const levels = new Array(cfg.bars).fill(0);
     window.__upcRecorder = { id: cfg.id, noteId: cfg.noteId };
 
@@ -500,8 +500,8 @@
     const pickMime = () => MIME.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 
     function snapshot() {
-      return { t: 'st', id: rec ? rec.id : cfg.id, noteId: cfg.noteId, patientId: cfg.patientId, startedAt: rec ? rec.startedAt : now(),
-        status: state, mic: part ? part.mic : '', micId: part ? part.micId : '', devices, quiet: quiet && levelsOk, ok: levelsOk, error, part: part ? part.n : 0, long, stuck };
+      return { t: 'st', id: rec ? rec.id : cfg.id, noteId: cfg.noteId, patientId: cfg.patientId, patient: cfg.patient, startedAt: rec ? rec.startedAt : now(),
+        status: state, mic: part ? part.mic : '', micId: part ? part.micId : '', devices, quiet: quiet && levelsOk, ok: levelsOk, error, part: part ? part.n : 0, long, stuck, problem: !!problemSince };
     }
     const tell = () => { try { bc.postMessage(snapshot()); } catch (e) { /* channel closed */ } };
 
@@ -560,47 +560,75 @@
         if (t < at + 60e3) chime(i + 1);   // not one long past (a session started near its finish time)
       });
     }
-    // A two-note chime going down (G, E), once for the first, twice for the second; made as a short sound clip (Firefox
-    // plays clips under the site's autoplay rule, as the arrival chime does). As loud as the Alerts sounds, through the
-    // same limiter and with the same bell-like tone (CH, 4 Dec 2026: background music plays in the rooms; quieter would
-    // be too quiet), but lower and falling, so it isn't taken for an arrival or a chat message.
-    async function chime(times) {
+    // Sounds are made as short clips (Firefox plays clips under the site's autoplay rule, as the arrival chime does), as
+    // loud as the Alerts sounds, through the same limiter and with the same bell-like tone (CH, 4 Dec 2026: background
+    // music plays in the rooms; quieter would be too quiet). notes: [start s, frequency Hz, length s]. Kept once made.
+    const clips = {};
+    async function playClip(name, len, notes) {
       try {
-        const rate = 44100, len = 1.5 + (times - 1) * 1.2;
-        const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
-        const limiter = off.createDynamicsCompressor();
-        limiter.threshold.value = -20;
-        limiter.knee.value = 0;
-        limiter.ratio.value = 20;
-        limiter.attack.value = 0.001;
-        limiter.release.value = 0.1;
-        limiter.connect(off.destination);
-        for (let k = 0; k < times; k++) {
-          [[784, 0], [659.3, 0.35]].forEach(([f, dt]) => {
-            const t0 = k * 1.2 + dt;
+        if (!clips[name]) {
+          const rate = 44100;
+          const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
+          const limiter = off.createDynamicsCompressor();
+          limiter.threshold.value = -20;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 20;
+          limiter.attack.value = 0.001;
+          limiter.release.value = 0.1;
+          limiter.connect(off.destination);
+          notes.forEach(([t0, f, dur]) => {
             [[f, 1.0, 'triangle'], [f * 2, 0.3, 'sine']].forEach(([fr, level, type]) => {
               const o = off.createOscillator(), g = off.createGain();
               o.type = type;
               o.frequency.value = fr;
               g.gain.setValueAtTime(0.0001, t0);
               g.gain.exponentialRampToValueAtTime(level, t0 + 0.01);
-              g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
+              g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
               o.connect(g).connect(limiter);
               o.start(t0);
-              o.stop(t0 + 1.15);
+              o.stop(t0 + dur + 0.05);
             });
           });
+          const data = (await off.startRendering()).getChannelData(0);
+          const b = new DataView(new ArrayBuffer(44 + data.length * 2));
+          const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+          str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+          b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+          str(36, 'data'); b.setUint32(40, data.length * 2, true);
+          data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+          clips[name] = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
         }
-        const data = (await off.startRendering()).getChannelData(0);
-        const b = new DataView(new ArrayBuffer(44 + data.length * 2));
-        const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
-        str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
-        b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
-        str(36, 'data'); b.setUint32(40, data.length * 2, true);
-        data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
-        window.upcRecChimes = (window.upcRecChimes || 0) + 1;
-        await new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }))).play();
-      } catch (e) { /* no sound: the line still shows */ }
+        await new Audio(clips[name]).play();
+      } catch (e) { /* no sound: the window still shows it */ }
+    }
+    // The finish-time chime: G then E, falling, once for the first, twice for the second; lower than the Alerts sounds.
+    function chime(times) {
+      window.upcRecChimes = (window.upcRecChimes || 0) + 1;
+      const notes = [];
+      for (let k = 0; k < times; k++) notes.push([k * 1.2, 784, 1.1], [k * 1.2 + 0.35, 659.3, 1.1]);
+      return playClip('chime' + times, 1.5 + (times - 1) * 1.2, notes);
+    }
+    // ---- no sound (0.4.10, CH, 4 Dec 2026: with only the visible warnings, a colleague didn't notice the microphone
+    // wasn't picking anything up, and didn't unplug and replug it; it must be hard to ignore). The problem: a dead
+    // microphone (nothing at all for 3 s, at once: a quiet room still sends a little noise), "No sound" (30 s of
+    // quiet), "unplug it and plug it back in", or no microphone found. While it lasts: an alarm on this PC, again
+    // every 10 s, and after a minute a longer one every 5 s; and every Halaxy tab on this PC shows it (micWarning). It
+    // stops when sound comes back or the session is finished. Short low beeps, C then A: not like the other sounds.
+    // Off with the Clinic setting "No sound alarm" (the tabs still show it).
+    let lastAlarm = 0, problemSince = 0;
+    const problem = () => state === 'recording' && !!((deadFrom && now() - deadFrom >= cfg.deadMs) || stuck || (quiet && levelsOk) || /^No microphone found/.test(error || ''));
+    const alarmGap = (ms) => (ms < 60e3 ? 10e3 : 5e3);
+    window.upcRecAlarmGap = alarmGap;   // for tests
+    function alarms() {
+      const on = problem();
+      if (on !== !!problemSince) { problemSince = on ? now() : 0; tell(); }
+      if (!on || cfg.noSoundAlarm === false) { lastAlarm = 0; return; }
+      if (lastAlarm && now() - lastAlarm < alarmGap(now() - problemSince)) return;
+      lastAlarm = now();
+      window.upcRecAlarms = (window.upcRecAlarms || 0) + 1;
+      const long = now() - problemSince >= 60e3, n = long ? 5 : 3, notes = [];
+      for (let k = 0; k < n; k++) notes.push([k * 0.5, 523.3, 0.22], [k * 0.5 + 0.25, 440, 0.22]);
+      playClip(long ? 'alarm-long' : 'alarm', n * 0.5 + 0.1, notes);
     }
     function tick() {
       const t = root.querySelector('.upc-rec-time');
@@ -609,6 +637,7 @@
       const pl = root.querySelector('.upc-rec-plan');
       if (pl && pl.textContent !== planText()) pl.textContent = planText();
       chimes();
+      alarms();
       document.title = (state === 'finished' ? 'Recording saved' : 'Recording ' + clock(ms)) + ' | Halaxy';
     }
 
@@ -658,8 +687,8 @@
           // Nothing at all coming in: a working microphone in a quiet room still sends a little noise, so pure digital
           // silence (or a track Firefox has ended or muted) means the input is dead, and it is reopened (revive).
           const t = stream && stream.getAudioTracks()[0];
-          if (peak < 1e-7 || (t && (t.readyState === 'ended' || t.muted))) { if (!deadSince) deadSince = now(); }
-          else if (deadSince || stuck) { deadSince = 0; tries = 0; if (stuck) { stuck = false; draw(); tell(); } }
+          if (peak < 1e-7 || (t && (t.readyState === 'ended' || t.muted))) { if (!deadSince) deadSince = now(); if (!deadFrom) deadFrom = now(); }
+          else { deadFrom = 0; if (deadSince || stuck) { deadSince = 0; tries = 0; if (stuck) { stuck = false; draw(); tell(); } } }
           if (state === 'recording' && deadSince && now() - deadSince >= cfg.deadMs) revive('silent');
           for (let b = 0; b < cfg.bars; b++) {
             const lo = Math.max(1, Math.floor(edges[b] / hz)), hi = Math.max(lo + 1, Math.ceil(edges[b + 1] / hz));
@@ -1022,6 +1051,22 @@
         });
       })().catch((e) => { done(); tellHealthCheck(e); });
     }));
+  }
+  // The recorder's microphone problem, shown in every Halaxy tab on this PC (0.4.10, CH, 4 Dec 2026: the recorder
+  // window sits behind Halaxy, and its warning went unnoticed). Closes itself when sound comes back or the session
+  // ends. OK hides it in every tab for a minute; then it comes back if the problem is still there.
+  const micSeen = {};
+  let micDlg = null;
+  function micWarning(m) {
+    const show = !!m.problem && m.status === 'recording' && !(micSeen[m.id] && Date.now() - micSeen[m.id] < 60e3);
+    if (!show) { if (micDlg && micDlg.id === m.id) { const d = micDlg; micDlg = null; d.close(); } return; }
+    if (micDlg) return;
+    const dlg = U().ui.dialog({ title: 'Microphone Not Working', key: 'upc-rec-mic', onClose: () => { if (micDlg === holder) { micDlg = null; micSeen[m.id] = Date.now(); try { bc.postMessage({ t: 'mic-seen', id: m.id }); } catch (e) { /* closed */ } } } });
+    if (!dlg) return;
+    const holder = { id: m.id, close: () => dlg.close() };
+    micDlg = holder;
+    dlg.body.innerHTML = '<div class="alert alert-danger upc-err">' + esc('The microphone isn\'t picking anything up' + (m.patient ? ' (recording ' + m.patient + ')' : '') + ': unplug it and plug it back in.') + '</div>' +
+      '<div class="text-right"><button type="button" class="btn btn-primary" data-upc-close>OK</button></div>';
   }
   async function markStopped() {
     for (const r of recs) {
@@ -1548,7 +1593,8 @@
     if (prev) { store.del('heidi:' + prev.id); if (prev.heidiNote) { delete prev.heidiNote; await db.putRec(prev); } }
     const facts = prev && prev.patient ? prev : await noteFacts(st.ids.noteId);
     const cfg = Object.assign({}, REC, { id: prev ? prev.id : 'r' + Date.now().toString(36), noteId: st.ids.noteId, patientId: st.ids.patientId,
-      patient: facts.patient || '', practitioner: facts.practitioner || U().user.name(), noteDate: facts.noteDate || '', by: U().user.name(), device: savedMic() });
+      patient: facts.patient || '', practitioner: facts.practitioner || U().user.name(), noteDate: facts.noteDate || '', by: U().user.name(), device: savedMic(),
+      noSoundAlarm: rule('recorder.noSoundAlarm', 'on') === 'on' });
     try {
       if (w.closed) return;
       openRecorder(w, cfg);
@@ -2077,10 +2123,13 @@
         if (m.t === 'st') {
           const was = live.get(m.id);
           live.set(m.id, Object.assign({ at: Date.now() }, m));
+          micWarning(m);
           if (!was || was.status !== m.status || was.part !== m.part) loadRecs(); else renderStrip();
         }
         if (m.t === 'lv') { lastLv = m; drawBars(m); }
         if (m.t === 'ver') { if (newer(m.v, VERSION)) outdated = true; else if (newer(VERSION, m.v)) bc.postMessage({ t: 'ver', v: VERSION }); }
+        if (m.t === 'mic-seen') micSeen[m.id] = Date.now();
+        if (m.t === 'finished' || m.t === 'gone') micWarning({ id: m.id, problem: false });
         if (m.t === 'part' || m.t === 'finished') loadRecs().then(() => uploads());
         if (m.t === 'finished') autoHeidi(m.id);
         if (m.t === 'heidi-cancel' && jobs.has(m.id)) cancelHeidi(m.id);
