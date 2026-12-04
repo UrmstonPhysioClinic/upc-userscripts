@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.8
+// @version      0.4.9
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.8';
+  const VERSION = '0.4.9';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -560,23 +560,35 @@
         if (t < at + 60e3) chime(i + 1);   // not one long past (a session started near its finish time)
       });
     }
-    // A soft two-note chime, once for the first, twice for the second; made as a short sound clip (Firefox plays clips
-    // under the site's autoplay rule, as the arrival chime does).
+    // A two-note chime going down (G, E), once for the first, twice for the second; made as a short sound clip (Firefox
+    // plays clips under the site's autoplay rule, as the arrival chime does). As loud as the Alerts sounds, through the
+    // same limiter and with the same bell-like tone (CH, 4 Dec 2026: background music plays in the rooms; quieter would
+    // be too quiet), but lower and falling, so it isn't taken for an arrival or a chat message.
     async function chime(times) {
       try {
-        const rate = 44100, len = 1.4 + (times - 1) * 1.2;
+        const rate = 44100, len = 1.5 + (times - 1) * 1.2;
         const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
+        const limiter = off.createDynamicsCompressor();
+        limiter.threshold.value = -20;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.001;
+        limiter.release.value = 0.1;
+        limiter.connect(off.destination);
         for (let k = 0; k < times; k++) {
           [[784, 0], [659.3, 0.35]].forEach(([f, dt]) => {
-            const t0 = k * 1.2 + dt, o = off.createOscillator(), g = off.createGain();
-            o.type = 'sine';
-            o.frequency.value = f;
-            g.gain.setValueAtTime(0.0001, t0);
-            g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.02);
-            g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.0);
-            o.connect(g).connect(off.destination);
-            o.start(t0);
-            o.stop(t0 + 1.05);
+            const t0 = k * 1.2 + dt;
+            [[f, 1.0, 'triangle'], [f * 2, 0.3, 'sine']].forEach(([fr, level, type]) => {
+              const o = off.createOscillator(), g = off.createGain();
+              o.type = type;
+              o.frequency.value = fr;
+              g.gain.setValueAtTime(0.0001, t0);
+              g.gain.exponentialRampToValueAtTime(level, t0 + 0.01);
+              g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
+              o.connect(g).connect(limiter);
+              o.start(t0);
+              o.stop(t0 + 1.15);
+            });
           });
         }
         const data = (await off.startRendering()).getChannelData(0);
