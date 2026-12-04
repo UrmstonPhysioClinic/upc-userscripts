@@ -384,6 +384,21 @@ async def main():
         place = await pg.evaluate("(() => { const s = document.querySelector('.upc-rec-strip'); return [s.nextElementSibling.className, s.textContent.trim(), [...s.querySelectorAll('select option')].map((o) => o.textContent)]; })()")
         check('note page: a strip just above the editor with a microphone list and Start Appointment', place[0] == 'ck ck-editor' and 'Start Appointment' in place[1] and place[2] == ['Default microphone'], place)
 
+        # ---- the microphone checked before the session (CH, 4 Dec 2026)
+        await pg.evaluate("__mic.dead = true; window.__audios = 0; const A = window.Audio; window.Audio = function (u) { window.__audios++; return new A(u); }; UPC.storage('upc-rec:').set('micChecked', 0); upcAppointmentRecorder.micCheck(false); 0")
+        await until_py(pg, lambda: pg.evaluate("!!document.querySelector('[data-upc-dialog=upc-rec-mic-check]')"), what='the check before the session')
+        mc = await pg.evaluate("[document.querySelector('[data-upc-dialog=upc-rec-mic-check]').textContent, __mic.calls.length, __mic.streams.every((s) => s.t.every((t) => t.stopped))]")
+        await until_py(pg, lambda: pg.evaluate("window.__audios >= 1"), what='the alarm')
+        check('before the session, a note opened after 10 minutes: the microphone listened to (twice: opening may wake it), let go, and nothing at all heard: "Microphone Not Working" and the alarm',
+              'Microphone Not Working' in mc[0] and "The microphone isn't picking anything up: unplug it and plug it back in." in mc[0] and mc[1] == 2 and mc[2], mc)
+        await pg.evaluate("upcAppointmentRecorder.micCheck(false); 0")
+        await idle(pg, 3000)
+        check('... checked again only after 10 minutes', await pg.evaluate("__mic.calls.length") == 2)
+        await pg.evaluate("__mic.dead = false")
+        await pg.click('[data-upc-dialog=upc-rec-mic-check] [data-a=mic-again]')
+        await until_py(pg, lambda: pg.evaluate("!document.querySelector('[data-upc-dialog=upc-rec-mic-check]')"), what='the pop-up closes')
+        check('unplugged and plugged back in: Check Again hears it and the pop-up closes', await pg.evaluate("__mic.calls.length") == 3)
+
         # ---- the finish time, worked out (CH's design, 3 Dec 2026): booked 10:00 to 10:45, the next booking at 10:45
         fp = await pg.evaluate('''() => { const F = upcAppointmentRecorder.finishPlan, T = (h, m) => Date.UTC(2026, 10, 25, h, m);
           const base = { start: T(10, 0), end: T(10, 45), next: T(10, 45), arrivedAt: null, prevEnd: null, lateMs: 5 * 60e3, giveMs: 5 * 60e3 };

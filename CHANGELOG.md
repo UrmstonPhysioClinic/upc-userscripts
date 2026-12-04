@@ -1,5 +1,14 @@
 # Changelog
 
+## Appointment recorder 0.4.11, 4 Dec 2026 (beta)
+- The microphone checked before the session (CH, 4 Dec 2026: most of the subjective assessment is at the start of a session, so a dead microphone must be found before it).
+  - **When:** a clinical note is open in view, nothing is recording on this PC, and the microphone hasn't been checked or used for 10 minutes (shared by the tabs). Checked on opening, on coming back into view, and once a minute while it stays open.
+  - **The check:** 2 s of listening in the background. A working microphone always sends a little room noise, so nothing at all means it isn't working. It tries once more first, as opening it may wake it.
+  - **If it isn't working:** the "Microphone Not Working" pop-up ("The microphone isn't picking anything up: unplug it and plug it back in.") and the alarm on that PC, with Check Again; a check that hears sound closes it.
+  - **Can't tell** (Firefox not letting the page listen, no microphone permission yet): nothing is said.
+  - Recording that hears sound counts as a check.
+- The sound maker is shared by the recorder window and the note page.
+
 ## Appointment recorder 0.4.10, core 0.1.97, 4 Dec 2026 (beta)
 - No sound alarm (CH, 4 Dec 2026: with only the visible warnings, a colleague didn't notice the microphone wasn't picking anything up, and didn't unplug and replug it; it must be hard to ignore).
   - **The problem:** a dead microphone (nothing at all for 3 s: a quiet room still sends a little noise; now at once, before the three reopening tries), "No sound" (30 s of quiet), "unplug it and plug it back in", or no microphone found.

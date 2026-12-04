@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.10
+// @version      0.4.11
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.10';
+  const VERSION = '0.4.11';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -481,6 +481,51 @@
 
   // Runs inside the recorder window (written into it as text: nothing from outside this function is used, apart from
   // cfg and makeDb). It records, saves every chunk to IndexedDB, draws the level, and reports to Halaxy's tabs.
+  // Sounds are made as short clips (Firefox plays clips under the site's autoplay rule, as the arrival chime does), as
+  // loud as the Alerts sounds, through the same limiter and with the same bell-like tone (CH, 4 Dec 2026: background
+  // music plays in the rooms; quieter would be too quiet). notes: [start s, frequency Hz, length s]. Kept once made.
+  // Used by the recorder window (injected with it) and the note page.
+  function makeClips() {
+    const clips = {};
+    return async function playClip(name, len, notes) {
+      try {
+        if (!clips[name]) {
+          const rate = 44100;
+          const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
+          const limiter = off.createDynamicsCompressor();
+          limiter.threshold.value = -20;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 20;
+          limiter.attack.value = 0.001;
+          limiter.release.value = 0.1;
+          limiter.connect(off.destination);
+          notes.forEach(([t0, f, dur]) => {
+            [[f, 1.0, 'triangle'], [f * 2, 0.3, 'sine']].forEach(([fr, level, type]) => {
+              const o = off.createOscillator(), g = off.createGain();
+              o.type = type;
+              o.frequency.value = fr;
+              g.gain.setValueAtTime(0.0001, t0);
+              g.gain.exponentialRampToValueAtTime(level, t0 + 0.01);
+              g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+              o.connect(g).connect(limiter);
+              o.start(t0);
+              o.stop(t0 + dur + 0.05);
+            });
+          });
+          const data = (await off.startRendering()).getChannelData(0);
+          const b = new DataView(new ArrayBuffer(44 + data.length * 2));
+          const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+          str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+          b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+          str(36, 'data'); b.setUint32(40, data.length * 2, true);
+          data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+          clips[name] = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+        }
+        await new Audio(clips[name]).play();
+      } catch (e) { /* no sound: what is shown still says it */ }
+    };
+  }
+  const ALARM = (n) => { const notes = []; for (let k = 0; k < n; k++) notes.push([k * 0.5, 523.3, 0.22], [k * 0.5 + 0.25, 440, 0.22]); return notes; };
   function RECORDER(cfg, makeDb) {
     'use strict';
     const db = makeDb(window.indexedDB);
@@ -560,47 +605,7 @@
         if (t < at + 60e3) chime(i + 1);   // not one long past (a session started near its finish time)
       });
     }
-    // Sounds are made as short clips (Firefox plays clips under the site's autoplay rule, as the arrival chime does), as
-    // loud as the Alerts sounds, through the same limiter and with the same bell-like tone (CH, 4 Dec 2026: background
-    // music plays in the rooms; quieter would be too quiet). notes: [start s, frequency Hz, length s]. Kept once made.
-    const clips = {};
-    async function playClip(name, len, notes) {
-      try {
-        if (!clips[name]) {
-          const rate = 44100;
-          const off = new OfflineAudioContext(1, Math.ceil(rate * len), rate);
-          const limiter = off.createDynamicsCompressor();
-          limiter.threshold.value = -20;
-          limiter.knee.value = 0;
-          limiter.ratio.value = 20;
-          limiter.attack.value = 0.001;
-          limiter.release.value = 0.1;
-          limiter.connect(off.destination);
-          notes.forEach(([t0, f, dur]) => {
-            [[f, 1.0, 'triangle'], [f * 2, 0.3, 'sine']].forEach(([fr, level, type]) => {
-              const o = off.createOscillator(), g = off.createGain();
-              o.type = type;
-              o.frequency.value = fr;
-              g.gain.setValueAtTime(0.0001, t0);
-              g.gain.exponentialRampToValueAtTime(level, t0 + 0.01);
-              g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-              o.connect(g).connect(limiter);
-              o.start(t0);
-              o.stop(t0 + dur + 0.05);
-            });
-          });
-          const data = (await off.startRendering()).getChannelData(0);
-          const b = new DataView(new ArrayBuffer(44 + data.length * 2));
-          const str = (o, x) => [...x].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
-          str(0, 'RIFF'); b.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
-          b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
-          str(36, 'data'); b.setUint32(40, data.length * 2, true);
-          data.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
-          clips[name] = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
-        }
-        await new Audio(clips[name]).play();
-      } catch (e) { /* no sound: the window still shows it */ }
-    }
+    const playClip = makeClips();
     // The finish-time chime: G then E, falling, once for the first, twice for the second; lower than the Alerts sounds.
     function chime(times) {
       window.upcRecChimes = (window.upcRecChimes || 0) + 1;
@@ -626,9 +631,8 @@
       if (lastAlarm && now() - lastAlarm < alarmGap(now() - problemSince)) return;
       lastAlarm = now();
       window.upcRecAlarms = (window.upcRecAlarms || 0) + 1;
-      const long = now() - problemSince >= 60e3, n = long ? 5 : 3, notes = [];
-      for (let k = 0; k < n; k++) notes.push([k * 0.5, 523.3, 0.22], [k * 0.5 + 0.25, 440, 0.22]);
-      playClip(long ? 'alarm-long' : 'alarm', n * 0.5 + 0.1, notes);
+      const long = now() - problemSince >= 60e3, n = long ? 5 : 3;
+      playClip(long ? 'alarm-long' : 'alarm', n * 0.5 + 0.1, ALARM(n));
     }
     function tick() {
       const t = root.querySelector('.upc-rec-time');
@@ -1067,6 +1071,72 @@
     micDlg = holder;
     dlg.body.innerHTML = '<div class="alert alert-danger upc-err">' + esc('The microphone isn\'t picking anything up' + (m.patient ? ' (recording ' + m.patient + ')' : '') + ': unplug it and plug it back in.') + '</div>' +
       '<div class="text-right"><button type="button" class="btn btn-primary" data-upc-close>OK</button></div>';
+  }
+  // ---- the microphone checked before the session (0.4.11, CH, 4 Dec 2026: most of the subjective is at the start of
+  // a session, and on the PCs the USB microphone can come back from a long idle sending nothing). When a clinical note
+  // is open in view and nothing is recording on this PC, if the microphone hasn't been checked or used for 10 minutes
+  // (shared by the tabs): 2 s of listening in the background; a working microphone always sends a little room noise,
+  // so nothing at all means it isn't working. Opening it may wake it: so once more before saying so. Then the
+  // "Microphone Not Working" pop-up and the alarm here, with Check Again; a check that hears sound closes it.
+  // Can't tell (Firefox not letting the page listen, no microphone permission yet): nothing said.
+  const notePlay = makeClips();
+  let checkDlg = null, checking = false;
+  async function listenOnce() {
+    const saved = savedMic();
+    const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    let s = null;
+    if (saved && saved.id) { try { s = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: saved.id } }, base) }); } catch (e) { /* the default */ } }
+    if (!s) s = await navigator.mediaDevices.getUserMedia({ audio: base });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+      if (ctx.state !== 'running') return null;
+      const an = ctx.createAnalyser();
+      an.fftSize = 2048;
+      ctx.createMediaStreamSource(s).connect(an);
+      const wave = new Float32Array(an.fftSize);
+      await new Promise((r) => setTimeout(r, 500));   // the first moment after opening can be silent
+      let peak = 0;
+      for (let i = 0; i < 15; i++) {
+        an.getFloatTimeDomainData(wave);
+        for (let k = 0; k < wave.length; k++) peak = Math.max(peak, Math.abs(wave[k]));
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return peak >= 1e-7;
+    } finally {
+      s.getTracks().forEach((t) => t.stop());
+      Promise.resolve(ctx.close()).catch(() => {});
+    }
+  }
+  async function micCheck(force) {
+    if (checking || !navigator.mediaDevices || !window.AudioContext) return;
+    if (!force && (document.hidden || !noteIds() || anyLive())) return;
+    if (!force && Date.now() - (Number(store.get('micChecked', 0)) || 0) < 10 * 60e3) return;
+    checking = true;
+    try {
+      await exclusive('mic-check', async () => {
+        store.set('micChecked', Date.now());
+        let ok = await listenOnce();
+        if (ok === false) { await new Promise((r) => setTimeout(r, 500)); ok = await listenOnce(); }
+        if (ok === false) checkWarning(); else if (ok && checkDlg) { const d = checkDlg; checkDlg = null; d.close(); }
+      });
+    } catch (e) { /* no permission yet or no microphone: Start says so */ } finally { checking = false; }
+  }
+  function checkWarning() {
+    notePlay('alarm', 1.6, ALARM(3));
+    if (checkDlg) return;
+    const dlg = U().ui.dialog({ title: 'Microphone Not Working', key: 'upc-rec-mic-check', onClose: () => { checkDlg = null; } });
+    if (!dlg) return;
+    checkDlg = dlg;
+    dlg.body.innerHTML = '<div class="alert alert-danger upc-err">The microphone isn\'t picking anything up: unplug it and plug it back in.</div>' +
+      '<div class="text-right"><button type="button" class="btn btn-outline-primary" data-upc-close>OK</button> <button type="button" class="btn btn-primary" data-a="mic-again">Check Again</button></div>';
+    dlg.body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-a="mic-again"]');
+      if (!b) return;
+      b.disabled = true;
+      b.textContent = 'Checking...';
+      micCheck(true).then(() => { if (b.isConnected) { b.disabled = false; b.textContent = 'Check Again'; } });
+    });
   }
   async function markStopped() {
     for (const r of recs) {
@@ -1619,7 +1689,7 @@
     // recordings organisation, which says the recording stopped.
     try { w.history.replaceState(null, '', U().base() + '/organisation/' + ORG + '#' + RELOADED); } catch (e) { /* stays as it is */ }
     const s = d.createElement('script');
-    s.textContent = 'const makeDb = ' + makeDb.toString() + ';\n(' + RECORDER.toString() + ')(' + JSON.stringify(cfg) + ', makeDb);';
+    s.textContent = 'const makeDb = ' + makeDb.toString() + ';\nconst makeClips = ' + makeClips.toString() + ';\nconst ALARM = ' + ALARM.toString() + ';\n(' + RECORDER.toString() + ')(' + JSON.stringify(cfg) + ', makeDb);';
     d.head.appendChild(s);
     try { w.focus(); } catch (e) { /* fine */ }
   }
@@ -2130,6 +2200,7 @@
         if (m.t === 'ver') { if (newer(m.v, VERSION)) outdated = true; else if (newer(VERSION, m.v)) bc.postMessage({ t: 'ver', v: VERSION }); }
         if (m.t === 'mic-seen') micSeen[m.id] = Date.now();
         if (m.t === 'finished' || m.t === 'gone') micWarning({ id: m.id, problem: false });
+        if (m.t === 'st' && m.status === 'recording' && !m.problem) store.set('micChecked', Date.now());   // in use and hearing
         if (m.t === 'part' || m.t === 'finished') loadRecs().then(() => uploads());
         if (m.t === 'finished') autoHeidi(m.id);
         if (m.t === 'heidi-cancel' && jobs.has(m.id)) cancelHeidi(m.id);
@@ -2147,6 +2218,9 @@
       bc.postMessage({ t: 'ping' });
       bc.postMessage({ t: 'ver', v: VERSION });
     }
+    setTimeout(() => micCheck(false), 3000);   // after the tabs have said what is recording
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => micCheck(false), 1000); });
+    setInterval(() => micCheck(false), 60e3);   // a note opened within the page
     U().ui.ensureMenuItem('Recordings', (section) => {
       const list = section && [...section.querySelectorAll('a.mainmenu-sublink')].find((a) => /^patient list$/i.test(U().clean(a.textContent)));
       return (list ? list.getAttribute('href').split('#')[0] : U().base() + '/patient/') + '#' + ROUTE;
@@ -2164,5 +2238,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
-  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, finishPlan, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
+  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, micCheck, finishPlan, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
 })();
