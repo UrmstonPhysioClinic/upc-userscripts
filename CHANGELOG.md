@@ -1,5 +1,8 @@
 # Changelog
 
+## Booking fee 0.2.1, 7 Dec 2026 (beta)
+- Self-funded fees: the clinic's codes are IA-IA and FU-FU, not SF-IA / SF-FU as first built, so self-funded patients got no fee (CH, 7 Dec 2026). The assessment and follow-up fees are now found in the fee list (Self-Funded, current, IA / FU in the code, not a package; IA-IA / FU-FU when there is more than one).
+
 ## Appointment recorder 0.4.12, 4 Dec 2026 (beta)
 - The "Microphone Not Working" pop-up before the session notices the microphone coming back without Check Again (CH, 4 Dec 2026).
   - **Plugged back in:** checked about 1.5 s after a device is plugged in.

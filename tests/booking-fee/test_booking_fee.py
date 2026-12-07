@@ -32,9 +32,10 @@ def ms(y, m, d):
 
 
 FEES = [
-    {'id': 101, 'funder': 'Self-Funded', 'feeNumber': 'SF-IA', 'feeName': 'Initial Physiotherapy Assessment', 'amount': 65, 'duration': 45, 'status': 'current'},
-    {'id': 102, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU', 'feeName': 'Follow-Up Physiotherapy Consultation', 'amount': 55, 'duration': 30, 'status': 'current'},
+    {'id': 101, 'funder': 'Self-Funded', 'feeNumber': 'IA-IA', 'feeName': 'Initial Physiotherapy Assessment', 'amount': 65, 'duration': 45, 'status': 'current'},
+    {'id': 102, 'funder': 'Self-Funded', 'feeNumber': 'FU-FU', 'feeName': 'Follow-Up Physiotherapy Consultation', 'amount': 55, 'duration': 30, 'status': 'current'},
     {'id': 103, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-Package', 'feeName': 'Package Follow-up Physiotherapy Consultation', 'amount': 0, 'duration': 30, 'status': 'current'},
+    {'id': 105, 'funder': 'Self-Funded', 'feeNumber': 'IA-HV', 'feeName': 'Home Visit Assessment', 'amount': 90, 'duration': 60, 'status': 'current'},
     {'id': 104, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-Package-5', 'feeName': 'Physiotherapy Consultation x 5', 'amount': 270, 'duration': 30, 'status': 'current'},
     {'id': 201, 'funder': 'Bupa', 'feeNumber': 'Bup-IA (AA360)', 'feeName': 'Bupa: Initial Physiotherapy Consultation', 'amount': 50, 'duration': 45, 'status': 'current'},
     {'id': 202, 'funder': 'Bupa', 'feeNumber': 'Bup-FU (AA361)', 'feeName': 'Bupa: Follow-Up Physiotherapy Consultation', 'amount': 40, 'duration': 30, 'status': 'current'},
