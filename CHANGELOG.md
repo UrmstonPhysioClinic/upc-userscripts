@@ -1,5 +1,11 @@
 # Changelog
 
+## Accounts 0.1.0, Health check 1.1.76, 7 Dec 2026 (beta)
+- New: one Accounts item under Finances (CH, 7 Dec 2026) in place of Ready to bill, Remittances, Bank statement, Insurer payments due and Old balances.
+  - **The menu:** their own items leave the menu; Accounts shows the sum of their counts and opens the first page this person has.
+  - **Tabs:** across the top of each of those pages, one per page this person has, each with its count.
+  - **Who has which:** each page's own Clinic setting, as before (Remittances is for everyone). A page someone doesn't have, or one switched off, has no tab.
+  - No requests of its own. Switched off in Script settings, the separate menu items come back.
 ## Remittances 0.5.0, core 0.1.98, 7 Dec 2026 (beta)
 - Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026). A typed remittance that adds up is attached to every matched invoice and filed on the insurer's profile straight away. A scanned one, or one that doesn't add up, still waits for Attach after its numbers are checked against the paper copy. The "Attach the remittance" tick box is gone.
 - The list (CH, 7 Dec 2026: "an action shows as outstanding until an invoice is marked as fully settled"). Every remittance read stays listed until it is settled, in three cards under the reader:
