@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.0
+// @version      0.6.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -41,6 +41,10 @@
  *    is held from the list (Schedule excess then leaves it alone) while they sort it out with the insurer; the patient
  *    hasn't paid it. When the insurer corrects it on a later remittance, Move Back (for whoever may move excesses)
  *    puts the amount back on the insurer invoice (core's UPC.rebate.back), and the deposit is applied as usual.
+ * 9. Misreads and reading again (CH, 7 Dec 2026): a scanned remittance's total can be corrected as well as its lines, and
+ *    nothing is attached or applied until the lines add up to the total. A remittance is the same one when its insurer
+ *    and reference match (with no reference: its date and invoices), so reading it again, corrected, brings its row in
+ *    the list and the copies on the invoices and profile up to date rather than adding new ones.
  * Needs the core library (core.user.js).
  */
 
@@ -49,7 +53,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.6.1';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -395,7 +399,7 @@
     const paidSum = sum(r.items.map((it) => it.paid));
     r.checks = { paidRead: paidSum, paidTotal: r.totals.paid === undefined ? null : r.totals.paid };
     if (r.totals.paid === undefined) r.notes.push('No total found on the remittance, so the amounts read could not be cross-checked.');
-    else if (paidSum !== r.totals.paid) r.notes.push('The amounts read add up to ' + fmt(paidSum) + ' but the remittance total is ' + fmt(r.totals.paid) + '. Something was misread: check each line by eye.');
+    else if (paidSum !== r.totals.paid) r.notes.push('The lines add up to ' + fmt(paidSum) + ' and the total is ' + fmt(r.totals.paid) + ': correct them from the paper copy before attaching or applying.');
     return r;
   }
 
@@ -428,12 +432,15 @@
   function checkTotals(r) {
     if (!r || !r.checks) return r;
     r.checks.paidRead = sum(r.items.map((it) => it.paid));
-    r.notes = r.notes.filter((n) => !/^The amounts read add up to /.test(n));
+    r.notes = r.notes.filter((n) => !/^The (amounts read|lines) add up to /.test(n));
     if (r.checks.paidTotal !== null && r.checks.paidRead !== r.checks.paidTotal) {
-      r.notes.push('The amounts read add up to ' + fmt(r.checks.paidRead) + ' but the remittance total is ' + fmt(r.checks.paidTotal) + '. Something was misread: check each line by eye.');
+      r.notes.push(misread(r));
     }
     return r;
   }
+  const misread = (r) => 'The lines add up to ' + fmt(r.checks.paidRead) + ' and the total is ' + fmt(r.checks.paidTotal) + ': correct them from the paper copy before attaching or applying.';
+  // The lines agree with the remittance total (or it has none to check against).
+  const addsUp = () => { const c = state.remit && state.remit.checks; return !(c && c.paidTotal !== null && c.paidTotal !== undefined && c.paidRead !== c.paidTotal); };
   const amountIn = (v) => { const t = String(v || '').replace(/[£,\s]/g, ''); return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(parseFloat(t) * 100) : null; };
   const plain = (c) => (c === null || c === undefined ? '' : (c / 100).toFixed(2));
 
@@ -651,8 +658,14 @@
       '<div class="upc-rem-drop" tabindex="0" role="button">Drop a remittance PDF here, or click to choose one<input type="file" accept="application/pdf" hidden></div>' +
       '<div class="upc-rem-status" aria-live="polite"></div>';
     if (r) {
+      // A scanned remittance's total, or one that doesn't agree with its lines, can be corrected from the paper copy.
+      const totalNow = r.checks && r.checks.paidTotal !== null && r.checks.paidTotal !== undefined ? r.checks.paidTotal : null;
+      const editTotal = r.insurer && (r.scanned || !addsUp()) && !state.busy && !state.applied;
+      const totalPart = editTotal ? ', total paid <span class="upc-rem-fix"><input class="form-control upc-rem-total" data-total value="' + esc(plain(totalNow)) + '" inputmode="decimal" aria-label="Remittance total"> ' +
+          '<button type="button" class="btn btn-outline-primary-light" data-act="settotal">Change Total</button></span>'
+        : totalNow !== null ? ', total paid ' + fmt(totalNow) : '';
       html += '<div class="upc-gap"><b>' + esc(r.insurer || 'Unknown insurer') + '</b>' + (r.date ? ' remittance dated ' + esc(r.date) : '') + (r.reference ? ', reference ' + esc(r.reference) : '') +
-        '. ' + r.items.length + ' invoice' + (r.items.length === 1 ? '' : 's') + ' read' + (r.checks && r.checks.paidTotal !== null ? ', total paid ' + fmt(r.checks.paidTotal) : '') + '.</div>';
+        '. ' + r.items.length + ' invoice' + (r.items.length === 1 ? '' : 's') + ' read' + totalPart + (editTotal ? '' : '.') + '</div>';
       if (r.notes.length) html += '<div class="upc-rem-notes"><b>Check before applying</b><ul>' + r.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>';
       // A line the reading missed altogether (CH, 13 Nov 2026): added by hand from the paper copy, then checked in
       // Halaxy like any other. Offered on scanned remittances, and on any whose amounts don't add up to its total.
@@ -701,7 +714,7 @@
       // Part-way moves are finished first, on their own; then the excess fixes (for whoever may move them); then, if it
       // isn't attached yet (scanned, or not adding up), attaching it; then the deposit (for whoever may apply it).
       const mv = canMove(), waitingFix = state.results.some((x) => x.status === 'fix' || x.status === 'resume');
-      const label = nr && mv ? 'Finish ' + nr + ' invoice' + (nr === 1 ? '' : 's') + ' left part-way' : n && mv ? 'Apply ' + n + ' excess fix' + (n === 1 ? '' : 'es')
+      const label = !addsUp() ? '' : nr && mv ? 'Finish ' + nr + ' invoice' + (nr === 1 ? '' : 's') + ' left part-way' : n && mv ? 'Apply ' + n + ' excess fix' + (n === 1 ? '' : 'es')
         : !state.attached && toAttach ? 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's') : !waitingFix && toAttach && canApply() ? 'Apply Payment' : '';
       const can = !state.busy && !state.applied;
       if (label) html += '<div class="upc-rem-apply"><button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button></div>';
@@ -742,7 +755,7 @@
       // An invoice whose excess, moved on an earlier remittance, is held (the insurer correcting it): said on its row.
       const listed = cachedReg();
       state.results.forEach((x) => {
-        const held = [].concat(...Object.values(listed.items).filter((y) => y.key !== identity() && y.moved && y.moved[x.item.invoice])
+        const held = [].concat(...Object.values(listed.items).filter((y) => !sameRemit(y) && y.moved && y.moved[x.item.invoice])
           .map((y) => y.moved[x.item.invoice].filter((m) => !m.back && heldOf(y, String(m.id))).map((m) => m.n)));
         if (held.length) x.message = (x.message ? x.message + ' ' : '') + 'Excess on ' + held.join(', ') + ' held.';
       });
@@ -753,7 +766,7 @@
         const orgs = await attachAll(step, run);
         if (orgs.size === 1) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
         if (UPC.deposits.flushOrgs) UPC.deposits.flushOrgs().catch(() => {});
-        await keep(step);
+        await keep(step, true);
       }
       UPC.ui.run.end(run, !state.results.length ? 'No invoices found on this remittance.' : state.attached ? 'Checked and filed.' : 'Checked.');
     } catch (e) {
@@ -797,6 +810,23 @@
       const r = state.remit;
       status('Added ' + invoice + ' at ' + fmt(paid) + '.' + (r.checks && r.checks.paidTotal !== null ? (r.checks.paidRead === r.checks.paidTotal ? ' The amounts now add up to the remittance total.' : ' The amounts still don\'t add up to the remittance total.') : ''));
     }
+  }
+
+  // The remittance total was misread: set from the paper copy, then the lines checked against it again.
+  function setTotal() {
+    const r = state.remit;
+    if (!r || state.busy || state.applied) return;
+    const el = sh.querySelector('input[data-total]');
+    const c = amountIn(el && el.value);
+    if (c === null) { status('"' + ((el && el.value) || '') + '" is not an amount. Enter the total as on the paper copy, for example 290.00.'); if (el) el.focus(); return; }
+    r.totals = r.totals || {};
+    r.totals.paid = c;
+    r.checks = r.checks || { paidRead: sum(r.items.map((it) => it.paid)), paidTotal: null };
+    r.checks.paidTotal = c;
+    r.totalCorrected = true;
+    checkTotals(r);
+    render();
+    status('Total set to ' + fmt(c) + '.' + (r.checks.paidRead === c ? ' The amounts now add up to the remittance total.' : ' The amounts still don\'t add up to the remittance total.'));
   }
 
   // A scanned line was misread: check it again with the corrected invoice number and amounts.
@@ -1101,7 +1131,19 @@
           if (inv.billToOrgId) { orgs.add(inv.billToOrgId); UPC.deposits.rememberOrg(inv.billToOrgId, inv.billToName, state.remit.insurer); }
           const there = inv.attachmentList.filter((at) => at.title.includes(title) || (dateName && at.title.includes(dateName)));
           if (!there.length) { await attach(); say('Attached the remittance to ' + x.item.invoice + '.'); UPC.ui.run.tick(run); continue; }
-          if (there.some((at) => /payment date/i.test(at.comments) && /\binvoices UPC/i.test(at.comments))) { say('The remittance is already attached to ' + x.item.invoice + '.'); UPC.ui.run.tick(run); continue; }
+          const detailed = there.filter((at) => /payment date/i.test(at.comments) && /\binvoices UPC/i.test(at.comments));
+          if (detailed.some((at) => at.title === named && at.comments.startsWith(comments))) { say('The remittance is already attached to ' + x.item.invoice + '.'); UPC.ui.run.tick(run); continue; }
+          // Read again with corrected details (a misread total or line, CH, 7 Dec 2026): the same file is brought up to
+          // date in place, keeping what was added later (the deposit); a different file falls through to the check below.
+          let fresh = null;
+          for (const at of detailed) { try { if (at.fileUrl && await UPC.files.sameFile(at.fileUrl, state.file)) { fresh = at; break; } } catch (e) { /* compared below */ } }
+          if (fresh && fresh.editUrl) {
+            const kept = (fresh.comments.match(/; deposit .*$/) || [''])[0];
+            await UPC.files.updateAttachment(x.invoiceId, fresh.editUrl, { title: named, comments: comments + kept, category: UPC.files.CATEGORY.payment });
+            say('Brought the remittance attached to ' + x.item.invoice + ' up to date.');
+            UPC.ui.run.tick(run);
+            continue;
+          }
           // Attached without the full details (CH, 13 Nov 2026): if it is this very file, the details are added to it;
           // if it is a different file (the wrong document under the right name, say), it is left alone, this remittance
           // is attached as well, and CH gets a task to check the other one.
@@ -1140,6 +1182,7 @@
     const list = state.results.filter((x) => x.status === 'fix' && x.selected !== false);
     const resumes = state.results.filter((x) => x.status === 'resume' && x.selected !== false);
     if (state.busy || state.applied) return;
+    if (!addsUp()) return;
     if (resumes.length) { if (canMove()) await finishResumes(resumes); return; }
     if (list.length && !canMove()) return;
     if (!list.length && !attachable().length) return;
@@ -1261,13 +1304,25 @@
   }
 
   // This remittance into the list, with what was done to it now (state.hist), by whom.
-  async function keep(say) {
+  // The same remittance as a row in the list: same insurer and reference, or with no reference, the same date and invoices.
+  function sameRemit(y) {
+    const r = state.remit;
+    if (!r || !y || y.insurer !== r.insurer) return false;
+    if (r.reference || y.ref) return (y.ref || '') === (r.reference || '');
+    const mine = attachable().map((z) => z.item.invoice).sort().join(','), theirs = (y.inv || []).map((i) => i.n).sort().join(',');
+    return (y.date || '') === (r.date || '') && !!mine && mine === theirs;
+  }
+  async function keep(say, reading) {
     if (!state.remit || !state.remit.insurer || !state.attached) return;
     const key = identity(), who = me() || 'UPC scripts', now = Date.now(), done = (state.hist || []).slice();
     try {
       await change((r) => {
-        const was = r.items[key];
+        const oldKey = r.items[key] ? key : Object.keys(r.items).find((k) => sameRemit(r.items[k]));
+        const was = oldKey ? r.items[oldKey] : null;
+        if (oldKey && oldKey !== key) delete r.items[oldKey];   // read again with corrected details: one row, renamed
         const x = was || { key, insurer: state.remit.insurer, date: state.remit.date || '', ref: state.remit.reference || '', total: remitTotal(), moved: {}, hist: [] };
+        Object.assign(x, { key, date: state.remit.date || x.date || '', ref: state.remit.reference || x.ref || '', total: remitTotal() });
+        if (was && reading) x.hist.push([now, who, 'Read again']);
         if (state.org) x.org = state.org;
         if (state.fileId) x.file = state.fileId;
         x.inv = attachable().map((y) => ({ n: y.item.invoice, id: String(y.invoiceId), paid: typeof paidOn(y) === 'number' ? paidOn(y) : null,
@@ -1543,6 +1598,7 @@
       if (act && act.dataset.act === 'apply') apply();
       if (act && act.dataset.act === 'recheck') recheck(+act.dataset.i);
       if (act && act.dataset.act === 'addline') addLine();
+      if (act && act.dataset.act === 'settotal') setTotal();
       if (act && act.dataset.act === 'check') refresh().catch(() => {});
       if (act && act.dataset.act === 'open') openSaved(act.dataset.key);
       if (act && act.dataset.act === 'hold') hold(act.dataset.key, act.dataset.pid, true);
@@ -1555,6 +1611,7 @@
       const idx = ds.num !== undefined ? ds.num : ds.paid !== undefined ? ds.paid : ds.line !== undefined ? ds.line.split(':')[0] : null;
       if (idx !== null && e.key === 'Enter') { e.preventDefault(); recheck(+idx); }   // Enter in a correction box checks again
       if (ds.add !== undefined && ds.add !== 'excess' && e.key === 'Enter') { e.preventDefault(); addLine(); }
+      if (ds.total !== undefined && e.key === 'Enter') { e.preventDefault(); setTotal(); }
     });
     sh.addEventListener('change', (e) => {
       const t = e.target;

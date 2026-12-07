@@ -1,5 +1,14 @@
 # Changelog
 
+## Remittances 0.6.1, 7 Dec 2026 (beta)
+- Misread totals (CH, 7 Dec 2026: an AXA remittance for £ 290.00 read as £ 200.00).
+  - **Correcting the total:** a scanned remittance's total, or one that doesn't agree with its lines, can be corrected (Change Total), like its lines.
+  - **Blocked until it adds up:** nothing is attached or applied until the lines add up to the total. The note says "The lines add up to £ x and the total is £ y: correct them from the paper copy before attaching or applying."
+- Reading a remittance again (CH, 7 Dec 2026: overwrite, don't duplicate). It is the same remittance when the insurer and reference match; with no reference, when the date and invoices match.
+  - **The list:** keeps one row, renamed if its total was corrected, with "Read again" in its history.
+  - **Invoice copies:** brought up to date in place (title and comment), keeping the deposit note. A different file under the same name is still attached as well, with a task to check it.
+  - **Profile copy:** already brought up to date by its reference.
+
 ## Remittances 0.6.0, Schedule excess 0.2.3, core 0.1.99, 7 Dec 2026 (beta)
 - Held excess (CH, 7 Dec 2026). For when the insurer charged the patient the wrong excess and the patient hasn't paid it:
   - **Hold Excess:** in Accounts > Remittances, on a remittance whose excess the patient still owes. It takes effect at once, with Undo. The row shows "Excess held" (Waiting) and the history says who held it. If a card payment is already scheduled on that invoice, the page says to cancel it.

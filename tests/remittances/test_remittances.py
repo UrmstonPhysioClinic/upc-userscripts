@@ -692,7 +692,8 @@ async def main():
             notes: [...document.querySelectorAll('[data-upc-remittances] .upc-rem-notes li')].map((l) => l.textContent),
             vals: [...document.querySelectorAll('[data-upc-remittances] input[data-line]')].map((i) => i.value) })""")
         check('changed amount re-checked: totals no longer agree, says so', 'at £ 85.00' in after['status'] and "still don't add up" in after['status']
-              and any('add up to £ 85.00 but the remittance total is £ 90.00' in n for n in after['notes']) and after['vals'] == ['55.00', '0.00', '30.00'], after)
+              and any('The lines add up to £ 85.00 and the total is £ 90.00: correct them from the paper copy' in n for n in after['notes'])
+              and not await pg.evaluate("!!document.querySelector('[data-upc-remittances] [data-act=apply]')") and after['vals'] == ['55.00', '0.00', '30.00'], after)
         await pg.fill(RS + ' input[data-line="0:2"]', '35.00')
         await pg.click(RS + ' [data-act=recheck]')
         await until(pg, "/now add up/.test(document.querySelector('[data-upc-remittances] .upc-rem-status').textContent)", timeout=120)
@@ -720,6 +721,23 @@ async def main():
             head: document.querySelector('[data-upc-remittances] .upc-gap').textContent })""")
         check('the added line is matched in Halaxy and the totals checked again', len(got['rows']) == 3 and 'UPC-40001' in got['rows'][2] and 'Not found' not in got['rows'][2] and 'less' in got['rows'][2]
               and "still don't add up" in got['status'] and '3 invoices read' in got['head'], got)
+
+        # The total misread too (CH, 7 Dec 2026: an AXA remittance for £ 290.00 read as £ 200.00): it can be corrected,
+        # and nothing is attached or applied until the lines add up to it
+        blocked = await pg.evaluate("[!!document.querySelector('[data-upc-remittances] [data-act=apply]'), (document.querySelector('[data-upc-remittances] input[data-total]') || {}).value]")
+        check('lines not adding up to the total: no Attach or Apply, the total can be corrected', blocked == [False, '150.00'], blocked)
+        await pg.fill(RS + ' input[data-total]', '21O.00')
+        await pg.click(RS + ' [data-act=settotal]')
+        msg = await pg.evaluate("document.querySelector('[data-upc-remittances] .upc-rem-status').textContent")
+        check('a mistyped total is refused', 'is not an amount' in msg, msg)
+        await pg.fill(RS + ' input[data-total]', '210.00')
+        await pg.press(RS + ' input[data-total]', 'Enter')
+        await until(pg, "/Total set to/.test(document.querySelector('[data-upc-remittances] .upc-rem-status').textContent)", timeout=30)
+        got = await pg.evaluate("({ status: document.querySelector('[data-upc-remittances] .upc-rem-status').textContent, "
+                                "notes: [...document.querySelectorAll('[data-upc-remittances] .upc-rem-notes li')].map((l) => l.textContent), "
+                                "btn: (document.querySelector('[data-upc-remittances] [data-act=apply]') || {}).textContent })")
+        check('total corrected: the lines add up, the warning goes, Attach is offered', 'Total set to £ 210.00. The amounts now add up' in got['status'] and not any('add up to' in n for n in got['notes'])
+              and (got['btn'] or '').startswith('Attach remittance to'), got)
 
         # Another PC (its own storage): a remittance another PC is waiting on for 15 days is checked here (once a day for
         # the clinic), and marked done in the shared note
@@ -816,6 +834,24 @@ async def main():
               p5['lines'][0]['rebate'] == 6000 and not p5['pending'] and [(l['amount'], l['date']) for l in f5['lines']] == [(2400, '06-Oct-2026'), (3600, '06-Oct-2026')] and S['statuses'] == [(105, ''), (105, 'issued')] and f5['status'] == 'issued', (f5, p5, S['statuses']))
         rec = await pg.evaluate("UPC.storage('upc-remit-reg:').get('result').items['F held 06']")
         check('the list: hold cleared, the excess marked moved back, in the history', not (rec.get('held') or {}) and rec['moved']['UPC-40005'][0].get('back') and any('Excess £ 36.00 on UPC-30005 moved back to UPC-40005' in h[2] for h in rec['hist']), rec)
+        # Read again with corrected details (CH, 7 Dec 2026): the same remittance (no reference: same insurer, date and
+        # invoices) keeps one row, renamed, and the copy on each invoice is brought up to date in place
+        S['current_pdf'] = pdfs['wpa'].read_bytes()
+        for a in S['attachments'].get(101, []):
+            a['title'] = a['title'].replace('£ 254.00', '£ 999.00')
+        W = {'key': 'WPA remittance 2026-10-08 £ 999.00', 'insurer': 'WPA', 'date': '2026-10-08', 'ref': '', 'total': 99900, 'org': '601', 'moved': {}, 'hist': [[0, 'Wendy Pritchard', 'Read']],
+             'inv': [{'n': 'UPC-4000%d' % i, 'id': '10%d' % i, 'paid': 0, 'fix': 0, 'check': False} for i in (1, 2, 3)]}
+        await idle(pg, 3000)
+        await until(pg, "!document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)   # the check after Move Back has finished
+        await run(pg, "(w) => { const r = UPC.storage('upc-remit-reg:').get('result'); r.items[w.key] = w; r.at = Date.now(); return UPC.sharedResult('Remittances').push(r); }", W)
+        await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
+        await until(pg, "(document.querySelector('[data-upc-remittances] .upc-log') || {}).textContent && document.querySelector('[data-upc-remittances] .upc-log').textContent.includes('Checked and filed')", timeout=180)
+        log5 = await pg.evaluate("document.querySelector('[data-upc-remittances] .upc-log').textContent")
+        a1 = S['attachments'][101]
+        check('the copy on the invoice brought up to date in place, no second copy', len(a1) == 1 and a1[0]['title'].endswith('£ 254.00') and 'Brought the remittance attached to UPC-40001 up to date' in log5, (a1, log5[-600:]))
+        keys = await pg.evaluate("Object.keys(UPC.storage('upc-remit-reg:').get('result').items).filter(k => k.startsWith('WPA remittance 2026-10-08'))")
+        hist = await pg.evaluate("(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'] || { hist: [] }).hist.map(h => h[2])")
+        check('one row in the list, renamed, "Read again" in its history', keys == ['WPA remittance 2026-10-08 £ 254.00'] and hist[0] == 'Read' and 'Read again' in hist, (keys, hist, await pg.evaluate("JSON.stringify(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'])"), log5[-900:]))
         S['unpaid'] = []
 
         # Halaxy says it is busy: everything pauses
