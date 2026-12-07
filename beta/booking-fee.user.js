@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Booking fee (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.0
+// @version      0.2.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/booking-fee.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/booking-fee.user.js
@@ -21,7 +21,8 @@
  *      2. One valid referral (dated in the last 6 months, not expired, sessions left or no limit; Packages' shared counts
  *         from the Referral report): that insurer's assessment fee if nothing has been used or booked on it yet, else its
  *         follow-up fee.
- *      3. Otherwise self-funded: SF-FU if the patient attended in the last 3 months (clinic setting), else SF-IA.
+ *      3. Otherwise self-funded: the follow-up fee (FU-FU) if the patient attended in the last 3 months (clinic
+ *         setting), else the assessment fee (IA-IA), found in the fee list.
  *    Two referrals, a package and a referral together, a referral with no sessions left, or no single matching fee:
  *    nothing is filled in, and the line says why.
  *  - The fee is set the way Halaxy's form sends it (capture 3 Dec 2026: the fee's id from the fee list, its amount,
@@ -36,11 +37,11 @@
   if (window.__hxBookingFee) return;
   window.__hxBookingFee = true;
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const FILE = 'booking-fee.user.js';
   const U = () => window.UPC;
   const REF_VALID_MONTHS = 6;
-  const PACKAGE_FU = 'SF-FU-Package', SELF_IA = 'SF-IA', SELF_FU = 'SF-FU';
+  const PACKAGE_FU = 'SF-FU-Package';
   const rule = (k, d) => (U() && U().settings && U().settings.def(k) ? U().settings.get(k) : d);
   const day = (ms) => U().dayLabel(ms);
 
@@ -80,6 +81,15 @@
       if (narrowed.length) c = narrowed;
     }
     return c.length === 1 ? c[0] : null;
+  }
+
+  // The self-funded assessment or follow-up fee (CH, 7 Dec 2026: the clinic's codes are IA-IA and FU-FU, not SF-IA /
+  // SF-FU as first built): Self-Funded's current fee with IA / FU as a word in its code, not a package; IA-IA / FU-FU
+  // if more than one.
+  function selfFee(list, kind) {
+    const c = list.filter((f) => f.current && /^self[- ]?funded$/i.test(f.funder) && new RegExp('(^|[^A-Za-z])' + kind + '([^A-Za-z]|$)', 'i').test(f.code) && !/package/i.test(f.code));
+    if (c.length === 1) return c[0];
+    return c.find((f) => f.code.toUpperCase() === kind + '-' + kind) || null;
   }
 
   // ------------------------------------------------------------------ deciding
@@ -127,10 +137,10 @@
         if (last === null || t > last) last = t;
       });
     } catch (e) { return { why: 'Appointments could not be read: choose the fee.' }; }
-    const code = last !== null ? SELF_FU : SELF_IA;
-    const f = byCode(list, code);
-    if (f.length !== 1) return { why: 'Fee ' + code + ' not found: choose the fee.' };
-    return { fee: f[0], why: last !== null ? 'Seen on ' + day(last) + ': follow-up.' : 'Not seen in the last ' + months + ' month' + (months === 1 ? '' : 's') + ': initial assessment.' };
+    const kind = last !== null ? 'FU' : 'IA';
+    const f = selfFee(list, kind);
+    if (!f) return { why: 'No single self-funded ' + (kind === 'IA' ? 'assessment' : 'follow-up') + ' fee found: choose the fee.' };
+    return { fee: f, why: last !== null ? 'Seen on ' + day(last) + ': follow-up.' : 'Not seen in the last ' + months + ' month' + (months === 1 ? '' : 's') + ': initial assessment.' };
   }
 
   // ------------------------------------------------------------------ the form
