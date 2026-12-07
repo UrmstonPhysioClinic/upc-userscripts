@@ -1,12 +1,19 @@
 # Changelog
 
-## Unpaid private invoices 0.3.0 (was Old balances), 7 Dec 2026 (beta)
+## Unpaid private invoices 0.3.0 (was Old balances), Accounts 0.1.1, Health check 1.1.77, 7 Dec 2026 (beta)
 - Old balances becomes Unpaid private invoices (CH, 7 Dec 2026: "all unpaid, oldest first").
   - **What's listed:** every unpaid invoice billed to a patient, whatever its age, oldest first.
   - **Cards by age:** Over 6 Years, Over 4 Weeks, Between 1 and 4 Weeks, This Week.
   - **Insurer invoices:** these are for Ready to bill and Insurer payments due. Only those over 6 years old are still listed here, so they can be written off.
   - **Unchanged:** Write Off (one, or the ticked ones, queued) and who can use it (the Old balances setting).
+- Accounts: its tab is Unpaid Private Invoices; the health check names it so too.
 
+## Accounts 0.1.0, Health check 1.1.76, 7 Dec 2026 (beta)
+- New: one Accounts item under Finances (CH, 7 Dec 2026) in place of Ready to bill, Remittances, Bank statement, Insurer payments due and Old balances.
+  - **The menu:** their own items leave the menu; Accounts shows the sum of their counts and opens the first page this person has.
+  - **Tabs:** across the top of each of those pages, one per page this person has, each with its count.
+  - **Who has which:** each page's own Clinic setting, as before (Remittances is for everyone). A page someone doesn't have, or one switched off, has no tab.
+  - No requests of its own. Switched off in Script settings, the separate menu items come back.
 ## Remittances 0.5.0, core 0.1.98, 7 Dec 2026 (beta)
 - Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026). A typed remittance that adds up is attached to every matched invoice and filed on the insurer's profile straight away. A scanned one, or one that doesn't add up, still waits for Attach after its numbers are checked against the paper copy. The "Attach the remittance" tick box is gone.
 - The list (CH, 7 Dec 2026: "an action shows as outstanding until an invoice is marked as fully settled"). Every remittance read stays listed until it is settled, in three cards under the reader:
