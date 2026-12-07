@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.97
+// @version      0.1.98
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.97';
+  const VERSION = '0.1.98';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3401,6 +3401,9 @@
     { key: 'branding.polish', script: 'Per person', label: 'Modern look for', type: 'audience', def: 'everyone' },
     { key: 'branding.font', script: 'Per person', label: 'Branding font', type: 'choice', def: 'headings', options: { all: 'Website font everywhere', headings: 'Website font for headings only', halaxy: 'Halaxy\'s own font' } },
     { key: 'packages.canChange', script: 'Per person', label: 'Extend a package or excuse a DNA', type: 'audience', def: [] },
+    // Remittances (CH, 27 Nov 2026: who does what is a setting, not names in the code). Everyone until the clinic saves it.
+    { key: 'remittances.canMove', script: 'Per person', label: 'Move remittance excesses to patients', type: 'audience', def: 'everyone' },
+    { key: 'remittances.canApply', script: 'Per person', label: 'Apply insurer deposits to invoices', type: 'audience', def: 'everyone' },
     { key: 'blockReporting.userpilot', script: 'Per person', label: 'Halaxy\'s tours and announcements (Userpilot) shown to', type: 'audience', def: [] },
   ];
   const NAME_RE = /^[A-Za-z][A-Za-z' .-]{0,39}$/;

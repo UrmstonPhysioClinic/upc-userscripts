@@ -6,6 +6,18 @@
   - **Tabs:** across the top of each of those pages, one per page this person has, each with its count.
   - **Who has which:** each page's own Clinic setting, as before (Remittances is for everyone). A page someone doesn't have, or one switched off, has no tab.
   - No requests of its own. Switched off in Script settings, the separate menu items come back.
+## Remittances 0.5.0, core 0.1.98, 7 Dec 2026 (beta)
+- Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026). A typed remittance that adds up is attached to every matched invoice and filed on the insurer's profile straight away. A scanned one, or one that doesn't add up, still waits for Attach after its numbers are checked against the paper copy. The "Attach the remittance" tick box is gone.
+- The list (CH, 7 Dec 2026: "an action shows as outstanding until an invoice is marked as fully settled"). Every remittance read stays listed until it is settled, in three cards under the reader:
+  - **For You:** excess to move and invoices to check (for whoever may move excesses), deposit ready to apply (for whoever may apply deposits).
+  - **Waiting:** money not in the bank yet, or a patient still owing the excess that was moved to them.
+  - **Settled:** the insurer invoices and the patients' excess invoices all paid (last 90 days).
+  - Each row: insurer, payment date, reference, total, invoices, status and history (what was done, by whom, when), with Open to read it again from the profile.
+  - Where each stands comes from the Unpaid Invoices report and the profile's deposits: checked on opening the page (if the last check is over 10 minutes old), after reading or applying, with Check Now, and every 3 hours by one PC in the background while any is open. Shared by every PC in the Admin Note "UPC shared list: Remittances".
+- The menu shows a count of the remittances for you.
+- History on the copy filed on the profile: "read 07-Dec-2026 by ...", each excess moved, and the deposit applied, with the person's full name.
+- Permissions in Clinic settings (Per person): "Move remittance excesses to patients" and "Apply insurer deposits to invoices" (core 0.1.98). Everyone until the clinic saves them. Without them the excess and deposit buttons aren't shown.
+- With nothing to fix, the button is now Apply Payment.
 
 ## Booking fee 0.2.1, 7 Dec 2026 (beta)
 - Self-funded fees: the clinic's codes are IA-IA and FU-FU, not SF-IA / SF-FU as first built, so self-funded patients got no fee (CH, 7 Dec 2026). The assessment and follow-up fees are now found in the fee list (Self-Funded, current, IA / FU in the code, not a package; IA-IA / FU-FU when there is more than one).

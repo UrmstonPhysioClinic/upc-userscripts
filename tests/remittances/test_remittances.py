@@ -262,6 +262,13 @@ async def halaxy(route):
         slipped = (datetime.datetime.strptime(pend['date'], '%d-%b-%Y') + datetime.timedelta(days=1)).strftime('%d-%b-%Y')   # Halaxy slips the re-billed line too
         S['funders'][fid]['lines'].append({'lineId': S['next_line'], 'pid': p['id'], 'plineId': pend['plineId'], 'date': slipped, 'item': 'PHY', 'amount': pend['amount']})
         return await js({'status': 'REFRESH'})
+    # Halaxy's Unpaid Invoices report (type 5), for the list of remittances: S['unpaid'] is the invoice ids still unpaid
+    if path.endswith('/report/finance/0'):
+        cols = ['Invoice / Deposit', 'Date', 'Due Date', 'Practitioner', 'Payer ID', 'Payer', 'Funder', 'Category', 'Fee', 'Quantity', 'Appointment Status', 'Invoice Status', 'Tax', 'Amount', 'Payments', 'Date', 'Method', 'Payments Inc. Fees', 'Balance']
+        rows = [("<a href='/a/pr/555/invoice/%d'>UPC-%d</a>" % (i, i), '01-Oct-2026', '', 'Prac One', 'P-1', 'Payer', 'WPA', 'Treatment', 'Fee', '1', 'Attended', 'Active', '£0.00', '£60.00', '', '', '', '', '£60.00') for i in S.get('unpaid', [])]
+        body = ''.join('<tr>%s</tr>' % ''.join('<td>%s</td>' % x for x in r) for r in rows)
+        return await route.fulfill(content_type='text/html', body=("<html><body><table class='table-report'><thead><tr><th colspan='13'>Fees &amp; Charges</th><th colspan='6'>Payments</th></tr><tr>%s</tr></thead>"
+                                                                  "<tbody>%s<tr><td colspan='13'>Total</td><td>£0.00</td></tr></tbody></table></body></html>") % (''.join('<th>%s</th>' % c for c in cols), body))
     # The insurer's profile (601): deposits, files, tasks (captures 13 Nov 2026)
     deps, ofiles = S.setdefault('deps', []), S.setdefault('orgfiles', [])
     if path.endswith('/organisation/601/balance/data'):
@@ -396,12 +403,19 @@ async def main():
         # Read, match and classify a typed WPA remittance
         S['current_pdf'] = pdfs['wpa'].read_bytes()
         await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
-        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr').length === 3", timeout=60)
+        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3", timeout=60)
         await pg.wait_for_timeout(300)
-        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         check('fully paid invoice marked paid in full', 'Paid in full' in rows[0], rows[0])
         check('excess proposed on earliest line', 'Excess' in rows[1] and '02-Oct-2026: funder £ 60.00 to £ 24.00, patient pays £ 36.00' in rows[1], rows[1])
         check('provider shortfall left for a person', 'By hand' in rows[2] and 'Provider shortfall' in rows[2], rows[2])
+        # Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026), and listed until settled
+        check('attached to every matched invoice on reading, before anything is applied', sorted(S['attachments']) == [101, 102, 103] and all(len(v) == 1 for v in S['attachments'].values()), S['attachments'])
+        check('filed on the insurer\'s profile on reading', len(S.get('orgfiles', [])) == 1, S.get('orgfiles'))
+        listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        check('listed with its insurer, date, total, invoices and history', len(listed) == 1 and 'WPA' in listed[0] and '08-Oct-2026' in listed[0] and '£ 254.00' in listed[0] and 'UPC-40002' in listed[0] and 'Read' in listed[0], listed)
+        regnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html']), '')
+        check('the list is shared in an Admin Note', '"WPA remittance 2026-10-08' in regnote.replace('&quot;', '"'), regnote[:300])
 
         # Apply, but Halaxy refuses the date correction on the re-billed line: everything put back as it was, and a task
         # for CH (CH, 12 Nov 2026)
@@ -420,7 +434,7 @@ async def main():
         check('no excess task when the move failed', 202 not in S['tasks'], S['tasks'])
         S['tasks'].clear(); S['statuses'] = []; S['linedates'] = 0
         await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
-        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
+        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
         await pg.wait_for_timeout(300)
 
         # Apply
@@ -431,11 +445,11 @@ async def main():
         await pg.evaluate("document.querySelector('[data-upc-remit-confirm] [data-a=yes]').click()")
         # While it works: a progress bar and one line, no table and no step list (CH, 13 Nov 2026)
         await until(pg, "!!document.querySelector('[data-upc-remittances] .upc-run .progress')", timeout=30)
-        mid = await pg.evaluate("""({ table: !!document.querySelector('[data-upc-remittances] tbody'), now: (document.querySelector('[data-upc-remittances] .upc-run-now') || {}).textContent,
+        mid = await pg.evaluate("""({ table: !!document.querySelector('[data-upc-remittances] .upc-rem-results tbody'), now: (document.querySelector('[data-upc-remittances] .upc-run-now') || {}).textContent,
             logShown: !!document.querySelector('[data-upc-remittances] details.upc-run-log[open]') })""")
         check('while working: a progress bar and the current step, no table, log closed', not mid['table'] and mid['now'] and not mid['logShown'], mid)
         await until(pg, "(document.querySelector('[data-upc-remittances]').querySelector('.upc-log') || {}).textContent && document.querySelector('[data-upc-remittances]').querySelector('.upc-log').textContent.includes('Finished')", timeout=300)
-        end = await pg.evaluate("""({ bar: !!document.querySelector('[data-upc-remittances] .upc-run .progress'), table: !!document.querySelector('[data-upc-remittances] tbody'),
+        end = await pg.evaluate("""({ bar: !!document.querySelector('[data-upc-remittances] .upc-run .progress'), table: !!document.querySelector('[data-upc-remittances] .upc-rem-results tbody'),
             btn: (document.querySelector('[data-upc-remittances] details.upc-run-log > summary') || {}).textContent, open: !!document.querySelector('[data-upc-remittances] details.upc-run-log[open]') })""")
         check('when finished: the results, and the steps behind View log', not end['bar'] and end['table'] and (end['btn'] or '').startswith('View log (') and not end['open'], end)
         await pg.click('[data-upc-remittances] details.upc-run-log > summary')
@@ -464,14 +478,15 @@ async def main():
         check('comment for Bank statement: reference, payment date, remittance total, invoice count, billed and paid on this invoice, every invoice on it', all(re.fullmatch(r'(Insurer reference \S+; p|P)ayment date \d\d-[A-Z][a-z]{2}-\d{4}; remittance total £ \d+\.\d\d over 3 invoices; this invoice billed £ \d+\.\d\d, paid £ \d+\.\d\d; invoices (UPC-\d+, ){2}UPC-\d+', a['comments']) for v in atts.values() for a in v), atts)
         check('no payment recorded', not any(m == 'PAYMENT' for _, m, _ in S['log']))
         of = S.get('orgfiles', [])
-        check('filed once on the insurer\'s profile: its name, the whole remittance in the comment', len(of) == 1 and of[0]['title'] == 'WPA remittance 2026-10-08 £ 254.00'
+        check('filed once on the insurer\'s profile: its name, the whole remittance in the comment, then its history', len(of) == 1 and of[0]['title'] == 'WPA remittance 2026-10-08 £ 254.00'
+              and re.search(r'; read \d\d-[A-Z][a-z]{2}-\d{4}', of[0]['comments']) and 'excess moved UPC-40002 to UPC-30002' in of[0]['comments']
               and 'Payment date 08-Oct-2026; remittance total £ 254.00 over 3 invoices; invoices UPC-40001, UPC-40002, UPC-40003; paid UPC-40001 £ 60.00, UPC-40002 £ 144.00, UPC-40003 £ 50.00' in of[0]['comments'] and of[0]['bytes'] == pdfs['wpa'].read_bytes(), of)
         check('a provider shortfall still on UPC-40003: no deposit looked for, a task to apply it by hand', 'No deposit applied: UPC-40003 shows £ 60.00 outstanding, not £ 50.00' in shown
               and [t.get('form[title]') for t in S.get('orgtasks', [])] == ['Remittance WPA remittance 2026-10-08 £ 254.00: apply the payment by hand'] and not S.get('allocs'), (shown[-500:], S.get('orgtasks')))
         api = await pg.evaluate('window.__upcReqAt')
         gaps = [(b[0] - a[0], a[1], b[1]) for a, b in zip(api, api[1:])]
         check('requests are paced (300 ms apart, to the nearest 10 ms)', len(gaps) > 20 and min(gaps)[0] >= 290, min(gaps) if gaps else None)
-        status = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr')][1].innerText")
+        status = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')][1].innerText")
         check('result shown as done', 'Done' in status, status)
         btn = await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').disabled")
         check('nothing can be applied twice from the same reading', btn is True, btn)
@@ -483,9 +498,9 @@ async def main():
         S['deps'] = [{'id': 801, 'iso': '2026-10-10T00:00:00', 'date': '10-Oct-2026', 'amount': 25400, 'balance': 25400, 'note': 'WPA, bank 10-Oct-2026, ref WPA, Starling statement 01-Oct-2026 to 31-Oct-2026'},
                      {'id': 802, 'iso': '2026-06-10T00:00:00', 'date': '10-Jun-2026', 'amount': 25400, 'balance': 25400, 'note': 'WPA, bank 10-Jun-2026'}]   # months before: not this one
         await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
-        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
+        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
         label = await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').textContent")
-        check('with nothing to fix, the button attaches the remittance', label == 'Attach remittance to 3 invoices', label)
+        check('with nothing to fix, the button applies the payment', label == 'Apply Payment', label)
         await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').click()")
         await until(pg, "!!document.querySelector('[data-upc-remit-confirm]')", timeout=120)
         conf = await pg.evaluate("document.querySelector('[data-upc-remit-confirm]').textContent")
@@ -496,15 +511,14 @@ async def main():
         check('no duplicate attachments', all(len(v) == 1 for v in S['attachments'].values()) and log2.count('already attached') == 3, (S['attachments'], log2))
         check('the deposit from the bank applied to the three invoices; the old one left', S.get('allocs') == [(801, [101, 102, 103])] and S['deps'][1]['balance'] == 25400 and 'Applied the deposit to UPC-40001, UPC-40002, UPC-40003' in log2, (S.get('allocs'), log2[-600:]))
         note = 'deposit £ 254.00 from the bank 10-Oct-2026, applied '
-        check('every copy says which deposit paid it: each invoice and the profile', all(note in a['comments'] for v in S['attachments'].values() for a in v) and len(S['orgfiles']) == 1 and note in S['orgfiles'][0]['comments']
-              and 'already filed on the profile' in log2, (S['attachments'], S['orgfiles']))
+        check('every copy says which deposit paid it: each invoice and the profile', all(note in a['comments'] for v in S['attachments'].values() for a in v) and len(S['orgfiles']) == 1 and note in S['orgfiles'][0]['comments'], (S['attachments'], S['orgfiles']))
         check('still no payment recorded straight onto an invoice', not any(m == 'PAYMENT' for _, m, _ in S['log']))
         S['funders'][103]['lines'][0]['amount'] = 6000
         S['paid'] = {}   # the rest of the test works on unpaid invoices
 
         # Re-uploading after the excess was moved (CH, 13 Nov 2026): said plainly, whatever the split; part moved by
         # hand, or more than the excess: not changed, check by hand
-        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         r2 = next((r for r in rows if 'UPC-40002' in r), '')
         check('excess already moved: says so, nothing to move', 'Excess moved' in r2 and 'already moved to the patient' in r2, rows)
         lines102 = S['funders'][102]['lines']
@@ -513,8 +527,8 @@ async def main():
             l['amount'] = 6000
         lines102[-1]['amount'] = 4800   # £ 12.00 of the £ 36.00 moved, on a different fee
         await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
-        await until(pg, "/Part of the excess/.test((document.querySelector('[data-upc-remittances] tbody') || {}).innerText || '') && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
-        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        await until(pg, "/Part of the excess/.test((document.querySelector('[data-upc-remittances] .upc-rem-results tbody') || {}).innerText || '') && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
+        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         r2 = next((r for r in rows if 'UPC-40002' in r), '')
         check('part of the excess moved by hand: says how much is left, not changed', 'Part of the excess is already moved: £ 12.00 of £ 36.00, so £ 24.00 is still on UPC-40002' in r2, rows)
         for l, a in zip(lines102, keep):
@@ -530,9 +544,7 @@ async def main():
                             102: [{'id': 402, 'title': rdate + '.pdf', 'category': '2', 'comments': '', 'bytes': b'%PDF-1.4 some other document'}]}
         S['tasks'].pop(102, None)
         await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
-        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled && /Excess moved/.test(document.querySelector('[data-upc-remittances] tbody').innerText)", timeout=120)
-        await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').click()")
-        await until(pg, "(document.querySelector('[data-upc-remittances] .upc-log') || {}).textContent && document.querySelector('[data-upc-remittances] .upc-log').textContent.includes('Finished')", timeout=180)
+        await until(pg, "(document.querySelector('[data-upc-remittances] .upc-log') || {}).textContent && document.querySelector('[data-upc-remittances] .upc-log').textContent.includes('Checked and filed')", timeout=180)
         log3 = await pg.evaluate("document.querySelector('[data-upc-remittances] .upc-log').textContent")
         a1, a2 = S['attachments'][101], S['attachments'][102]
         check('same file attached by hand: details added in place, no second copy', len(a1) == 1 and a1[0]['title'].startswith('WPA remittance ' + rdate) and 'payment date' in a1[0]['comments'].lower()
@@ -547,8 +559,8 @@ async def main():
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/101')
         await until(pg, "!!document.querySelector('.upc-remit-check')", timeout=30)
         await pg.click('.upc-remit-check')
-        await until(pg, "!!document.querySelector('[data-upc-remittances]') && document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr').length === 3", timeout=120)
-        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        await until(pg, "!!document.querySelector('[data-upc-remittances]') && document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3", timeout=120)
+        rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         check('Check remittance opens the attached remittance and matches it', any('UPC-40002' in r and 'Excess moved' in r for r in rows), rows)
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
         await pg.wait_for_selector('[data-upc-remittances] input[type=file]', state='attached', timeout=30000)
@@ -685,7 +697,7 @@ async def main():
 
         # A line the reading missed: added by hand from the paper copy, checked in Halaxy, totals checked again (CH, 13 Nov 2026)
         await pg.set_input_files(RS + ' input[type=file]', str(pdfs['axa']))
-        await until(pg, "!!document.querySelector('[data-upc-remittances] [data-act=addline]') && document.querySelectorAll('[data-upc-remittances] tbody tr').length === 2", timeout=120)
+        await until(pg, "!!document.querySelector('[data-upc-remittances] [data-act=addline]') && document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr').length === 2", timeout=120)
         await pg.fill(RS + ' [data-add=inv]', 'UPC-40021')
         await pg.fill(RS + ' [data-add=paid]', '30.00')
         await pg.click(RS + ' [data-act=addline]')
@@ -700,7 +712,7 @@ async def main():
         await pg.press(RS + ' [data-add=paid]', 'Enter')
         await until(pg, "/Added UPC-40001/.test(document.querySelector('[data-upc-remittances] .upc-rem-status').textContent)", timeout=120)
         got = await pg.evaluate("""({ status: document.querySelector('[data-upc-remittances] .upc-rem-status').textContent,
-            rows: [...document.querySelectorAll('[data-upc-remittances] tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')),
+            rows: [...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')),
             head: document.querySelector('[data-upc-remittances] .upc-gap').textContent })""")
         check('the added line is matched in Halaxy and the totals checked again', len(got['rows']) == 3 and 'UPC-40001' in got['rows'][2] and 'Not found' not in got['rows'][2] and 'less' in got['rows'][2]
               and "still don't add up" in got['status'] and '3 invoices read' in got['head'], got)
@@ -733,6 +745,38 @@ async def main():
         await idle(pg2, 3000)
         check('once a day for the clinic: not checked again', len(S.get('orgtasks', [])) == before + len(tasks), S.get('orgtasks', [])[before:])
         await ctx2.close()
+
+        # The list (CH, 7 Dec 2026): each remittance outstanding until its insurer invoices and its patients' excess
+        # invoices are paid; excesses to move and deposits ready count for whoever may do them, the rest is waiting
+        S['deps'] = [{'id': 811, 'iso': '2026-11-02T00:00:00', 'date': '02-Nov-2026', 'amount': 12000, 'balance': 12000, 'note': 'WPA, bank 02-Nov-2026'}]
+        S['unpaid'] = [101, 102, 103, 202]
+        rec = lambda key, inv, moved=None, total=6000: {'key': key, 'insurer': 'WPA', 'date': '2026-10-' + key[-2:], 'ref': '', 'total': total, 'org': '601', 'file': '700',
+                                                       'inv': inv, 'moved': moved or {}, 'hist': [[0, 'Wendy Pritchard', 'Read']]}
+        items = {k: v for k, v in [
+            ('A excess 01', rec('A excess 01', [{'n': 'UPC-40001', 'id': '101', 'paid': 2400, 'fix': 3600, 'check': False}])),
+            ('B deposit 02', rec('B deposit 02', [{'n': 'UPC-40002', 'id': '102', 'paid': 12000, 'fix': 0, 'check': False}], total=12000)),
+            ('C bank 03', rec('C bank 03', [{'n': 'UPC-40003', 'id': '103', 'paid': 6000, 'fix': 0, 'check': False}])),
+            ('D patient 04', rec('D patient 04', [{'n': 'UPC-40009', 'id': '109', 'paid': 2400, 'fix': 3600, 'check': False}], {'UPC-40009': [{'n': 'UPC-30002', 'id': '202'}]})),
+            ('E paid 05', rec('E paid 05', [{'n': 'UPC-40008', 'id': '108', 'paid': 6000, 'fix': 0, 'check': False}]))]}
+        await run(pg, "UPC.sharedResult('Remittances').push(Object.assign(%s, { at: Date.now() }))" % json.dumps({'v': 1, 'checked': 0, 'items': items}))
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
+        await until(pg, "document.querySelectorAll('.upc-rem-list tbody tr').length === 5 && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
+        got = await pg.evaluate("""[...document.querySelectorAll('.upc-rem-list .card')].map(c => [c.querySelector('h2').textContent,
+            [...c.querySelectorAll('tbody tr')].map(r => r.cells[2].textContent + '|' + r.cells[5].innerText.replace(/\\s+/g, ' '))])""")
+        check('for you: excess to move, deposit ready', got[0][0] == 'For You (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit ready Deposit of £ 120.00 on the profile'], got)
+        check('waiting: money not in the bank, patient owes the excess', got[1][0] == 'Waiting (2)' and got[1][1] == ['|Not in the bank 1 of 1 invoice unpaid', '|Patient owes excess UPC-30002'], got)
+        check('settled once everything is paid', got[2][0] == 'Settled (1, last 90 days)' and got[2][1] == ['|Settled'], got)
+        hist = await pg.evaluate("document.querySelectorAll('.upc-rem-list .card')[2].querySelector('tbody tr').cells[6].innerText")
+        check('history: who read it, and when it settled', 'Read by Wendy Pritchard' in hist and 'Settled' in hist, hist)
+        await idle(pg, 6000)
+        badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")
+        check('the menu counts what is for you', badge == '2', badge)
+        await pg.evaluate("UPC.settings.store.set('values', Object.assign({}, UPC.settings.store.get('values', {}), { 'remittances.canMove': ['Someone Else'] }))")
+        await idle(pg, 6000)
+        badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")
+        check('without permission to move excesses, only the deposit counts', badge == '1', badge)
+        await pg.evaluate("UPC.settings.store.set('values', Object.assign({}, UPC.settings.store.get('values', {}), { 'remittances.canMove': 'everyone' }))")
+        S['unpaid'] = []
 
         # Halaxy says it is busy: everything pauses
         busy = await pg.evaluate("UPC.http.json('/busy-test').then(() => 'ok', e => e.message)")
