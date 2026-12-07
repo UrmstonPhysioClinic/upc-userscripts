@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.9
+// @version      0.5.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
-// @description  Reports > Remittances: read an insurer remittance (Bupa, WPA, AXA, Aviva; typed or scanned PDF), match each line to its Halaxy invoice, flag differences, move excesses to the patient after one confirmation, file the remittance on the insurer's profile, and apply the insurer's deposit from the bank statement once everything agrees (after confirming). Never adds money itself.
+// @description  Reports > Remittances: read an insurer remittance (Bupa, WPA, AXA, Aviva; typed or scanned PDF), match each line to its Halaxy invoice, flag differences, attach it to every matched invoice and file it on the insurer's profile as soon as it is read, list every remittance until it is settled, move excesses to the patient after one confirmation, and apply the insurer's deposit from the bank statement once everything agrees (after confirming). Never adds money itself.
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -20,14 +20,23 @@
  *    claimed and paid, and why anything wasn't. The result is checked against the remittance's
  *    own totals; anything that doesn't add up is flagged rather than guessed.
  * 3. Match: each UPC number is looked up in Halaxy and compared with the organisation invoice.
- * 4. Apply (after one confirmation): for an excess or patient share, the funder line is reverted,
- *    the rebate lowered and the rest re-billed to the same organisation invoice (UPC.rebate).
- *    The remittance PDF is attached to each matched invoice, and filed once on the insurer's profile, named
- *    "Bupa remittance 2026-10-28 ref 2455419 £ 216.00" with the whole remittance in its comment.
- * 5. Pay (CH, 13 Nov 2026): the money itself only ever comes from the bank statement, as a deposit on the insurer's
+ * 4. File (CH, 7 Dec 2026: whoever reads it, straight away): a typed remittance that adds up is attached to each
+ *    matched invoice and filed once on the insurer's profile, named "Bupa remittance 2026-10-28 ref 2455419 £ 216.00"
+ *    with the whole remittance in its comment. A scanned one, or one that doesn't add up, waits for Apply, after its
+ *    numbers have been checked against the paper copy.
+ * 5. Apply (after one confirmation, for whoever Clinic settings allows to move excesses): for an excess or patient
+ *    share, the funder line is reverted, the rebate lowered and the rest re-billed to the same organisation invoice
+ *    (UPC.rebate).
+ * 6. Pay (CH, 13 Nov 2026; for whoever Clinic settings allows to apply deposits): the money itself only ever comes from the bank statement, as a deposit on the insurer's
  *    profile (Bank statement). When that deposit is there and everything agrees exactly, it is applied to the
  *    invoices after one more confirmation; otherwise Bank statement applies it when the money arrives. Tasks for CH on
  *    anything that doesn't agree, and when a remittance's money hasn't reached the bank 10 days on.
+ * 7. The list (CH, 7 Dec 2026: "an action shows as outstanding until an invoice is marked as fully settled"): every
+ *    remittance read is kept in the shared list "Remittances" (one Admin Note on UPC scripts (settings), for every PC)
+ *    with what happened to it, who did it and when. It stays outstanding until its insurer invoices and the patient
+ *    invoices its excesses went to are all paid (Halaxy's Unpaid Invoices report): excess to move, invoices to check
+ *    or a deposit ready to apply count for whoever may do them (the menu's count); money not in the bank and patients
+ *    still owing their excess are shown as waiting.
  * Needs the core library (core.user.js).
  */
 
@@ -36,7 +45,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.4.9';
+  const VERSION = '0.5.0';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -631,7 +640,9 @@
   function render() {
     const r = state.remit;
     const fixes = state.results.filter((x) => x.status === 'fix');
-    let html = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', '', '') +
+    const listed = cachedReg();
+    const checkBtn = '<button type="button" class="btn btn-outline-primary" data-act="check"' + (view.checking ? ' disabled' : '') + '>' + (view.checking ? 'Checking...' : 'Check Now') + '</button>';
+    let html = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', checkBtn, view.checking ? UPC.ui.run.inline('Checking...') : view.error ? '<span class="upc-err">' + esc(view.error) + '</span>' : UPC.ui.page.checked(listed.checked)) +
       '<div class="card"><div class="card-header"><h2>Read a Remittance</h2></div><div class="card-body">' +
       '<div class="upc-rem-drop" tabindex="0" role="button">Drop a remittance PDF here, or click to choose one<input type="file" accept="application/pdf" hidden></div>' +
       '<div class="upc-rem-status" aria-live="polite"></div>';
@@ -657,7 +668,7 @@
     const working = state.busy && state.run && !state.run.finished;
     if (state.results.length && !working) {
       html += '<div class="card"><div class="card-header"><h2>Invoices on This Remittance</h2></div><div class="card-body p-0 table-responsive-sm">' +
-        '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th></th><th>Invoice</th><th class="number">Halaxy</th><th class="number">Insurer Paid</th><th class="number">Difference</th><th>Result</th></tr></thead><tbody>';
+        '<table class="table table-striped table-bordered w-100 m-0 upc-rem-results"><thead><tr><th></th><th>Invoice</th><th class="number">Halaxy</th><th class="number">Insurer Paid</th><th class="number">Difference</th><th>Result</th></tr></thead><tbody>';
       state.results.forEach((x, i) => {
         const it = x.item;
         const label = x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Paid in full', fix: 'Excess', resume: 'Finish', manual: 'By hand', check: 'Check', done: 'Done', failed: 'Failed' }[x.status];
@@ -672,7 +683,7 @@
               '<div class="text-muted">' + paidShown + '</div>'
             : '<input class="form-control upc-rem-amt-one" data-paid="' + i + '" value="' + esc(plain(it.paid)) + '" inputmode="decimal" aria-label="Correct the amount paid for ' + esc(it.invoice) + '">';
         }
-        html += '<tr><td>' + (x.status === 'fix' || x.status === 'resume' ? '<input type="checkbox" data-i="' + i + '" ' + (x.selected !== false ? 'checked' : '') + ' aria-label="Apply to ' + esc(it.invoice) + '">' : '') + '</td>' +
+        html += '<tr><td>' + ((x.status === 'fix' || x.status === 'resume') && canMove() ? '<input type="checkbox" data-i="' + i + '" ' + (x.selected !== false ? 'checked' : '') + ' aria-label="Apply to ' + esc(it.invoice) + '">' : '') + '</td>' +
           '<td>' + link + '</td><td class="number">' + fmt(x.halaxyTotal) + '</td><td class="number">' + paidCell + '</td>' +
           '<td class="number">' + (x.shortfall ? fmt(x.shortfall) : '') + '</td>' +
           '<td>' + UPC.ui.page.pill(label, PILL[x.status]) + ' ' + esc(x.message) +
@@ -683,14 +694,18 @@
       const n = fixes.filter((x) => x.selected !== false).length;
       const nr = state.results.filter((x) => x.status === 'resume' && x.selected !== false).length;
       const toAttach = attachable().length;
-      // Part-way moves are finished first, on their own; then the excess fixes; with nothing to fix, the button attaches.
-      const label = nr ? 'Finish ' + nr + ' invoice' + (nr === 1 ? '' : 's') + ' left part-way' : n ? 'Apply ' + n + ' excess fix' + (n === 1 ? '' : 'es') : 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's');
-      const can = !state.busy && !state.applied && (nr || n || (state.attach !== false && toAttach));
-      html += '<div class="upc-rem-apply"><button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button>' +
-        '<label><input type="checkbox" data-act="attach" ' + (state.attach !== false ? 'checked' : '') + '> Attach the remittance to each matched invoice</label></div></div></div>';
+      // Part-way moves are finished first, on their own; then the excess fixes (for whoever may move them); then, if it
+      // isn't attached yet (scanned, or not adding up), attaching it; then the deposit (for whoever may apply it).
+      const mv = canMove(), waitingFix = state.results.some((x) => x.status === 'fix' || x.status === 'resume');
+      const label = nr && mv ? 'Finish ' + nr + ' invoice' + (nr === 1 ? '' : 's') + ' left part-way' : n && mv ? 'Apply ' + n + ' excess fix' + (n === 1 ? '' : 'es')
+        : !state.attached && toAttach ? 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's') : !waitingFix && toAttach && canApply() ? 'Apply Payment' : '';
+      const can = !state.busy && !state.applied;
+      if (label) html += '<div class="upc-rem-apply"><button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button></div>';
+      html += '</div></div>';
     }
-    html += '</div>';
+    html += listHtml(listed) + '</div>';
     sh.innerHTML = html;
+    UPC.ui.list.enhance(sh);
   }
 
   async function handleFile(file) {
@@ -701,6 +716,11 @@
     state.remit = null;
     state.results = [];
     state.applied = false;
+    state.attached = false;
+    state.filed = false;
+    state.org = null;
+    state.fileId = null;
+    state.hist = [];
     const run = state.run = UPC.ui.run.start(0);
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
@@ -715,7 +735,16 @@
         state.results.push(await matchItem(state.remit.items[i]));
         UPC.ui.run.tick(run);
       }
-      UPC.ui.run.end(run, state.results.length ? 'Checked. Review the results, then apply the excess fixes you want.' : 'No invoices found on this remittance.');
+      // Attached and filed straight away, whoever reads it (CH, 27 Nov 2026), when it was typed and adds up; a scanned
+      // one, or one that doesn't add up, waits for its numbers to be checked against the paper copy.
+      if (autoFile()) {
+        run.total += attachable().length;
+        const orgs = await attachAll(step, run);
+        if (orgs.size === 1) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+        if (UPC.deposits.flushOrgs) UPC.deposits.flushOrgs().catch(() => {});
+        await keep(step);
+      }
+      UPC.ui.run.end(run, !state.results.length ? 'No invoices found on this remittance.' : state.attached ? 'Checked and filed.' : 'Checked.');
     } catch (e) {
       console.error('[UPC remittances]', e);
       UPC.ui.run.step(run, 'Could not read this remittance: ' + (e.message || e), true);
@@ -724,7 +753,12 @@
       state.busy = false;
       render();
     }
+    if (state.attached) refresh().catch((e) => console.warn('[UPC remittances] list', e));
   }
+  const autoFile = () => {
+    const r = state.remit, c = r && r.checks;
+    return !!r && !!r.insurer && !r.scanned && !(c && c.paidTotal !== null && c.paidRead !== c.paidTotal) && attachable().length > 0;
+  };
 
   // A line the reading missed: added by hand, checked in Halaxy, and the totals checked again.
   async function addLine() {
@@ -789,7 +823,7 @@
       dlg.root.setAttribute('data-upc-remit-confirm', '');
       dlg.body.innerHTML = '<p>Patients will owe ' + fmt(total) + ' in total.</p><ul>' +
         list.map((x) => '<li>' + esc(x.item.invoice) + ': ' + x.changes.map((c) => esc(c.date) + ' ' + fmt(c.from) + ' to ' + fmt(c.to)).join(', ') + '</li>').join('') +
-        '</ul>' + (state.attach !== false ? '<p class="text-muted">The remittance will also be attached to each matched invoice.</p>' : '') +
+        '</ul>' + (!state.attached ? '<p class="text-muted">The remittance will also be attached to each matched invoice.</p>' : '') +
         '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-a="no">Cancel</button><button type="button" class="btn btn-primary" data-a="yes">Apply</button></div>';
       dlg.body.addEventListener('click', (e) => {
         const a = e.target.closest('[data-a]');
@@ -804,6 +838,12 @@
   // Clinic settings (Script settings > Clinic settings; core's UPC.settings), with the defaults if core is older.
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const TASK_FOR = () => rule('remittances.taskFor', 'Carl Healy');
+  // Who may move excesses and apply deposits (CH, 27 Nov 2026: permissions in Clinic settings, not names in the code).
+  const may = (k) => !(window.UPC && UPC.settings && UPC.settings.def(k)) || UPC.settings.forMe(k);
+  const canMove = () => may('remittances.canMove');
+  const canApply = () => may('remittances.canApply');
+  const me = () => (UPC.user && UPC.user.name ? UPC.user.name([]) : '') || '';
+  const byWhom = (t) => t + (me() ? ' by ' + me() : '');
   const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const todayLabel = () => { const d = new Date(); return String(d.getDate()).padStart(2, '0') + '-' + MON3[d.getMonth()] + '-' + d.getFullYear(); };
 
@@ -885,19 +925,27 @@
   // Files the remittance on the insurer's profile: once, under its name. The same file filed before gets its details
   // brought up to date (keeping any deposit note); a different file under that name is left, this one filed as well,
   // and CH gets a task.
+  // Its history follows the details in the comment ("; read 07-Dec-2026 by Wendy Pritchard; excess moved ...; deposit
+  // ..."), and is kept when the details are brought up to date.
   async function fileMaster(orgId, say) {
     const ref = state.remit.reference, named = identity(), comments = masterComment();
+    const filed = (id) => { state.org = String(orgId); state.fileId = id ? String(id) : null; state.filed = true; };
     const found = await UPC.orgFiles.find(orgId, (d) => d.title === named || d.title === oldTitle() || (!!ref && d.comments.includes('Insurer reference ' + ref)), ref || oldTitle());
-    if (!found.length) { await UPC.orgFiles.attach(orgId, state.file, { title: named, comments }); say('Filed the remittance on the ' + (state.remit.insurer || 'insurer') + ' profile.'); return; }
+    if (!found.length) {
+      filed(await UPC.orgFiles.attach(orgId, state.file, { title: named, comments: comments + byWhom('; read ' + todayLabel()) }));
+      say('Filed the remittance on the ' + (state.remit.insurer || 'insurer') + ' profile.');
+      return;
+    }
     let same = null;
     for (const f of found) { try { if (f.fileUrl && await UPC.files.sameFile(f.fileUrl, state.file)) { same = f; break; } } catch (e) { /* compared below as different */ } }
     if (same) {
-      const kept = (same.comments.match(/; deposit .*$/) || [''])[0];
+      const kept = (same.comments.match(/; (?:read|excess moved|deposit) .*$/) || [''])[0];
       if (same.title === named && same.comments.startsWith(comments)) say('The remittance is already filed on the profile.');
       else { await UPC.orgFiles.update(same.id, { title: named, comments: comments + kept }); say('Brought the remittance filed on the profile up to date.'); }
+      filed(same.id);
       return;
     }
-    await UPC.orgFiles.attach(orgId, state.file, { title: named, comments });
+    filed(await UPC.orgFiles.attach(orgId, state.file, { title: named, comments: comments + byWhom('; read ' + todayLabel()) }));
     say('The profile already has a different file under this remittance\'s name: filed this one as well. Check the other one.', true);
     await orgTask(orgId, 'Check the remittance filed as ' + found[0].title, ['Remittances found a different file under the name of the ' + named + ' on this profile, and filed this remittance as well.', 'If the other file is the wrong document, delete it.']).catch(() => {});
   }
@@ -911,7 +959,7 @@
     if (!orgs.size) for (const x of list) { try { const inv = await UPC.invoice.fetch(x.invoiceId); if (inv.billToOrgId) orgs.add(inv.billToOrgId); } catch (e) { /* below */ } }
     if (orgs.size !== 1) { say('The invoices are billed to ' + (orgs.size ? 'different profiles' : 'no profile Remittances can see') + ', so the payment is left to record by hand.', true); return; }
     const orgId = [...orgs][0], who = state.remit.insurer || 'insurer';
-    if (state.attach !== false) { try { await fileMaster(orgId, say); } catch (e) { say('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+    if (!state.filed) { try { await fileMaster(orgId, say); } catch (e) { say('Could not file the remittance on the profile: ' + (e.message || e), true); } }
     const now = [];
     for (const x of list) now.push({ x, out: (await UPC.invoice.fetch(x.invoiceId)).outstanding });
     if (now.every((n) => n.out === 0)) { say('The invoices are paid already.'); return; }
@@ -958,10 +1006,11 @@
       return;
     }
     say('Applied the deposit to ' + list.map((x) => x.item.invoice).join(', ') + '.');
+    state.hist.push('Deposit ' + fmt(total) + ' (bank ' + dep.date + ') applied');
     const w = remStore().get('awaiting', {}); delete w[identity()]; remStore().set('awaiting', w);
     noteDone(list[0].invoiceId);
     // Every copy of the remittance says which deposit paid it.
-    const text = 'deposit ' + fmt(total) + ' from the bank ' + dep.date + ', applied ' + todayLabel();
+    const text = byWhom('deposit ' + fmt(total) + ' from the bank ' + dep.date + ', applied ' + todayLabel());
     for (const x of attachable()) {
       try {
         const inv = await UPC.invoice.fetch(x.invoiceId);
@@ -1003,99 +1052,32 @@
     }
   }
 
-  async function apply() {
-    const list = state.results.filter((x) => x.status === 'fix' && x.selected !== false);
-    const resumes = state.results.filter((x) => x.status === 'resume' && x.selected !== false);
-    if (state.busy || state.applied) return;
-    if (resumes.length) { await finishResumes(resumes); return; }
-    if (!list.length && (state.attach === false || !attachable().length)) return;
-    // Excess fixes ask first; attaching alone is what the button says it does.
-    if (list.length && !(await confirmApply(list))) return;
-    state.busy = true;
-    const run = state.run = UPC.ui.run.start(list.length + (state.attach !== false ? attachable().length : 0));
-    const say = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
-    for (const x of list) {
-      if (list.indexOf(x) > 0) UPC.ui.run.tick(run);
-      say(x.item.invoice + ':');
-      const moved = {};   // per patient invoice: { number, lines, owes }
-      const doneMoves = [];   // this invoice's fees moved so far, to put back if a later one fails
-      try {
-        for (const c of x.changes) {
-          const plan = await UPC.rebate.plan(x.invoiceId, c.lineId, c.to);
-          const res = await UPC.rebate.apply(plan, (t) => say('  ' + t));
-          doneMoves.push({ c, plan, res });
-          const m = moved[plan.patientInvoiceId] || (moved[plan.patientInvoiceId] = { number: plan.patientNumber, lines: [], owes: null });
-          m.lines.push((plan.patientDate || plan.date) + ' ' + fmt(c.from - c.to) + ' (' + (state.remit.insurer || 'insurer') + ' paid ' + fmt(c.to) + ')');
-          if (res && res.patientOutstanding !== null && res.patientOutstanding !== undefined) m.owes = res.patientOutstanding;
-        }
-        x.status = 'done';
-        x.message = 'Moved ' + fmt(x.shortfall) + ' to the patient.';
-        // A task for CH to bill the patient (CH, 9 Nov 2026: always assigned to him, due today).
-        for (const id of Object.keys(moved)) {
-          const m = moved[id];
-          const remit = (state.remit.insurer || 'Insurer') + ' remittance' + (state.remit.date ? ' ' + state.remit.date : '') + (state.remit.reference ? ', ref ' + state.remit.reference : '');
-          try {
-            const added = await UPC.tasks.addToInvoice(id, {
-              title: 'Bill excess: ' + m.number + ' (' + remit + ')', assignee: TASK_FOR(), priority: 2, due: todayLabel(),
-              by: 'Remittances', comment: [(m.owes !== null ? 'Patient owes ' + fmt(m.owes) + ' on ' + m.number : ''), 'Moved to the patient: ' + m.lines.join(', '), 'From the ' + remit],
-            });
-            say('  ' + (added ? 'Task added for ' + TASK_FOR() + ' to bill the patient on ' + m.number + '.' : 'A task to bill the patient is already on ' + m.number + '.'));
-          } catch (e) {
-            say('  The excess is moved, but the task to bill the patient was not added (' + (e.message || e) + '). Add it on ' + m.number + ' by hand.', true);
-          }
-        }
-      } catch (e) {
-        // All or nothing for each invoice (CH, 12 Nov 2026): the fee that failed was put back by the core library;
-        // the fees already moved on this invoice are moved back too, newest first. Then a task for CH.
-        const failed = e.message || String(e);
-        const left = e.undone === false ? [failed] : [];
-        for (const d of doneMoves.slice().reverse()) {
-          try {
-            say('  Moving the ' + (d.plan.patientDate || d.plan.date) + ' fee back to ' + fmt(d.c.from) + ' on ' + x.item.invoice);
-            const back = await UPC.rebate.plan(x.invoiceId, d.res.newLineId, d.c.from);
-            await UPC.rebate.apply(back, (t) => say('    ' + t));
-          } catch (u) {
-            left.push('the ' + (d.plan.patientDate || d.plan.date) + ' fee is still at ' + fmt(d.c.to) + ' on ' + x.item.invoice + ' (should be ' + fmt(d.c.from) + '; ' + (u.message || u) + ')');
-          }
-        }
-        const putBack = !left.length;
-        x.status = 'failed';
-        x.error = failed.replace(/ Everything was put back as it was\.$/, '') + (putBack ? ' Everything on ' + x.item.invoice + ' was put back as it was.' : ' Not everything could be put back: see the task on ' + x.item.invoice + '.');
-        say(x.item.invoice + ' stopped: ' + x.error, true);
-        try {
-          await UPC.tasks.addToInvoice(x.invoiceId, {
-            title: 'Remittances stopped on ' + x.item.invoice + ': please check', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
-            comment: ['Moving the excess (' + fmt(x.shortfall) + ') stopped: ' + failed,
-              putBack ? 'Everything was put back as it was before Remittances started on this invoice.' : 'Not put back: ' + left.join('; '),
-              'From the ' + (state.remit.insurer || 'insurer') + ' remittance' + (state.remit.date ? ' ' + state.remit.date : '') + (state.remit.reference ? ', ref ' + state.remit.reference : '')],
-          });
-          say('  Task added for ' + TASK_FOR() + ' on ' + x.item.invoice + '.');
-        } catch (te) { say('  The task could not be added (' + (te.message || te) + '). Please note this one by hand.', true); }
-      }
-    }
-    // A fixed comment Bank statement reads (CH, 11 and 12 Nov 2026): the reference (Bupa's BACS reference is the bank
-    // reference), the payment date (the money usually reaches the bank about 2 days later), the remittance total, and
-    // what was billed and paid on this invoice. "Insurer reference 2662551; payment date 28-Oct-2026; remittance total
-    // £ 216.00 over 3 invoices; this invoice billed £ 170.00, paid £ 136.00; invoices UPC-38023, UPC-37981, UPC-37990".
-    const remitComment = (x) => {
-      const n = attachable().length, paid = state.remit.totals && state.remit.totals.paid;
-      const it = x.item;
-      const thisPaid = it.insurerTotal !== undefined && it.insurerTotal !== null ? it.insurerTotal : it.paid;
-      // What the insurer was billed: the remittance's figure (after any correction), as Halaxy's total is lower once the
-      // excess has been moved.
-      const billed = typeof it.claimed === 'number' ? it.claimed : x.halaxyTotal;
-      return [state.remit.reference ? 'Insurer reference ' + state.remit.reference : '',
-        state.remit.date ? 'payment date ' + isoLabel(state.remit.date) : '',
-        (typeof paid === 'number' ? 'remittance total ' + fmt(paid) : 'remittance') + ' over ' + n + ' invoice' + (n === 1 ? '' : 's'),
-        typeof billed === 'number' && typeof thisPaid === 'number' ? 'this invoice billed ' + fmt(billed) + ', paid ' + fmt(thisPaid) : '',
-        // Every invoice the remittance covers (CH, 12 Nov 2026), so Bank statement can gather the whole remittance from
-        // any one of them.
-        'invoices ' + attachable().map((y) => y.item.invoice).join(', ')]
-        .filter(Boolean).join('; ').replace(/^r/, 'R').replace(/^p/, 'P');
-    };
-    if (list.length) UPC.ui.run.tick(run);
-    const orgs = new Set();   // the profiles the invoices are billed to (one, normally: the insurer's)
-    if (state.attach !== false) {
+  // A fixed comment Bank statement reads (CH, 11 and 12 Nov 2026): the reference (Bupa's BACS reference is the bank
+  // reference), the payment date (the money usually reaches the bank about 2 days later), the remittance total, and
+  // what was billed and paid on this invoice. "Insurer reference 2662551; payment date 28-Oct-2026; remittance total
+  // £ 216.00 over 3 invoices; this invoice billed £ 170.00, paid £ 136.00; invoices UPC-38023, UPC-37981, UPC-37990".
+  const remitComment = (x) => {
+    const n = attachable().length, paid = state.remit.totals && state.remit.totals.paid;
+    const it = x.item;
+    const thisPaid = it.insurerTotal !== undefined && it.insurerTotal !== null ? it.insurerTotal : it.paid;
+    // What the insurer was billed: the remittance's figure (after any correction), as Halaxy's total is lower once the
+    // excess has been moved.
+    const billed = typeof it.claimed === 'number' ? it.claimed : x.halaxyTotal;
+    return [state.remit.reference ? 'Insurer reference ' + state.remit.reference : '',
+      state.remit.date ? 'payment date ' + isoLabel(state.remit.date) : '',
+      (typeof paid === 'number' ? 'remittance total ' + fmt(paid) : 'remittance') + ' over ' + n + ' invoice' + (n === 1 ? '' : 's'),
+      typeof billed === 'number' && typeof thisPaid === 'number' ? 'this invoice billed ' + fmt(billed) + ', paid ' + fmt(thisPaid) : '',
+      // Every invoice the remittance covers (CH, 12 Nov 2026), so Bank statement can gather the whole remittance from
+      // any one of them.
+      'invoices ' + attachable().map((y) => y.item.invoice).join(', ')]
+      .filter(Boolean).join('; ').replace(/^r/, 'R').replace(/^p/, 'P');
+  };
+
+  // Attaches the remittance to every matched invoice (the ones it is already on are left as they are) and returns the
+  // profiles the invoices are billed to (one, normally: the insurer's).
+  async function attachAll(say, run) {
+    const orgs = new Set();
+    {
       const title = oldTitle(), named = identity();
       const dateName = state.remit.date ? state.remit.date + '.pdf' : '';
       for (const x of attachable()) {
@@ -1139,14 +1121,284 @@
         UPC.ui.run.tick(run);
       }
     }
+    state.attached = true;
+    return orgs;
+  }
+
+  async function apply() {
+    const list = state.results.filter((x) => x.status === 'fix' && x.selected !== false);
+    const resumes = state.results.filter((x) => x.status === 'resume' && x.selected !== false);
+    if (state.busy || state.applied) return;
+    if (resumes.length) { if (canMove()) await finishResumes(resumes); return; }
+    if (list.length && !canMove()) return;
+    if (!list.length && !attachable().length) return;
+    // Excess fixes ask first; attaching alone, or applying the deposit, is what the button says it does (the deposit
+    // itself asks before it is applied).
+    if (list.length && !(await confirmApply(list))) return;
+    state.busy = true;
+    state.hist = [];
+    const run = state.run = UPC.ui.run.start(list.length + attachable().length);
+    const say = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
+    for (const x of list) {
+      if (list.indexOf(x) > 0) UPC.ui.run.tick(run);
+      say(x.item.invoice + ':');
+      const moved = {};   // per patient invoice: { number, lines, owes }
+      const doneMoves = [];   // this invoice's fees moved so far, to put back if a later one fails
+      try {
+        for (const c of x.changes) {
+          const plan = await UPC.rebate.plan(x.invoiceId, c.lineId, c.to);
+          const res = await UPC.rebate.apply(plan, (t) => say('  ' + t));
+          doneMoves.push({ c, plan, res });
+          const m = moved[plan.patientInvoiceId] || (moved[plan.patientInvoiceId] = { number: plan.patientNumber, lines: [], owes: null });
+          m.lines.push((plan.patientDate || plan.date) + ' ' + fmt(c.from - c.to) + ' (' + (state.remit.insurer || 'insurer') + ' paid ' + fmt(c.to) + ')');
+          if (res && res.patientOutstanding !== null && res.patientOutstanding !== undefined) m.owes = res.patientOutstanding;
+        }
+        x.status = 'done';
+        x.message = 'Moved ' + fmt(x.shortfall) + ' to the patient.';
+        x.movedTo = Object.keys(moved).map((id) => ({ n: moved[id].number, id: String(id) }));
+        state.hist.push('Excess ' + fmt(x.shortfall) + ' on ' + x.item.invoice + ' moved to ' + x.movedTo.map((m) => m.n).join(', '));
+        // A task for CH to bill the patient (CH, 9 Nov 2026: always assigned to him, due today).
+        for (const id of Object.keys(moved)) {
+          const m = moved[id];
+          const remit = (state.remit.insurer || 'Insurer') + ' remittance' + (state.remit.date ? ' ' + state.remit.date : '') + (state.remit.reference ? ', ref ' + state.remit.reference : '');
+          try {
+            const added = await UPC.tasks.addToInvoice(id, {
+              title: 'Bill excess: ' + m.number + ' (' + remit + ')', assignee: TASK_FOR(), priority: 2, due: todayLabel(),
+              by: 'Remittances', comment: [(m.owes !== null ? 'Patient owes ' + fmt(m.owes) + ' on ' + m.number : ''), 'Moved to the patient: ' + m.lines.join(', '), 'From the ' + remit],
+            });
+            say('  ' + (added ? 'Task added for ' + TASK_FOR() + ' to bill the patient on ' + m.number + '.' : 'A task to bill the patient is already on ' + m.number + '.'));
+          } catch (e) {
+            say('  The excess is moved, but the task to bill the patient was not added (' + (e.message || e) + '). Add it on ' + m.number + ' by hand.', true);
+          }
+        }
+      } catch (e) {
+        // All or nothing for each invoice (CH, 12 Nov 2026): the fee that failed was put back by the core library;
+        // the fees already moved on this invoice are moved back too, newest first. Then a task for CH.
+        const failed = e.message || String(e);
+        const left = e.undone === false ? [failed] : [];
+        for (const d of doneMoves.slice().reverse()) {
+          try {
+            say('  Moving the ' + (d.plan.patientDate || d.plan.date) + ' fee back to ' + fmt(d.c.from) + ' on ' + x.item.invoice);
+            const back = await UPC.rebate.plan(x.invoiceId, d.res.newLineId, d.c.from);
+            await UPC.rebate.apply(back, (t) => say('    ' + t));
+          } catch (u) {
+            left.push('the ' + (d.plan.patientDate || d.plan.date) + ' fee is still at ' + fmt(d.c.to) + ' on ' + x.item.invoice + ' (should be ' + fmt(d.c.from) + '; ' + (u.message || u) + ')');
+          }
+        }
+        const putBack = !left.length;
+        x.status = 'failed';
+        x.error = failed.replace(/ Everything was put back as it was\.$/, '') + (putBack ? ' Everything on ' + x.item.invoice + ' was put back as it was.' : ' Not everything could be put back: see the task on ' + x.item.invoice + '.');
+        say(x.item.invoice + ' stopped: ' + x.error, true);
+        try {
+          await UPC.tasks.addToInvoice(x.invoiceId, {
+            title: 'Remittances stopped on ' + x.item.invoice + ': please check', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
+            comment: ['Moving the excess (' + fmt(x.shortfall) + ') stopped: ' + failed,
+              putBack ? 'Everything was put back as it was before Remittances started on this invoice.' : 'Not put back: ' + left.join('; '),
+              'From the ' + (state.remit.insurer || 'insurer') + ' remittance' + (state.remit.date ? ' ' + state.remit.date : '') + (state.remit.reference ? ', ref ' + state.remit.reference : '')],
+          });
+          say('  Task added for ' + TASK_FOR() + ' on ' + x.item.invoice + '.');
+        } catch (te) { say('  The task could not be added (' + (te.message || te) + '). Please note this one by hand.', true); }
+      }
+    }
+    if (list.length) UPC.ui.run.tick(run);
+    const orgs = await attachAll(say, run);
     // The money (CH, 13 Nov 2026): the master copy on the insurer's profile, then the deposit from the bank applied.
     try { await settle(orgs, say); }
     catch (e) { say('Stopped while settling the payment: ' + (e.message || e), true); }
+    // Each excess moved, on the copy filed on the profile too.
+    const movedNow = state.hist.filter((h) => /^Excess /.test(h));
+    if (movedNow.length && state.fileId) {
+      try { await UPC.orgFiles.update(state.fileId, { append: byWhom(movedNow.map((h) => h.replace(/^Excess £ [\d,.]+ on (\S+) moved to /, 'excess moved $1 to ')).join('; ') + ' ' + todayLabel()) }); }
+      catch (e) { say('The excess is moved, but the remittance on the profile does not say so yet (' + (e.message || e) + ').', true); }
+    }
+    await keep(say);
     UPC.ui.run.end(run, 'Finished. Open the invoices to check.');
     state.busy = false;
     state.applied = true;   // load the remittance again to run it again
     if (UPC.deposits.flushOrgs) UPC.deposits.flushOrgs().catch(() => {});   // the insurer profiles seen, for every PC
     render();
+    refresh().catch((e) => console.warn('[UPC remittances] list', e));
+  }
+
+  // ================================================================== the list (CH, 7 Dec 2026)
+  //
+  // Every remittance read stays listed until it is settled (CH: "an action shows as outstanding until an invoice is
+  // marked as fully settled"). Kept for every PC in the shared list "Remittances" (core's sharedResult: one Admin Note
+  // on UPC scripts (settings)), as { v, at, checked, items: { <its name>: record } }, a record being
+  // { key, insurer, date, ref, total, org, file, inv: [{ n, id, paid, fix, check }], moved: { <insurer invoice>: [{ n, id }] },
+  //   hist: [[ms, who, what]], state: { code, note, at }, settled: ms }.
+  // Where it stands comes from Halaxy's Unpaid Invoices report (one request) and, for remittances whose invoices are
+  // still unpaid, the insurer profile's deposits: settled once the insurer invoices and the patient invoices its excess
+  // went to are all paid. Settled ones are listed for 90 days.
+  const REG_V = 1, KEEP_SETTLED = 90 * DAY, STALE = 3 * 3600e3;
+  const view = { checking: false, error: '' };
+  const regStore = () => UPC.storage('upc-remit-reg:');
+  const reg = () => UPC.sharedResult('Remittances');
+  const cachedReg = () => { const r = regStore().get('result', null); return r && r.v === REG_V && r.items ? r : { v: REG_V, at: 0, checked: 0, items: {} }; };
+  async function freshReg(maxAge) { await reg().pull(regStore(), maxAge || 0); return cachedReg(); }
+  // Reads the list as it is now, changes it and shares it. Nothing is written when it can't be read.
+  async function change(fn) {
+    const r = await freshReg(0);
+    fn(r);
+    Object.keys(r.items).forEach((k) => { const x = r.items[k]; if (x.settled && Date.now() - x.settled > KEEP_SETTLED) delete r.items[k]; });
+    r.at = Date.now();
+    await reg().push(r);
+    regStore().set('result', r);
+    paintBadge();
+    return r;
+  }
+
+  // This remittance into the list, with what was done to it now (state.hist), by whom.
+  async function keep(say) {
+    if (!state.remit || !state.remit.insurer || !state.attached) return;
+    const key = identity(), who = me() || 'UPC scripts', now = Date.now(), done = (state.hist || []).slice();
+    try {
+      await change((r) => {
+        const was = r.items[key];
+        const x = was || { key, insurer: state.remit.insurer, date: state.remit.date || '', ref: state.remit.reference || '', total: remitTotal(), moved: {}, hist: [] };
+        if (state.org) x.org = state.org;
+        if (state.fileId) x.file = state.fileId;
+        x.inv = attachable().map((y) => ({ n: y.item.invoice, id: String(y.invoiceId), paid: typeof paidOn(y) === 'number' ? paidOn(y) : null,
+          fix: y.status === 'fix' || y.status === 'resume' ? (y.shortfall || 0) : 0, check: ['manual', 'check', 'failed'].includes(y.status) }));
+        x.moved = x.moved || {};
+        attachable().forEach((y) => { if (y.movedTo && y.movedTo.length) x.moved[y.item.invoice] = y.movedTo; });
+        if (!was) x.hist.push([now, who, 'Read']);
+        done.forEach((h) => x.hist.push([now, who, h]));
+        x.hist = x.hist.slice(-20);
+        if (x.state) x.state.at = 0;   // worked out again on the next check
+        r.items[key] = x;
+      });
+      state.hist = [];
+    } catch (e) { say('The list of remittances could not be updated (' + (e.message || e) + ').', true); }
+  }
+
+  // Where each remittance still open stands. Shared, so every PC shows it without checking again.
+  let refreshing = null;
+  function refresh() {
+    if (!refreshing) refreshing = checkAll().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  async function checkAll() {
+    if (UPC.http.pausedFor() > 0) return;
+    view.checking = true; view.error = '';
+    if (state.unmount && !state.busy) render();
+    try {
+      const snap = await freshReg(0);
+      if (!Object.keys(snap.items).length) return;
+      const open = Object.values(snap.items).filter((x) => !x.settled);
+      const states = {};
+      if (open.length) {
+        const first = Math.min(...open.map((x) => UPC.parseDay(x.date) || Date.now()));
+        const unpaid = new Set();
+        (await UPC.reports.unpaidLines(UPC.dayLabel(first - 540 * DAY))).forEach((l) => { if (l.invoiceId) unpaid.add(String(l.invoiceId)); });
+        const deps = {};
+        for (const x of open) {
+          const owed = x.inv.filter((i) => unpaid.has(String(i.id)));
+          const moved = x.moved || {};
+          const pats = [].concat(...Object.values(moved)).filter((p) => unpaid.has(String(p.id)));
+          const toMove = owed.filter((i) => i.fix > 0 && !moved[i.n]);
+          const toCheck = owed.filter((i) => i.check);
+          let st;
+          if (toMove.length) st = { code: 'move', note: toMove.map((i) => i.n + ' ' + fmt(i.fix)).join(', ') };
+          else if (toCheck.length) st = { code: 'check', note: toCheck.map((i) => i.n).join(', ') };
+          else if (owed.length) {
+            let ready = false;
+            if (x.org && typeof x.total === 'number') {
+              try { if (!deps[x.org]) deps[x.org] = await UPC.deposits.list(x.org); ready = deps[x.org].some((d) => d.amount === x.total && d.balance === x.total); }
+              catch (e) { /* counted as not in the bank */ }
+            }
+            st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' on the profile' } : { code: 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' };
+          } else if (pats.length) st = { code: 'patient', note: pats.map((p) => p.n).join(', ') };
+          else st = { code: 'settled', note: '' };
+          st.at = Date.now();
+          states[x.key] = st;
+        }
+      }
+      await change((r) => {
+        r.checked = Date.now();
+        Object.keys(states).forEach((k) => {
+          const x = r.items[k];
+          if (!x || x.settled) return;
+          x.state = states[k];
+          if (states[k].code === 'settled') { x.settled = Date.now(); x.hist.push([Date.now(), 'UPC scripts', 'Settled']); }
+        });
+      });
+    } catch (e) {
+      view.error = 'Could not check the remittances: ' + (e.message || e) + '. Try Check Now again later.';
+      throw e;
+    } finally {
+      view.checking = false;
+      if (state.unmount && !state.busy) render();
+    }
+  }
+
+  // What counts for the signed-in person: excesses and invoices to check for whoever may move excesses; deposits ready
+  // for whoever may apply them. The rest is waiting.
+  const myCodes = () => [].concat(canMove() ? ['move', 'check'] : [], canApply() ? ['deposit'] : []);
+  const forMe = (r) => { const c = myCodes(); return Object.values(r.items).filter((x) => !x.settled && x.state && c.includes(x.state.code)); };
+  const STATUS = { move: ['Excess to move', 'warn'], check: ['Check', 'err'], deposit: ['Deposit ready', 'info'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], settled: ['Settled', 'ok'] };
+  function rowHtml(x) {
+    const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
+    const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
+    const hist = (x.hist || []).map((h) => esc(UPC.dayLabel(h[0]) + ' ' + h[2] + (h[1] && h[1] !== 'UPC scripts' ? ' by ' + h[1] : ''))).join('<br>');
+    return '<tr><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
+      '<td class="number">' + (typeof x.total === 'number' ? fmt(x.total) : '') + '</td><td>' + invs + '</td>' +
+      '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled ? ' ' + esc(x.state.note) : '') + '</td>' +
+      '<td class="text-muted">' + hist + '</td>' +
+      '<td>' + (x.file ? '<button type="button" class="btn btn-outline-primary-light" data-act="open" data-key="' + esc(x.key) + '">Open</button>' : '') + '</td></tr>';
+  }
+  function listHtml(r) {
+    const all = Object.values(r.items).sort((a, b) => String(a.date).localeCompare(String(b.date)));   // oldest first
+    const mine = forMe(r);
+    const waiting = all.filter((x) => !x.settled && !mine.includes(x));
+    const settled = all.filter((x) => x.settled).sort((a, b) => b.settled - a.settled);
+    const table = (id, rows) => '<div class="table-responsive-sm"><table class="table table-striped table-bordered w-100 m-0" data-upc-list="' + id + '"><thead><tr>' +
+      '<th>Insurer</th><th>Payment Date</th><th>Reference</th><th class="number">Total</th><th>Invoices</th><th>Status</th><th>History</th><th></th></tr></thead><tbody>' +
+      rows.map(rowHtml).join('') + '</tbody></table></div>';
+    const card = UPC.ui.page.card;
+    return '<div class="upc-rem-list">' + card('For You', mine.length, '', table('remit-mine', mine)) + card('Waiting', waiting.length, '', table('remit-waiting', waiting)) +
+      (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
+  }
+
+  // The remittance filed on the insurer's profile, read again here.
+  async function openSaved(key) {
+    const x = cachedReg().items[key];
+    if (!x || !x.file || state.busy) return;
+    window.scrollTo(0, 0);
+    status('Opening the remittance...');
+    try {
+      const d = await UPC.orgFiles.details(x.file);
+      if (!d.fileUrl) throw new Error('the profile does not show its file');
+      const res = await UPC.http.fetch(d.fileUrl, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Halaxy returned ' + res.status);
+      await handleFile(new File([await res.blob()], (d.title || x.key) + '.pdf', { type: 'application/pdf' }));
+    } catch (e) { status('Could not open the remittance (' + (e.message || e) + '). Open it from the ' + x.insurer + ' profile instead.'); }
+  }
+
+  // The menu's count: remittances for the signed-in person (from the shared list; no requests).
+  function paintBadge() {
+    const a = document.querySelector('a.' + MENU_CLS);
+    if (!a || !window.UPC) return;
+    const n = forMe(cachedReg()).length;
+    let b = a.querySelector('.upc-remit-badge');
+    if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'upc-remit-badge'; a.appendChild(b); }
+    const text = n > 99 ? '99+' : String(n);
+    if (b.textContent !== text) b.textContent = text;
+    const title = n + ' remittance' + (n === 1 ? '' : 's') + ' to act on';
+    if (b.title !== title) b.title = title;
+  }
+  // In the background (visible tab, working hours, someone about): the shared list read every 30 minutes for the
+  // count, and checked for the clinic every 3 hours by one PC while any remittance is open.
+  async function background() {
+    paintBadge();
+    if (!UPC.background || !UPC.background.ok() || state.busy) return;
+    try { await freshReg(30 * 60e3); } catch (e) { return; }
+    paintBadge();
+    const r = cachedReg();
+    if (!Object.values(r.items).some((x) => !x.settled) || Date.now() - (r.checked || 0) < STALE) return;
+    try { if (!(await reg().claim())) return; } catch (e) { return; }
+    try { await refresh(); } catch (e) { reg().release(); }
   }
 
   function bind() {
@@ -1156,6 +1408,8 @@
       if (act && act.dataset.act === 'apply') apply();
       if (act && act.dataset.act === 'recheck') recheck(+act.dataset.i);
       if (act && act.dataset.act === 'addline') addLine();
+      if (act && act.dataset.act === 'check') refresh().catch(() => {});
+      if (act && act.dataset.act === 'open') openSaved(act.dataset.key);
     });
     sh.addEventListener('keydown', (e) => {
       if (e.target.classList && e.target.classList.contains('upc-rem-drop') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('.upc-rem-drop input').click(); }
@@ -1168,7 +1422,6 @@
       const t = e.target;
       if (t.type === 'file') handleFile(t.files[0]);
       else if (t.dataset.i) { state.results[+t.dataset.i].selected = t.checked; render(); }
-      else if (t.dataset.act === 'attach') { state.attach = t.checked; }
     });
     sh.addEventListener('dragover', (e) => { if (e.target.closest('.upc-rem-drop')) { e.preventDefault(); e.target.closest('.upc-rem-drop').classList.add('on'); } });
     sh.addEventListener('dragleave', (e) => { const d = e.target.closest('.upc-rem-drop'); if (d) d.classList.remove('on'); });
@@ -1187,6 +1440,12 @@
     bind();
     render();
     state.unmount = UPC.ui.mountPage('Remittances', root, MENU_CLS);
+    // The list as every PC sees it, checked again when the last check is over 10 minutes old.
+    freshReg(60e3).catch(() => {}).then(() => {
+      if (!state.unmount) return;
+      if (!state.busy) render();
+      if (Date.now() - (cachedReg().checked || 0) > 10 * 60e3 && Object.keys(cachedReg().items).length) refresh().catch(() => {});
+    });
     // Payments still not in the bank, and deposits still not applied, 10 days on: tasks (once a day).
     lingering().catch(() => {});
     UPC.deposits.lingering({ days: LINGER_DAYS(), assignee: TASK_FOR(), by: 'Remittances' }).catch(() => {});
@@ -1249,6 +1508,8 @@
     route();
     decorateInvoice();
     setInterval(decorateInvoice, 2000);   // Halaxy redraws the attachments after changes (DOM only, no requests)
+    setInterval(paintBadge, 5000);   // Halaxy redraws the menu (DOM only)
+    setTimeout(() => { background(); setInterval(background, 5 * 60e3); }, 20000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
