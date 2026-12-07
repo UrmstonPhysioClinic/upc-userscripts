@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.98
+// @version      0.1.99
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.98';
+  const VERSION = '0.1.99';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -654,7 +654,85 @@
     if (f2.total !== funder.total || p2.pending.length) throw new UPCError(f2.number + ' shows ' + money.fmt(f2.total) + ' (was ' + money.fmt(funder.total) + ')' + (p2.pending.length ? ' and ' + p2.number + ' still has an amount waiting to bill' : '') + '.');
   }
 
-  const rebate = { plan: planMove, apply: applyMove, resume: resumeMove };
+  // Moves part of an excess back from the patient to the insurer (CH, 7 Dec 2026: the insurer charged the patient the
+  // wrong excess and corrects it on a later remittance; the patient hasn't paid it). The opposite of a move, without
+  // touching the line the insurer has already paid: the patient fee's rebate is raised by `amount`, and Halaxy's amount
+  // waiting to bill is billed to the same insurer invoice as a new line with the fee's date (that invoice set Active
+  // for the change if it was Issued). opts: { amount (pence), date (the fee's date, dd-Mon-yyyy, if known) }.
+  // Refused, with nothing changed, when the patient invoice owes less than the amount (something was paid). A step
+  // refused after a change puts everything back (error.undone as for a move).
+  async function moveBack(funderInvoiceId, patientInvoiceId, opts, say) {
+    opts = opts || {}; say = say || (() => {});
+    const amount = opts.amount;
+    if (!(amount > 0)) throw new UPCError('The amount to move back is not a valid amount.');
+    const funder = await invoice.fetch(funderInvoiceId);
+    const p = await invoice.fetch(patientInvoiceId);
+    if (p.pending.length) throw new UPCError(p.number + ' already has an amount waiting to be billed to a funder. Nothing was changed.');
+    if (p.outstanding === null || p.outstanding < amount) throw new UPCError(p.number + ' owes ' + money.fmt(p.outstanding || 0) + ', less than ' + money.fmt(amount) + ', so the patient may have paid. Nothing was changed.');
+    // The patient fee: one billed to this insurer invoice whose patient share covers the amount (on the date given).
+    const billed = funder.lines.filter((l) => l.patientInvoiceId === String(patientInvoiceId));
+    const cands = [];
+    for (const pl of p.lines) {
+      if (opts.date && dayGap(pl.date, opts.date) > 2) continue;
+      if (!billed.some((fl) => fl.item === pl.item && dayGap(fl.date, pl.date) <= 2)) continue;
+      const f = Object.fromEntries(await lineForm(pl.lineId));
+      const fee = money.cents(f['form[amount]']), reb = money.cents(f['form[rebate]']);
+      if (fee !== null && reb !== null && fee - reb >= amount) cands.push({ line: pl, fee, rebate: reb });
+    }
+    if (cands.length !== 1) throw new UPCError(cands.length ? p.number + ' has more than one fee the patient pays ' + money.fmt(amount) + ' or more of. Move it back by hand.' : 'No fee on ' + p.number + ' billed to ' + funder.number + ' leaves the patient ' + money.fmt(amount) + ' or more. Nothing was changed.');
+    const c = cands[0];
+    return withActive(funderInvoiceId, funder.number, say, async () => {
+      let stage = 'start';
+      try {
+        say('Raising the rebate on the ' + c.line.date + ' fee to ' + money.fmt(c.rebate + amount));
+        stage = 'rebate';
+        await saveLineFields(c.line.lineId, { 'form[rebate]': money.plain(c.rebate + amount) }, 'Saving the new rebate');
+        say('Billing ' + money.fmt(amount) + ' to ' + funder.number);
+        await rebill(patientInvoiceId, funderInvoiceId, amount);
+        stage = 'rebilled';
+        let fAfter = await invoice.fetch(funderInvoiceId);
+        const known = new Set(funder.lines.map((l) => l.lineId));
+        const added = fAfter.lines.filter((l) => !known.has(l.lineId) && l.patientInvoiceId === String(patientInvoiceId));
+        if (added.length !== 1 || added[0].amount !== amount) throw new UPCError(funder.number + ' does not show one new ' + money.fmt(amount) + ' line.');
+        if (added[0].date !== c.line.date) {
+          say('Correcting the date Halaxy gave it: ' + added[0].date + ' to ' + c.line.date);
+          await invoice.setLineDate(added[0].lineId, c.line.date);
+          fAfter = await invoice.fetch(funderInvoiceId);
+        }
+        const pAfter = await invoice.fetch(patientInvoiceId);
+        if (fAfter.total !== funder.total + amount) throw new UPCError(fAfter.number + ' total is ' + money.fmt(fAfter.total) + ', expected ' + money.fmt(funder.total + amount) + '.');
+        if (pAfter.pending.length) throw new UPCError(pAfter.number + ' still has an amount waiting to bill.');
+        return { funderTotal: fAfter.total, funderOutstanding: fAfter.outstanding, patientOutstanding: pAfter.outstanding, newLineId: added[0].lineId, date: c.line.date };
+      } catch (e) {
+        const why = (e && e.message) || String(e);
+        if (stage === 'start') { const err = new UPCError(why + ' Nothing was changed.'); err.undone = true; throw err; }
+        say('Stopped (' + why + '). Putting ' + funder.number + ' and ' + p.number + ' back as they were...');
+        try {
+          if (stage === 'rebilled') {
+            const f = await invoice.fetch(funderInvoiceId);
+            const known = new Set(funder.lines.map((l) => l.lineId));
+            const added = f.lines.filter((l) => !known.has(l.lineId) && l.patientInvoiceId === String(patientInvoiceId));
+            if (added.length !== 1) throw new UPCError('Could not tell which line was billed to ' + f.number + '.');
+            say('  Taking the new line off again');
+            await revertLine(added[0].lineId);
+          }
+          say('  Setting the rebate back to ' + money.fmt(c.rebate));
+          await saveLineFields(c.line.lineId, { 'form[rebate]': money.plain(c.rebate) }, 'Putting the rebate back');
+          const f2 = await invoice.fetch(funderInvoiceId), p2 = await invoice.fetch(patientInvoiceId);
+          if (f2.total !== funder.total || p2.pending.length) throw new UPCError(f2.number + ' shows ' + money.fmt(f2.total) + ' (was ' + money.fmt(funder.total) + ')' + (p2.pending.length ? ' and ' + p2.number + ' has an amount waiting to bill' : '') + '.');
+        } catch (u) {
+          const err = new UPCError(why + ' Putting it back also failed: ' + ((u && u.message) || u) + ' Check ' + funder.number + ' (total should be ' + money.fmt(funder.total) + ') and ' + p.number + ' (the ' + c.line.date + ' fee\'s rebate should be ' + money.fmt(c.rebate) + ', with nothing waiting to bill).');
+          err.undone = false;
+          throw err;
+        }
+        const err = new UPCError(why + ' Everything was put back as it was.');
+        err.undone = true;
+        throw err;
+      }
+    });
+  }
+
+  const rebate = { plan: planMove, apply: applyMove, resume: resumeMove, back: moveBack };
 
   // ------------------------------------------------------------------ files
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## Remittances 0.6.0, Schedule excess 0.2.3, core 0.1.99, 7 Dec 2026 (beta)
+- Held excess (CH, 7 Dec 2026). For when the insurer charged the patient the wrong excess and the patient hasn't paid it:
+  - **Hold Excess:** in Accounts > Remittances, on a remittance whose excess the patient still owes. It takes effect at once, with Undo. The row shows "Excess held" (Waiting) and the history says who held it. If a card payment is already scheduled on that invoice, the page says to cancel it.
+  - **Schedule excess:** refuses a held excess ("This excess is held ... Release it in Accounts, Remittances first.").
+  - **Move Back** (whoever may move excesses, after one confirm with the amount): the patient fee's rebate is raised and the amount billed to the same insurer invoice as a new line with the fee's date. The line the insurer already paid isn't touched; an Issued invoice is set Active for the change and Issued again. Refused with nothing changed if the patient invoice owes less than the amount. A step refused part way is put back (a task if that fails). The hold clears, and the remittance then waits for the insurer's money as usual.
+  - **Reading a later remittance:** a line for that insurer invoice says "Excess on UPC-... held."
+  - **Release:** takes the hold off.
+- Core: `UPC.rebate.back` (moving part of an excess back to the insurer).
+- Not yet seen on a real corrected remittance: the corrected line is still shown as Check; its deposit is applied with Apply Payment once the excess is moved back.
+
 ## Unpaid private invoices 0.3.0 (was Old balances), Accounts 0.1.1, Health check 1.1.77, 7 Dec 2026 (beta)
 - Old balances becomes Unpaid private invoices (CH, 7 Dec 2026: "all unpaid, oldest first").
   - **What's listed:** every unpaid invoice billed to a patient, whatever its age, oldest first.

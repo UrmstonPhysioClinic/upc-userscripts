@@ -229,6 +229,15 @@ async def main():
             check(name + ': says so, changes nothing', want in text and S['calls'] == [] and not await pg.evaluate(DLG + ".querySelector('[data-a=go]')"), (text, S['calls']))
             await ctx.close()
 
+        # Held in Remittances (CH, 7 Dec 2026: the patient says the insurer charged the wrong excess): not scheduled
+        S = fresh()
+        ctx, pg, errors = await open_invoice(browser, 3001)
+        await pg.evaluate("localStorage.setItem('upc-remit-reg:result', JSON.stringify({ v: 1, at: Date.now(), checked: 0, items: { r: { key: 'r', held: { '3001': [Date.parse('2026-12-07T10:00:00Z'), 'Wendy Pritchard'] } } } }))")
+        text = await ask(pg)
+        check('held: says so, changes nothing', 'This excess is held (disputed with the insurer, 07-Dec-2026 by Wendy Pritchard). Release it in Accounts, Remittances first.' in text
+              and S['calls'] == [] and not await pg.evaluate(DLG + ".querySelector('[data-a=go]')"), (text, S['calls']))
+        await ctx.close()
+
         # A cancelled scheduled payment (Halaxy keeps the link, "Scheduled payment cancelled"): schedules again
         S = fresh(scheduled_at='cancelled')
         ctx, pg, errors = await open_invoice(browser, 3001)

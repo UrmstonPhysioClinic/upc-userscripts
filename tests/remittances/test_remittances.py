@@ -226,6 +226,10 @@ async def halaxy(route):
         for pend in owner['pending']:
             if pend['plineId'] == line['lineId']:
                 pend['amount'] = line['rebate']
+        # A rebate raised above what is billed: the difference waits to bill (moving an excess back)
+        billed = [(f['id'], l['amount']) for f in S['funders'].values() for l in f['lines'] if l['plineId'] == line['lineId']]
+        if billed and not any(pd['plineId'] == line['lineId'] for pd in owner['pending']) and line['rebate'] > sum(a for _, a in billed):
+            owner['pending'].append({'amount': line['rebate'] - sum(a for _, a in billed), 'plineId': line['lineId'], 'date': line['date'], 'fid': billed[0][0]})
         return await js({'status': 'REFRESH'})
     m = re.search(r'/invoice/line/(\d+)/remove$', path)
     if m:
@@ -776,6 +780,42 @@ async def main():
         badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")
         check('without permission to move excesses, only the deposit counts', badge == '1', badge)
         await pg.evaluate("UPC.settings.store.set('values', Object.assign({}, UPC.settings.store.get('values', {}), { 'remittances.canMove': 'everyone' }))")
+
+        # Held excess (CH, 7 Dec 2026): the insurer charged the patient the wrong excess; the patient hasn't paid it.
+        # Held from the list, then moved back to the insurer invoice when the insurer corrects it.
+        S['funders'][105] = {'id': 105, 'number': 'UPC-40005', 'status': 'issued', 'lines': [{'lineId': 2052, 'pid': 205, 'plineId': 2051, 'date': '06-Oct-2026', 'item': 'PHY', 'amount': 2400}]}
+        S['patients'][205] = {'id': 205, 'number': 'UPC-30005', 'pending': [], 'lines': [{'lineId': 2051, 'date': '06-Oct-2026', 'item': 'PHY', 'fee': 6000, 'rebate': 2400}]}
+        S.setdefault('paid', {})[105] = 2400
+        S['unpaid'] = [205]
+        S['statuses'] = []
+        F = {'key': 'F held 06', 'insurer': 'WPA', 'date': '2026-10-06', 'ref': '', 'total': 2400, 'org': '601', 'inv': [{'n': 'UPC-40005', 'id': '105', 'paid': 2400, 'fix': 0, 'check': False}],
+             'moved': {'UPC-40005': [{'n': 'UPC-30005', 'id': '205', 'f': '105', 'fees': [{'date': '06-Oct-2026', 'amount': 3600}]}]}, 'hist': [[0, 'Wendy Pritchard', 'Read']]}
+        await run(pg, "(f) => { const r = UPC.storage('upc-remit-reg:').get('result'); r.items[f.key] = f; r.checked = 0; r.at = Date.now(); return UPC.sharedResult('Remittances').push(r); }", F)
+        await pg.click('[data-upc-remittances] [data-act=check]')
+        row = "[...document.querySelectorAll('.upc-rem-list tbody tr')].find(r => r.innerText.includes('UPC-40005'))"
+        await until(pg, row + " && " + row + ".querySelector('[data-act=hold]')", timeout=60)
+        txt = await pg.evaluate(row + ".cells[5].innerText.replace(/\\s+/g, ' ')")
+        check('a moved excess still unpaid: Patient owes excess, with Hold Excess', txt == 'Patient owes excess UPC-30005', txt)
+        await pg.click(".upc-rem-list [data-act=hold][data-pid='205']")
+        await until(pg, row + " && " + row + ".querySelector('[data-act=back]') && !!document.querySelector('.upc-toast')", timeout=30)
+        got = await pg.evaluate("[" + row + ".cells[5].innerText.replace(/\\s+/g, ' '), " + row + ".cells[6].innerText, document.querySelector('.upc-toast').innerText, [..." + row + ".querySelectorAll('button')].map(b => b.textContent)]")
+        check('held at once, with Undo: Excess held, in the history, Release and Move Back', got[0] == 'Excess held UPC-30005' and 'Excess on UPC-30005 held (disputed with the insurer)' in got[1] and got[2].startswith('Held: UPC-30005.') and 'Undo' in got[2]
+              and got[3][-2:] == ['Release', 'Move Back'], got)
+        regnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html']), '').replace('&quot;', '"')
+        check('the hold is shared with every PC (Schedule excess reads it)', '"held":{"205":[' in regnote, regnote[-300:])
+        r = await run(pg, "UPC.rebate.back('105', '205', { amount: 9000 }).then(() => 'moved', (e) => e.message)")
+        check('moving back more than the patient owes is refused, nothing changed', 'owes £ 36.00, less than £ 90.00' in r and 'Nothing was changed' in r and S['patients'][205]['lines'][0]['rebate'] == 2400 and not S['statuses'], r)
+        await pg.click(".upc-rem-list [data-act=back][data-pid='205']")
+        await pg.wait_for_selector('[data-upc-rem-back]')
+        dlg = await pg.evaluate("[document.querySelector('[data-upc-rem-back]').innerText, document.querySelector('[data-upc-rem-back] [data-amt]').value]")
+        check('Move Back asks first: which invoices, the amount', 'Move the excess on UPC-30005 back to UPC-40005 (WPA)?' in dlg[0] and dlg[1] == '36.00' and len(S['funders'][105]['lines']) == 1, dlg)
+        await pg.click('[data-upc-rem-back] [data-c=yes]')
+        await until(pg, "[...document.querySelectorAll('.upc-toast')].some(t => t.textContent.includes('back to UPC-40005'))", timeout=60)
+        f5, p5 = S['funders'][105], S['patients'][205]
+        check('moved back: the patient fee\'s rebate raised, a new £ 36.00 line on the insurer invoice with the fee\'s date, the paid line untouched, Issued again',
+              p5['lines'][0]['rebate'] == 6000 and not p5['pending'] and [(l['amount'], l['date']) for l in f5['lines']] == [(2400, '06-Oct-2026'), (3600, '06-Oct-2026')] and S['statuses'] == [(105, ''), (105, 'issued')] and f5['status'] == 'issued', (f5, p5, S['statuses']))
+        rec = await pg.evaluate("UPC.storage('upc-remit-reg:').get('result').items['F held 06']")
+        check('the list: hold cleared, the excess marked moved back, in the history', not (rec.get('held') or {}) and rec['moved']['UPC-40005'][0].get('back') and any('Excess £ 36.00 on UPC-30005 moved back to UPC-40005' in h[2] for h in rec['hist']), rec)
         S['unpaid'] = []
 
         # Halaxy says it is busy: everything pauses
