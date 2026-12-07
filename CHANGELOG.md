@@ -1,5 +1,12 @@
 # Changelog
 
+## Accounts 0.1.0, Health check 1.1.76, 7 Dec 2026 (beta)
+- New: one Accounts item under Finances (CH, 7 Dec 2026) in place of Ready to bill, Remittances, Bank statement, Insurer payments due and Old balances.
+  - **The menu:** their own items leave the menu; Accounts shows the sum of their counts and opens the first page this person has.
+  - **Tabs:** across the top of each of those pages, one per page this person has, each with its count.
+  - **Who has which:** each page's own Clinic setting, as before (Remittances is for everyone). A page someone doesn't have, or one switched off, has no tab.
+  - No requests of its own. Switched off in Script settings, the separate menu items come back.
+
 ## Booking fee 0.2.1, 7 Dec 2026 (beta)
 - Self-funded fees: the clinic's codes are IA-IA and FU-FU, not SF-IA / SF-FU as first built, so self-funded patients got no fee (CH, 7 Dec 2026). The assessment and follow-up fees are now found in the fee list (Self-Funded, current, IA / FU in the code, not a package; IA-IA / FU-FU when there is more than one).
 

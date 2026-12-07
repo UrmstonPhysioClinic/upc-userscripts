@@ -23,7 +23,7 @@ jobs:
         group:
           - patient-statuses ready-to-bill missing-details charge-excess to-do alerts task-stamps email-html branding dictation
           - forecourt-lights clinic-settings health-check calendar-controls insurer-payments-due old-balances cards-on-file block-reporting mobile-layout appointment-recorder
-          - portal-fill loader appointment-reminders remittances bank-statement core patient-forms arrived-button packages authorisations
+          - portal-fill loader appointment-reminders remittances bank-statement core patient-forms arrived-button packages authorisations accounts
           - feedback-alerts review-requests rebate-sync outstanding-actions script-settings invoice-funder record-retention open-ended-patients text-boxes booking-fee
     name: tests (${{ matrix.group }})
     steps:
