@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.0
+// @version      0.6.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -37,6 +37,10 @@
  *    invoices its excesses went to are all paid (Halaxy's Unpaid Invoices report): excess to move, invoices to check
  *    or a deposit ready to apply count for whoever may do them (the menu's count); money not in the bank and patients
  *    still owing their excess are shown as waiting.
+ * 8. Held excess (CH, 7 Dec 2026): when a patient says the insurer charged the wrong excess, the excess on their invoice
+ *    is held from the list (Schedule excess then leaves it alone) while they sort it out with the insurer; the patient
+ *    hasn't paid it. When the insurer corrects it on a later remittance, Move Back (for whoever may move excesses)
+ *    puts the amount back on the insurer invoice (core's UPC.rebate.back), and the deposit is applied as usual.
  * Needs the core library (core.user.js).
  */
 
@@ -45,7 +49,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -735,6 +739,13 @@
         state.results.push(await matchItem(state.remit.items[i]));
         UPC.ui.run.tick(run);
       }
+      // An invoice whose excess, moved on an earlier remittance, is held (the insurer correcting it): said on its row.
+      const listed = cachedReg();
+      state.results.forEach((x) => {
+        const held = [].concat(...Object.values(listed.items).filter((y) => y.key !== identity() && y.moved && y.moved[x.item.invoice])
+          .map((y) => y.moved[x.item.invoice].filter((m) => !m.back && heldOf(y, String(m.id))).map((m) => m.n)));
+        if (held.length) x.message = (x.message ? x.message + ' ' : '') + 'Excess on ' + held.join(', ') + ' held.';
+      });
       // Attached and filed straight away, whoever reads it (CH, 27 Nov 2026), when it was typed and adds up; a scanned
       // one, or one that doesn't add up, waits for its numbers to be checked against the paper copy.
       if (autoFile()) {
@@ -1149,13 +1160,14 @@
           const plan = await UPC.rebate.plan(x.invoiceId, c.lineId, c.to);
           const res = await UPC.rebate.apply(plan, (t) => say('  ' + t));
           doneMoves.push({ c, plan, res });
-          const m = moved[plan.patientInvoiceId] || (moved[plan.patientInvoiceId] = { number: plan.patientNumber, lines: [], owes: null });
+          const m = moved[plan.patientInvoiceId] || (moved[plan.patientInvoiceId] = { number: plan.patientNumber, lines: [], fees: [], owes: null });
+          m.fees.push({ date: plan.patientDate || plan.date, amount: c.from - c.to });
           m.lines.push((plan.patientDate || plan.date) + ' ' + fmt(c.from - c.to) + ' (' + (state.remit.insurer || 'insurer') + ' paid ' + fmt(c.to) + ')');
           if (res && res.patientOutstanding !== null && res.patientOutstanding !== undefined) m.owes = res.patientOutstanding;
         }
         x.status = 'done';
         x.message = 'Moved ' + fmt(x.shortfall) + ' to the patient.';
-        x.movedTo = Object.keys(moved).map((id) => ({ n: moved[id].number, id: String(id) }));
+        x.movedTo = Object.keys(moved).map((id) => ({ n: moved[id].number, id: String(id), f: String(x.invoiceId), fees: moved[id].fees }));
         state.hist.push('Excess ' + fmt(x.shortfall) + ' on ' + x.item.invoice + ' moved to ' + x.movedTo.map((m) => m.n).join(', '));
         // A task for CH to bill the patient (CH, 9 Nov 2026: always assigned to him, due today).
         for (const id of Object.keys(moved)) {
@@ -1231,7 +1243,7 @@
   // still unpaid, the insurer profile's deposits: settled once the insurer invoices and the patient invoices its excess
   // went to are all paid. Settled ones are listed for 90 days.
   const REG_V = 1, KEEP_SETTLED = 90 * DAY, STALE = 3 * 3600e3;
-  const view = { checking: false, error: '' };
+  const view = { checking: false, error: '', backing: null };
   const regStore = () => UPC.storage('upc-remit-reg:');
   const reg = () => UPC.sharedResult('Remittances');
   const cachedReg = () => { const r = regStore().get('result', null); return r && r.v === REG_V && r.items ? r : { v: REG_V, at: 0, checked: 0, items: {} }; };
@@ -1295,7 +1307,8 @@
         for (const x of open) {
           const owed = x.inv.filter((i) => unpaid.has(String(i.id)));
           const moved = x.moved || {};
-          const pats = [].concat(...Object.values(moved)).filter((p) => unpaid.has(String(p.id)));
+          const pats = [].concat(...Object.values(moved)).filter((p) => !p.back && unpaid.has(String(p.id)));
+          const held = x.held || {};
           const toMove = owed.filter((i) => i.fix > 0 && !moved[i.n]);
           const toCheck = owed.filter((i) => i.check);
           let st;
@@ -1308,7 +1321,7 @@
               catch (e) { /* counted as not in the bank */ }
             }
             st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' on the profile' } : { code: 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' };
-          } else if (pats.length) st = { code: 'patient', note: pats.map((p) => p.n).join(', ') };
+          } else if (pats.length) st = { code: pats.every((p) => held[p.id]) ? 'held' : 'patient', note: pats.map((p) => p.n).join(', '), pats: pats.map((p) => ({ n: p.n, id: String(p.id) })) };
           else st = { code: 'settled', note: '' };
           st.at = Date.now();
           states[x.key] = st;
@@ -1336,7 +1349,7 @@
   // for whoever may apply them. The rest is waiting.
   const myCodes = () => [].concat(canMove() ? ['move', 'check'] : [], canApply() ? ['deposit'] : []);
   const forMe = (r) => { const c = myCodes(); return Object.values(r.items).filter((x) => !x.settled && x.state && c.includes(x.state.code)); };
-  const STATUS = { move: ['Excess to move', 'warn'], check: ['Check', 'err'], deposit: ['Deposit ready', 'info'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], settled: ['Settled', 'ok'] };
+  const STATUS = { move: ['Excess to move', 'warn'], check: ['Check', 'err'], deposit: ['Deposit ready', 'info'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
   function rowHtml(x) {
     const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
@@ -1345,7 +1358,7 @@
       '<td class="number">' + (typeof x.total === 'number' ? fmt(x.total) : '') + '</td><td>' + invs + '</td>' +
       '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled ? ' ' + esc(x.state.note) : '') + '</td>' +
       '<td class="text-muted">' + hist + '</td>' +
-      '<td>' + (x.file ? '<button type="button" class="btn btn-outline-primary-light" data-act="open" data-key="' + esc(x.key) + '">Open</button>' : '') + '</td></tr>';
+      '<td class="upc-rem-acts">' + (x.file ? '<button type="button" class="btn btn-outline-primary-light" data-act="open" data-key="' + esc(x.key) + '">Open</button>' : '') + excessActs(x) + '</td></tr>';
   }
   function listHtml(r) {
     const all = Object.values(r.items).sort((a, b) => String(a.date).localeCompare(String(b.date)));   // oldest first
@@ -1358,6 +1371,128 @@
     const card = UPC.ui.page.card;
     return '<div class="upc-rem-list">' + card('For You', mine.length, '', table('remit-mine', mine)) + card('Waiting', waiting.length, '', table('remit-waiting', waiting)) +
       (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
+  }
+
+  // Held excess (CH, 7 Dec 2026). Per patient invoice an excess went to, while it is unpaid: Hold Excess (anyone; it can
+  // be put back exactly, so it takes effect at once with an Undo), and once held, Release and Move Back.
+  const heldOf = (x, pid) => (x.held || {})[pid] || null;
+  function excessActs(x) {
+    if (x.settled || !x.state || !x.state.pats || !x.state.pats.length) return '';
+    return x.state.pats.map((p) => {
+      const k = ' data-key="' + esc(x.key) + '" data-pid="' + esc(p.id) + '"';
+      if (view.backing === x.key + '|' + p.id) return UPC.ui.run.inline('Moving back...');
+      if (!heldOf(x, p.id)) return '<button type="button" class="btn btn-outline-primary-light" data-act="hold"' + k + '>Hold Excess' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>';
+      return '<button type="button" class="btn btn-outline-primary-light" data-act="release"' + k + '>Release' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' +
+        (canMove() ? '<button type="button" class="btn btn-outline-primary" data-act="back"' + k + '>Move Back' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' : '');
+    }).join('');
+  }
+  // The status again from what is already known (no requests), after a hold changes.
+  function restate(x) {
+    if (!x.state || !x.state.pats || (x.state.code !== 'patient' && x.state.code !== 'held')) return;
+    x.state.code = x.state.pats.every((p) => heldOf(x, p.id)) ? 'held' : 'patient';
+  }
+  async function hold(key, pid, on, quiet) {
+    const x0 = cachedReg().items[key];
+    const p = x0 && x0.state && (x0.state.pats || []).find((q) => q.id === pid);
+    if (!p) return;
+    const who = me() || 'UPC scripts';
+    try {
+      await change((r) => {
+        const x = r.items[key];
+        if (!x) return;
+        x.held = x.held || {};
+        if (on) x.held[pid] = [Date.now(), me()]; else delete x.held[pid];
+        x.hist.push([Date.now(), who, 'Excess on ' + p.n + (on ? ' held (disputed with the insurer)' : ' released')]);
+        x.hist = x.hist.slice(-20);
+        restate(x);
+      });
+    } catch (e) { view.error = 'Not changed: ' + (e.message || e) + '.'; render(); return; }
+    render();
+    if (quiet) return;
+    UPC.ui.toast((on ? 'Held: ' : 'Released: ') + p.n + '.', { kind: 'success', action: { label: 'Undo', fn: () => hold(key, pid, !on, true) } });
+    // A card payment already scheduled (Schedule excess pressed before the patient called) isn't stopped by a hold.
+    if (on) {
+      try {
+        const doc = await UPC.http.html('/invoice/' + pid);
+        const a = [...doc.querySelectorAll('a[href*="/payment/scheduled/"], [data-modal-href*="/payment/scheduled/"]')].find((y) => /^scheduled\s*\(/i.test(UPC.clean(y.textContent)));
+        if (a) { view.error = 'A card payment is still scheduled on ' + p.n + ': ' + UPC.clean(a.textContent) + '. Cancel it on the invoice.'; render(); }
+      } catch (e) { /* the hold stands; the invoice is checked again by Schedule excess */ }
+    }
+  }
+
+  // Move Back: the excess on a held patient invoice back to the insurer invoice it came from, after one confirmation.
+  async function moveBack(key, pid) {
+    const x = cachedReg().items[key];
+    if (!x || view.backing || !canMove()) return;
+    const entries = [].concat(...Object.keys(x.moved || {}).map((inv) => x.moved[inv].map((m) => Object.assign({ inv }, m)))).filter((m) => String(m.id) === pid && !m.back);
+    if (!entries.length) return;
+    const e0 = entries[0], fees = e0.fees && e0.fees.length ? e0.fees : [{ date: null, amount: null }];
+    const amounts = await askBack(x, e0, fees);
+    if (!amounts) return;
+    view.backing = key + '|' + pid; view.error = '';
+    render();
+    const done = [];
+    let failed = null;
+    for (let i = 0; i < fees.length; i++) {
+      if (!(amounts[i] > 0)) continue;
+      try {
+        await UPC.rebate.back(e0.f || (x.inv.find((v) => v.n === e0.inv) || {}).id, pid, { amount: amounts[i], date: fees[i].date }, () => {});
+        done.push(amounts[i]);
+      } catch (err) { failed = err; break; }
+    }
+    const total = done.reduce((a, b) => a + b, 0);
+    const who = me() || 'UPC scripts';
+    try {
+      await change((r) => {
+        const y = r.items[key];
+        if (!y) return;
+        if (total) {
+          y.hist.push([Date.now(), who, 'Excess ' + fmt(total) + ' on ' + e0.n + ' moved back to ' + e0.inv]);
+          (y.moved[e0.inv] || []).forEach((m) => { if (String(m.id) === pid && !failed) m.back = Date.now(); });
+          if (!failed && y.held) delete y.held[pid];
+          if (y.state) y.state.at = 0;
+        }
+        if (failed) y.hist.push([Date.now(), who, 'Move back on ' + e0.n + ' stopped: ' + (failed.message || failed)]);
+        y.hist = y.hist.slice(-20);
+      });
+    } catch (err) { /* the move itself is reported below */ }
+    if (total && x.file) {
+      try { await UPC.orgFiles.update(x.file, { append: byWhom('excess moved back ' + e0.n + ' to ' + e0.inv + ' ' + fmt(total) + ' ' + todayLabel()) }); } catch (err) { /* the list has it */ }
+    }
+    if (failed) {
+      view.error = 'Move back stopped: ' + (failed.message || failed);
+      if (failed.undone === false) {
+        try {
+          await UPC.tasks.addToInvoice(pid, { title: 'Remittances stopped on ' + e0.n + ': please check', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
+            comment: ['Moving the excess back to ' + e0.inv + ' stopped', String(failed.message || failed)] });
+        } catch (err) { /* said on the page */ }
+      }
+    } else UPC.ui.toast('Moved ' + fmt(total) + ' back to ' + e0.inv + '.', { kind: 'success' });
+    view.backing = null;
+    render();
+    refresh().catch(() => {});
+  }
+  function askBack(x, e0, fees) {
+    return new Promise((resolve) => {
+      let answered = false;
+      const end = (v) => { if (!answered) { answered = true; resolve(v); } };
+      const dlg = UPC.ui.dialog({ title: 'Move Back?', small: true, onClose: () => end(null) });
+      dlg.root.setAttribute('data-upc-rem-back', '');
+      dlg.body.innerHTML = '<p>Move the excess on ' + esc(e0.n) + ' back to ' + esc(e0.inv) + ' (' + esc(x.insurer) + ')? The patient no longer owes it; ' + esc(x.insurer) + ' owes it on ' + esc(e0.inv) + '.</p>' +
+        '<table class="table table-bordered w-100"><tbody>' + fees.map((f, i) => '<tr><th>' + esc(f.date || 'Amount') + '</th><td><input class="form-control" data-amt="' + i + '" inputmode="decimal" value="' + (f.amount ? (f.amount / 100).toFixed(2) : '') + '" aria-label="Amount to move back"></td></tr>').join('') + '</tbody></table>' +
+        '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-c="no">Cancel</button><button type="button" class="btn btn-primary" data-c="yes">Move Back</button></div>';
+      dlg.body.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-c]');
+        if (!b) return;
+        if (b.dataset.c === 'yes') {
+          const a = fees.map((f, i) => UPC.money.cents(dlg.body.querySelector('[data-amt="' + i + '"]').value));
+          const bad = a.some((v, i) => v === null || v < 0 || (fees[i].amount && v > fees[i].amount));
+          if (bad || !a.some((v) => v > 0)) { dlg.body.querySelector('p').classList.add('upc-err'); return; }
+          end(a);
+        } else end(null);
+        dlg.close();
+      });
+    });
   }
 
   // The remittance filed on the insurer's profile, read again here.
@@ -1410,6 +1545,9 @@
       if (act && act.dataset.act === 'addline') addLine();
       if (act && act.dataset.act === 'check') refresh().catch(() => {});
       if (act && act.dataset.act === 'open') openSaved(act.dataset.key);
+      if (act && act.dataset.act === 'hold') hold(act.dataset.key, act.dataset.pid, true);
+      if (act && act.dataset.act === 'release') hold(act.dataset.key, act.dataset.pid, false);
+      if (act && act.dataset.act === 'back') moveBack(act.dataset.key, act.dataset.pid);
     });
     sh.addEventListener('keydown', (e) => {
       if (e.target.classList && e.target.classList.contains('upc-rem-drop') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('.upc-rem-drop input').click(); }

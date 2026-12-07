@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Schedule excess (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.2
+// @version      0.2.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/charge-excess.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/charge-excess.user.js
@@ -32,6 +32,8 @@
  *  The email goes before the payment is scheduled: if scheduling fails, the patient has been told and nothing is
  *  charged; the message says to schedule it by hand. Stops before changing anything if there is no card on file, a
  *  payment is already scheduled, or the patient has no email address.
+ *  Held (CH, 7 Dec 2026): an excess the patient says the insurer charged wrongly is held in Accounts > Remittances while
+ *  they sort it out with the insurer; it isn't scheduled until the hold is released (the shared list "Remittances").
  *  The email's HTML lives here (from claude/email-excess-due.html in the Claude project); merge tags as Halaxy's own.
  */
 (() => {
@@ -39,7 +41,7 @@
   if (window.__hxChargeExcess) return;
   window.__hxChargeExcess = true;
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const U = () => window.UPC;
   if (!/^\/a\/pr\/\d+\//.test(location.pathname)) return;
   // A patient invoice: /invoice/{id} or /patient/invoice/{patient}/{id}; not the patient's Invoices tab.
@@ -115,7 +117,18 @@
     return a ? clean(a.textContent) : '';
   }
 
+  // The hold on this invoice's excess, from Remittances' shared list (read fresh: one request): [when, who] or null.
+  async function heldOn() {
+    const store = U().storage('upc-remit-reg:');
+    try { await U().sharedResult('Remittances').pull(store, 0); } catch (e) { /* the copy this PC has */ }
+    const r = store.get('result', null);
+    for (const x of Object.values((r && r.items) || {})) if (x.held && x.held[String(invoiceId)]) return x.held[String(invoiceId)];
+    return null;
+  }
+
   async function plan() {
+    const held = await heldOn();
+    if (held) throw new (U().Error)('This excess is held (disputed with the insurer, ' + U().dayLabel(held[0]) + (held[1] ? ' by ' + held[1] : '') + '). Release it in Accounts, Remittances first.');
     const page = await U().http.html('/invoice/' + invoiceId);
     const inv = U().invoice.parse(page, invoiceId);
     const onPage = scheduledOn(page);
