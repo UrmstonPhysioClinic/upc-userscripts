@@ -1,11 +1,11 @@
 // ==UserScript==
-// @name         UPC Billing: Old balances (beta)
+// @name         UPC Billing: Unpaid private invoices (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.5
+// @version      0.3.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
-// @description  Finances > Old balances (CH only for now): unpaid invoices over 6 months old, and over 6 years to write off.
+// @description  Finances > Unpaid private invoices (in place of Old balances): every unpaid patient invoice, oldest first, by age, with Write Off; and insurer invoices over 6 years old to write off.
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -24,13 +24,17 @@
  *  - Checked when the page opens (kept on this PC for an hour) and with Check now. Nothing runs in the background.
  *  - 0.2.0 (UI/UX audit, 23 Nov 2026): built on core's page kit (title bar, search, sorting, Show 50 more), with tick
  *    boxes: "Write off 12 invoices" for the ticked ones, confirmed once, each then queued as a single Write off.
+ *  - 0.3.0, Unpaid private invoices (CH, 7 Dec 2026: "all unpaid, oldest first", a tab of Accounts in place of Old
+ *    balances): every unpaid invoice billed to a patient (Payer ID P-...), whatever its age, in cards by age: Over 6
+ *    Years, Over 4 Weeks, 1 to 4 Weeks, This Week. Invoices billed to an insurer are for Ready to bill and Insurer payments
+ *    due, except those over 6 years old, still listed to write off. Same setting for who can use it (oldBalances.people).
  */
 (() => {
   'use strict';
   if (window.__hxOldBalances) return;
   window.__hxOldBalances = true;
 
-  const VERSION = '0.2.5';
+  const VERSION = '0.3.0';
   const ROUTE = 'upc-old-balances';
   const MENU_CLS = 'upc-ob-menu';
   const DAY = 864e5;
@@ -64,20 +68,24 @@
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const sixMonths = new Date(today); sixMonths.setMonth(sixMonths.getMonth() - 6);
     const sixYears = new Date(today); sixYears.setFullYear(sixYears.getFullYear() - 6);
+    const week = today.getTime() - 6 * DAY, month = today.getTime() - 28 * DAY;
     const lines = await U().reports.unpaidLines('01-Jan-2000');
     const byInv = new Map();
     lines.forEach((l) => {
       if (!l.invoiceId) return;
-      const x = byInv.get(l.invoiceId) || { id: l.invoiceId, number: l.invoice, date: U().parseDay(l.date), payer: l.payer, funder: l.funder, status: l.invoiceStatus, balance: null };
+      const x = byInv.get(l.invoiceId) || { id: l.invoiceId, number: l.invoice, date: U().parseDay(l.date), payer: l.payer, payerId: l.payerId, funder: l.funder, status: l.invoiceStatus, balance: null };
       if (l.balance !== null) x.balance = l.balance;   // the balance is on the invoice's last line
       byInv.set(l.invoiceId, x);
     });
-    const rows = [...byInv.values()].filter((x) => x.date !== null && x.balance > 0 && x.date < sixMonths.getTime())
-      .map((x) => Object.assign(x, { old: x.date < sixYears.getTime() })).sort((a, b) => a.date - b.date);
-    const result = { at: Date.now(), by: VERSION, rows, since: sixMonths.getTime(), cut: sixYears.getTime() };
+    // Billed to a patient: Payer ID P-12345 (an insurer's is its organisation's).
+    const patient = (x) => /^P-?\d+$/i.test(String(x.payerId || '').trim());
+    const ageOf = (x) => (!patient(x) ? 'insurer' : x.date < sixYears.getTime() ? 'old' : x.date < month ? 'month' : x.date < week ? 'weeks' : 'week');
+    const rows = [...byInv.values()].filter((x) => x.date !== null && x.balance > 0 && (patient(x) || x.date < sixYears.getTime()))
+      .map((x) => Object.assign(x, { age: ageOf(x) })).sort((a, b) => a.date - b.date);
+    const result = { at: Date.now(), by: VERSION, rows, cut: sixYears.getTime() };
     store.set('result', result);
-    const a = document.querySelector('a.' + MENU_CLS), old6 = rows.filter((x) => x.old);
-    if (a && U().todo) U().todo.publish('old-balances', { title: 'Old balances', cls: MENU_CLS, href: a.getAttribute('href'), count: old6.length, rows: old6.slice(0, 3).map((x) => x.number + ', ' + x.payer + ', ' + fmt(x.balance)) });
+    const a = document.querySelector('a.' + MENU_CLS), old6 = rows.filter((x) => x.age === 'old' || x.age === 'insurer');
+    if (a && U().todo) U().todo.publish('old-balances', { title: 'Unpaid private invoices', cls: MENU_CLS, href: a.getAttribute('href'), count: old6.length, rows: old6.slice(0, 3).map((x) => x.number + ', ' + x.payer + ', ' + fmt(x.balance)) });
     return result;
   }
 
@@ -114,7 +122,7 @@
     if (!x || queuedOf(id) || done.get(id) === 'ok') return;
     if (!(await confirmBox('Write off?', '<p>Write off ' + esc(x.number) + ' (' + esc(fmt(x.balance)) + ', ' + esc(x.payer) + ', ' + esc(label(x.date)) + ')? Its status is set to Write-off.</p>', 'Write off'))) return;
     jobs.push({ id, number: x.number });
-    U().ui.list.unpick('old', [id]); U().ui.list.unpick('mid', [id]);
+    LISTS.forEach((l) => U().ui.list.unpick(l[0], [id]));
     render();
     pump();
   }
@@ -134,6 +142,9 @@
   }
 
   // ------------------------------------------------------------------ the page
+
+  // The cards, in order: [list id, heading]. Insurers' only when there are any.
+  const LISTS = [['old', 'Over 6 Years'], ['month', 'Over 4 Weeks'], ['weeks', 'Between 1 and 4 Weeks'], ['week', 'This Week'], ['insurer', 'Insurers Over 6 Years']];
 
   function table(listId, rows) {
     const base = U().base();
@@ -162,7 +173,7 @@
     const r = store.get('result', null);
     const btn = '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check Now') + '</button>';
     const bq = U().ui.batch('old-balances', 'Writing off', 'written off', jobs.length + (jobBusy !== null ? 1 : 0), state.errors.length);
-    let h = '<div class="upc-ob">' + U().ui.page.bar('Old balances', btn, bq || (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
+    let h = '<div class="upc-ob">' + U().ui.page.bar('Unpaid Private Invoices', btn, bq || (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     if (r) {
@@ -170,8 +181,11 @@
         const total = rows.reduce((t, x) => t + (done.get(x.id) === 'ok' ? 0 : x.balance), 0);
         return U().ui.page.card(title, rows.length, rows.length ? fmt(total) : '', bulk(listId, rows) + table(listId, rows));
       };
-      h += card('old', 'Over 6 years', r.rows.filter((x) => x.old)) + card('mid', '6 months to 6 years', r.rows.filter((x) => !x.old));
-      h += '<p class="text-muted">Active and Issued invoices dated before ' + esc(label(r.since)) + ' with a balance.</p>';
+      LISTS.forEach(([id, title]) => {
+        const rows = r.rows.filter((x) => x.age === id);
+        if (id !== 'insurer' || rows.length) h += card(id, title, rows);
+      });
+      h += '<p class="text-muted">Active and Issued patient invoices with a balance; insurer invoices only when over 6 years old.</p>';
     }
     h += '</div>';
     root.innerHTML = h;
@@ -203,7 +217,7 @@
       const k = e.target.closest('[data-a=bulk]');
       if (k) writeOffTicked(k.dataset.list);
     });
-    state.unmount = U().ui.mountPage('Old balances', root, MENU_CLS);
+    state.unmount = U().ui.mountPage('Unpaid Private Invoices', root, MENU_CLS);
     render();
     const r = store.get('result', null);
     if (!r || Date.now() - r.at > FRESH || r.by !== VERSION) run();
@@ -220,7 +234,7 @@
     if (!U()) { console.error('[UPC old balances] needs the core library'); return; }
     U().user.whenAllowed(PEOPLE(), () => {
       if (!document.getElementById('upc-ob-css')) { const st = document.createElement('style'); st.id = 'upc-ob-css'; st.textContent = CSS; document.head.appendChild(st); }
-      U().ui.ensureMenuItem('Old balances', (section) => {
+      U().ui.ensureMenuItem('Unpaid private invoices', (section) => {
         const inv = section && [...section.querySelectorAll('a.mainmenu-sublink')].find((a) => /^invoices$/i.test(U().clean(a.textContent)));
         return (inv ? inv.getAttribute('href').split('#')[0] : U().base() + '/invoice/') + '#' + ROUTE;
       }, MENU_CLS, /^finances?$/i);

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unpaid private invoices 0.3.0 (was Old balances), Accounts 0.1.1, Health check 1.1.77, 7 Dec 2026 (beta)
+- Old balances becomes Unpaid private invoices (CH, 7 Dec 2026: "all unpaid, oldest first").
+  - **What's listed:** every unpaid invoice billed to a patient, whatever its age, oldest first.
+  - **Cards by age:** Over 6 Years, Over 4 Weeks, Between 1 and 4 Weeks, This Week.
+  - **Insurer invoices:** these are for Ready to bill and Insurer payments due. Only those over 6 years old are still listed here, so they can be written off.
+  - **Unchanged:** Write Off (one, or the ticked ones, queued) and who can use it (the Old balances setting).
+- Accounts: its tab is Unpaid Private Invoices; the health check names it so too.
+
 ## Accounts 0.1.0, Health check 1.1.76, 7 Dec 2026 (beta)
 - New: one Accounts item under Finances (CH, 7 Dec 2026) in place of Ready to bill, Remittances, Bank statement, Insurer payments due and Old balances.
   - **The menu:** their own items leave the menu; Accounts shows the sum of their counts and opens the first page this person has.

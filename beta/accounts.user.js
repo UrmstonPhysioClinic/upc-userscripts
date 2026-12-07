@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.0
+// @version      0.1.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
-// @description  Finances > Accounts: one menu item, with a total count, for the billing pages (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Old Balances), shown as tabs across the top of each. Reads nothing itself.
+// @description  Finances > Accounts: one menu item, with a total count, for the billing pages (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices), shown as tabs across the top of each. Reads nothing itself.
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -19,7 +19,7 @@
  *    counts. It opens the first page this person has.
  *  - On each of those pages, a row of tabs across the top: one per page this person has, each with its count.
  *  - Who has which page is each page's own setting ("Who can use" in Clinic settings: Ready to bill, Bank statement,
- *    Insurer payments due, Old balances; Remittances is for everyone). A page someone doesn't have adds no menu item,
+ *    Insurer payments due, Unpaid private invoices (its setting is still called Old balances); Remittances is for everyone). A page someone doesn't have adds no menu item,
  *    so it gets no tab; one that is switched off in Script settings likewise.
  *  - No requests: everything here is read from the menu items the pages add.
  *  - Switched off, every page has its own menu item again, as before.
@@ -29,7 +29,7 @@
   if (window.__hxAccounts) return;
   window.__hxAccounts = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
   const MENU_CLS = 'upc-acc-menu';
   const U = () => window.UPC;
   // In this order (CH, 7 Dec 2026). menu: the class of the page's own menu item; route: its address (#...).
@@ -38,7 +38,7 @@
     { title: 'Remittances', menu: 'upc-remit-menu', route: 'upc-remittances' },
     { title: 'Bank Statements', menu: 'upc-bank-menu', route: 'upc-bank-statement' },
     { title: 'Insurer Payments Due', menu: 'upc-fc-menu', route: 'upc-funder-chaser' },
-    { title: 'Old Balances', menu: 'upc-ob-menu', route: 'upc-old-balances' },
+    { title: 'Unpaid Private Invoices', menu: 'upc-ob-menu', route: 'upc-old-balances' },
   ];
 
   const CSS = `

@@ -30,17 +30,20 @@ def check(name, ok, detail=''):
 COLS = ['Invoice / Deposit', 'Date', 'Due Date', 'Practitioner', 'Payer ID', 'Payer', 'Funder', 'Category', 'Fee', 'Quantity', 'Appointment Status', 'Invoice Status', 'Tax', 'Amount', 'Payments', 'Date', 'Method', 'Payments Inc. Fees', 'Balance']
 
 
-def row(iid, date, payer, funder, amount, balance, first=True):
+def row(iid, date, payer, funder, amount, balance, first=True, payer_id=None):
     cell = "<a href='/a/pr/555/invoice/%d'>UPC-0%d</a>" % (iid, iid) if first else ''
-    return (cell, date if first else '', '', 'Prac One', 'P-000%d' % iid if first else '', payer if first else '', funder if first else '', 'Treatment', 'Fee', '1', 'Attended', 'Active' if first else '', '£0.00', amount, '', '', '', '', balance)
+    return (cell, date if first else '', '', 'Prac One', (payer_id or 'P-000%d' % iid) if first else '', payer if first else '', funder if first else '', 'Treatment', 'Fee', '1', 'Attended', 'Active' if first else '', '£0.00', amount, '', '', '', '', balance)
 
 
 def report():
     rows = [row(1001, '03-Mar-2019', 'Patient Old', 'Self-Funded', '£40.00', '£40.00'),                 # over 6 years
             row(1002, '10-Jan-2020', 'Patient Two', 'Self-Funded', '£30.00', ''),                       # two fees, over 6 years
             row(1002, '', '', '', '£30.00', '£60.00', first=False),
-            row(1003, '01-Feb-2025', 'Bupa', 'Bupa', '£50.00', '£50.00'),                               # 6 Months to 6 Years
-            row(1004, '01-Oct-2026', 'Patient New', 'Self-Funded', '£40.00', '£40.00'),                 # under 6 months
+            row(1003, '01-Feb-2025', 'Bupa', 'Bupa', '£50.00', '£50.00', payer_id='O-17'),              # an insurer's, under 6 years: not here
+            row(1006, '01-Jun-2018', 'Bupa', 'Bupa', '£70.00', '£70.00', payer_id='O-17'),              # an insurer's over 6 years: to write off
+            row(1007, '05-Nov-2026', 'Patient Weeks', 'Self-Funded', '£25.00', '£25.00'),               # 1 to 4 weeks
+            row(1008, '20-Nov-2026', 'Patient Week', 'Self-Funded', '£15.00', '£15.00'),                # this week
+            row(1004, '01-Oct-2026', 'Patient New', 'Self-Funded', '£40.00', '£40.00'),                 # over 4 weeks
             row(1005, '01-Jan-2024', 'Patient Paid', 'Self-Funded', '£40.00', '£0.00')]                 # nothing to pay
     rows += [row(2000 + i, '01-Mar-2023', 'Patient X%04d' % (2000 + i), 'Self-Funded', '£%.2f' % (i + 1), '£%.2f' % (i + 1)) for i in range(60)]
     body = ''.join('<tr>%s</tr>' % ''.join('<td>%s</td>' % x for x in r) for r in rows)
@@ -105,26 +108,28 @@ async def main():
         check('one Unpaid Invoices report from 2000', S['reports'] == ['01-Jan-2000'], S['reports'])
         check('over 6 years: one row per invoice, balance from its last line, total', [r[1:6] for r in cd.get('Over 6 Years (2, £ 100.00)', [])] == [
             ['UPC-01001', '03-Mar-2019', 'Patient Old', 'Self-Funded', '£ 40.00'], ['UPC-01002', '10-Jan-2020', 'Patient Two', 'Self-Funded', '£ 60.00']], cards)
-        mid = [r[1] for r in cd.get('6 Months to 6 Years (61, £ 1,880.00)', [])]
-        check('6 Months to 6 Years; under 6 months and paid off left out; thousands with a comma', len(mid) == 61 and 'UPC-01003' in mid and 'UPC-01004' not in mid and 'UPC-01005' not in mid, list(cd))
+        mid = [r[1] for r in cd.get('Over 4 Weeks (61, £ 1,870.00)', [])]
+        check('Over 4 Weeks, oldest first; paid off left out; thousands with a comma', len(mid) == 61 and mid[0] == 'UPC-02000' and mid[-1] == 'UPC-01004' and 'UPC-01005' not in mid, list(cd))
+        check('1 to 4 Weeks and This Week', [r[1] for r in cd.get('Between 1 and 4 Weeks (1, £ 25.00)', [])] == ['UPC-01007'] and [r[1] for r in cd.get('This Week (1, £ 15.00)', [])] == ['UPC-01008'], list(cd))
+        check('insurers\' invoices only when over 6 years old, last', [r[1] for r in cd.get('Insurers Over 6 Years (1, £ 70.00)', [])] == ['UPC-01006'] and 'UPC-01003' not in str(cards) and list(cd)[-1].startswith('Insurers'), list(cd))
         q = await pg.evaluate("[...document.querySelectorAll('[data-upc-old-balances] p.text-muted')].pop().textContent")
-        check('the line under the list gives the range', q == 'Active and Issued invoices dated before 22-May-2026 with a balance.', q)
+        check('the line under the list gives the range', q == 'Active and Issued patient invoices with a balance; insurer invoices only when over 6 years old.', q)
 
         bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-old-balances] .upc-page-bar'); return b && [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent]; })()")
-        check('title bar: title left, Check now right; checked line under it', bar == ['Old Balances', 'Check Now'] and 'Checked at ' in await pg.evaluate("document.querySelector('[data-upc-old-balances] .upc-page-sub').textContent"), bar)
-        vis = "[...document.querySelectorAll('[data-upc-list=mid] tbody tr')].filter((tr) => tr.style.display !== 'none').map((tr) => tr.cells[1].textContent.trim())"
+        check('title bar: title left, Check now right; checked line under it', bar == ['Unpaid Private Invoices', 'Check Now'] and 'Checked at ' in await pg.evaluate("document.querySelector('[data-upc-old-balances] .upc-page-sub').textContent"), bar)
+        vis = "[...document.querySelectorAll('[data-upc-list=month] tbody tr')].filter((tr) => tr.style.display !== 'none').map((tr) => tr.cells[1].textContent.trim())"
         shown = await pg.evaluate(vis)
-        more = await pg.evaluate("(document.querySelector('[data-upc-more=mid]') || {}).textContent")
+        more = await pg.evaluate("(document.querySelector('[data-upc-more=month]') || {}).textContent")
         check('a long list shows 25 rows, then "Show 25 More"', len(shown) == 25 and more == 'Show 25 More', (len(shown), more))
-        await pg.fill('input[data-upc-search=mid]', 'X2007')
+        await pg.fill('input[data-upc-search=month]', 'X2007')
         shown = await pg.evaluate(vis)
-        cnt = await pg.evaluate("document.querySelector('[data-upc-list=mid]').previousElementSibling.querySelector('[data-upc-count]').textContent")
+        cnt = await pg.evaluate("document.querySelector('[data-upc-list=month]').previousElementSibling.querySelector('[data-upc-count]').textContent")
         check('search filters the rows: "1 of 61"', shown == ['UPC-02007'] and cnt == '1 of 61', (shown, cnt))
-        await pg.fill('input[data-upc-search=mid]', '')
-        await pg.click("[data-upc-list=mid] th:has-text('Balance')")
-        await pg.click("[data-upc-list=mid] th:has-text('Balance')")
+        await pg.fill('input[data-upc-search=month]', '')
+        await pg.click("[data-upc-list=month] th:has-text('Balance')")
+        await pg.click("[data-upc-list=month] th:has-text('Balance')")
         shown = await pg.evaluate(vis)
-        check('sorting by Balance, highest first, amounts as numbers', shown[:3] == ['UPC-02059', 'UPC-02058', 'UPC-02057'] and shown.index('UPC-02049') < shown.index('UPC-01003') < shown.index('UPC-02048'), shown[:3])
+        check('sorting by Balance, highest first, amounts as numbers', shown[:3] == ['UPC-02059', 'UPC-02058', 'UPC-02057'] and shown.index('UPC-02040') < shown.index('UPC-01004') < shown.index('UPC-02038'), shown[:3])
 
         await pg.click("[data-a=off][data-id='1001']")
         await pg.wait_for_selector('[data-upc-ob-confirm]')
@@ -145,17 +150,17 @@ async def main():
               and 'Checked at' in await pg.evaluate("document.querySelector('[data-upc-old-balances] .upc-page-sub').textContent"), msg)
         check('status set to Write-off in the invoice settings, other fields as Halaxy filled them, one after the other',
               [x[0] for x in S['posts']] == [1001, 1002] and all(x[1].get('form[status]') == 'write-off' and x[1].get('form[_token]') == 'T' and x[1].get('form[displayDate]') == '03-Mar-2019' for x in S['posts']), S['posts'])
-        await pg.check("[data-upc-list=mid] tr[data-upc-id='2059'] input[data-upc-tick]")
-        await pg.check("[data-upc-list=mid] tr[data-upc-id='2058'] input[data-upc-tick]")
-        tick = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=mid]') || {}).textContent")
+        await pg.check("[data-upc-list=month] tr[data-upc-id='2059'] input[data-upc-tick]")
+        await pg.check("[data-upc-list=month] tr[data-upc-id='2058'] input[data-upc-tick]")
+        tick = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=month]') || {}).textContent")
         check('ticked rows: count, total and "Write Off 2" in the tool row', tick == '2 ticked, £ 119.00Write Off 2', tick)
-        await pg.click('[data-a=bulk][data-list=mid]')
+        await pg.click('[data-a=bulk][data-list=month]')
         await pg.wait_for_selector('[data-upc-ob-confirm]')
         conf = await pg.evaluate("document.querySelector('[data-upc-ob-confirm]').innerText")
         check('asks once: how many, the total, which invoices', 'Write off 2 invoices, £ 119.00 in all?' in conf and 'UPC-02058, UPC-02059' in conf and len(S['posts']) == 2, conf)
         await pg.click('[data-upc-ob-confirm] [data-c=yes]')
         await pg.wait_for_function("[...document.querySelectorAll('[data-upc-old-balances] tbody tr .upc-pill.upc-pill-ok')].length === 4", timeout=30000)
-        check('both written off, one after the other; ticks cleared', [x[0] for x in S['posts']][2:] == [2058, 2059] and not await pg.evaluate("!!document.querySelector('[data-upc-bulk-for=mid]')"), S['posts'])
+        check('both written off, one after the other; ticks cleared', [x[0] for x in S['posts']][2:] == [2058, 2059] and not await pg.evaluate("!!document.querySelector('[data-upc-bulk-for=month]')"), S['posts'])
         look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-old-balances]'); return r.classList.contains('upc-native') && !r.shadowRoot && r.querySelector('table').className.startsWith('table table-striped table-bordered'); })()")
         check('Halaxy look', look)
         check('no page errors', not errors, errors)

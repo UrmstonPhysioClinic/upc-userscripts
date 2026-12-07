@@ -102,7 +102,7 @@ async def main():
         await until(pg, "!!document.querySelector('[data-upc-page] > .upc-acc-tabs .nav-link.active')", timeout=30)
         tabs = await pg.evaluate("[...document.querySelectorAll('.upc-acc-tabs .nav-link')].map(a => [a.childNodes[0].textContent, (a.querySelector('.upc-acc-count') || {}).textContent || '', a.classList.contains('active')])")
         check('tabs for the pages this person has, in order, with counts, the current one marked',
-              tabs == [['Ready to Bill', '3', True], ['Remittances', '2', False], ['Insurer Payments Due', '', False], ['Old Balances', '', False]], tabs)
+              tabs == [['Ready to Bill', '3', True], ['Remittances', '2', False], ['Insurer Payments Due', '', False], ['Unpaid Private Invoices', '', False]], tabs)
         lit = await pg.evaluate("[...document.querySelectorAll('#mainMenu ul .active')].filter(n => getComputedStyle(n).display !== 'none' && getComputedStyle(n.closest('li')).display !== 'none').map(n => n.tagName + ':' + (n.tagName === 'LI' ? n.querySelector('a') : n).childNodes[0].textContent.trim())")
         check('Accounts is highlighted, Invoices is not', sorted(lit) == ['A:Accounts', 'LI:Accounts'], lit)
         look = await pg.evaluate("(() => { const t = document.querySelector('.upc-acc-tabs'), r = document.querySelector('[data-page]'); return [t.classList.contains('upc-native'), t.nextElementSibling === r, !!t.querySelector('ul.nav.nav-tabs')]; })()")
