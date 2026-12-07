@@ -119,8 +119,8 @@
     },
     {
       "file": "old-balances.user.js",
-      "name": "UPC Billing: Old balances (beta)",
-      "version": "0.2.5"
+      "name": "UPC Billing: Unpaid private invoices (beta)",
+      "version": "0.3.0"
     },
     {
       "file": "open-ended-patients.user.js",
