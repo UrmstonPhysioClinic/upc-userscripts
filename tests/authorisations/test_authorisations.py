@@ -26,7 +26,7 @@ def check(name, ok, detail=''):
 
 def group(title, appts):
     rows = ''.join("<tr><td><a href='/a/pr/555/appointment/%d'>%s</a></td><td>Prac One</td><td><a href='/a/pr/555/invoice/%d'>UPC-0%d</a></td></tr>" % (i, d, i, i) for i, d in appts)
-    return ("<div class='mx-3 my-1'><div class='row'><div class='col-12'><h1>%d x %s</h1></div></div></div>"
+    return ("<div class='mx-3 my-1'><div class='row'><div class='col-12'><h2>%d x %s</h2></div></div></div>"
             "<table class='table table-striped'><thead><tr><th>Date</th><th>Practitioner</th><th>Invoice</th></tr></thead><tbody>%s</tbody></table>" % (len(appts), title, rows))
 
 

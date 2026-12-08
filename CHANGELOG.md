@@ -1,5 +1,7 @@
 # Changelog
 
+## Authorisations 0.1.2, 8 Dec 2026
+- Halaxy's new look heads the Appointment Record pop-up's groups ("2 x Attended") with h2, not h1; both are read. The health check had reported the pop-up as changed.
 ## Halaxy's new look, part 2, 8 Dec 2026 (core 0.1.101, Branding 3.0.1, Calendar controls 2.21, Health check 1.1.78, Accounts 0.1.2, and 23 scripts for button wording)
 - Buttons in sentence case, as Halaxy's new look has them ("New task", "Check now"; CH, 8 Dec 2026); headings, tabs, columns and menu items stay in Title Case. Confirm pop-ups no longer turn their button into Title Case. `tests/check_scripts.py` checks buttons for sentence case.
 - Our pages scroll like Halaxy's: the top bar (search) goes up with the page and our title bar with its buttons stays at the top (core's mountPage; Accounts' tabs sit after core's spacer).
