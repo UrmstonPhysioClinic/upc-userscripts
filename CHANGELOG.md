@@ -1,5 +1,9 @@
 # Changelog
 
+## Core 0.1.102, Branding 3.0.2, 8 Dec 2026
+- Branding: the clinic logo's row in the menu now grows to fit the logo on live Halaxy too: the menu's full-height column was shrinking it back to 2.5rem.
+- Our pages' title bar stays above the page's own cards and tabs as it scrolls (it went under them on Script settings), and condenses once pinned like Halaxy's: a smaller title and buttons, less space, a soft shadow.
+
 ## Halaxy's new look, part 2, 8 Dec 2026 (core 0.1.101, Branding 3.0.1, Calendar controls 2.21, Health check 1.1.78, Accounts 0.1.2, and 23 scripts for button wording)
 - Buttons in sentence case, as Halaxy's new look has them ("New task", "Check now"; CH, 8 Dec 2026); headings, tabs, columns and menu items stay in Title Case. Confirm pop-ups no longer turn their button into Title Case. `tests/check_scripts.py` checks buttons for sentence case.
 - Our pages scroll like Halaxy's: the top bar (search) goes up with the page and our title bar with its buttons stays at the top (core's mountPage; Accounts' tabs sit after core's spacer).
