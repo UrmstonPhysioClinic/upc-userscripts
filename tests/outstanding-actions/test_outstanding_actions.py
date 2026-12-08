@@ -163,7 +163,7 @@ async def main():
         await pg.hover('.upc-oa-pill')
         look = await pg.evaluate("(() => { const b = " + shadow + ".querySelector('.upc-oa-pill'); const k = b.parentElement; const rb = b.getBoundingClientRect(), rk = k.getBoundingClientRect();"
                                  " return { back: k.className, bg: getComputedStyle(k).backgroundColor, covers: rk.left <= rb.left && rk.top <= rb.top && rk.right >= rb.right && rk.bottom >= rb.bottom }; })()")
-        check('hovered notice has a solid white backing, whatever Halaxy does on hover', look['back'] == 'upc-oa-back' and look['bg'] == 'rgb(255, 255, 255)' and look['covers'], look)
+        check("hovered notice: Halaxy's rounded pill with a shadow, no square white backing", look['back'] == 'upc-oa-back' and look['bg'] == 'rgba(0, 0, 0, 0)' and look['covers'], look)
         await pg.mouse.move(5, 5)
         rest = await pg.evaluate("getComputedStyle(" + shadow + ".querySelector('.upc-oa-pill')).backgroundColor")
         check('resting notice keeps Halaxy\'s red', rest == 'rgb(236, 107, 101)', rest)

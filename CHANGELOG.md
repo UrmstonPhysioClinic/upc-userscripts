@@ -1,5 +1,8 @@
 # Changelog
 
+## Outstanding actions 0.5.8, 8 Dec 2026
+- Its red button as Halaxy's rounded pill, without the square white backing (as the health check's in #251).
+
 ## Script settings 0.3.2, core 0.1.103, 8 Dec 2026
 - Script settings: numbers and times typed into Clinic settings stay in their boxes when the page is drawn again. Opening the tab fetches the people list, and when it arrived a moment later the page was redrawn and anything typed in the meantime was lost (found through the Clinic settings test once the title bar animated).
 - Core: our title bar shrinks smoothly again when pinned (0.2 s, as Halaxy's), now that the cause of the failed save is fixed.

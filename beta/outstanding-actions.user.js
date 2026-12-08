@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Outstanding actions (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.7
+// @version      0.5.8
 // @description  Persistent notice of today's outstanding actions: attended appointments without a published note, and unpaid self-funded invoices.
 // @match        https://*.halaxy.com/a/*
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
@@ -47,7 +47,7 @@
   if (window.__hxOutstanding) return;
   window.__hxOutstanding = true;
 
-  const VERSION = '0.5.7';
+  const VERSION = '0.5.8';
   const m = location.pathname.match(/^\/a\/pr\/(\d+)\//);
   if (!m) return;
   const PG = m[1];
@@ -369,9 +369,8 @@
   const CSS = `
     /* Bottom centre of the content area: clear of the patient side panel and the booking panel's Save. */
     .upc-oa { position: fixed; left: var(--upc-oa-centre, 50%); transform: translateX(-50%); bottom: 12px; z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-    /* Halaxy's red button is filled, and an unfilled outline on hover. A white backing that Halaxy's
-       styles never touch sits behind it, so the page never shows through, whatever Halaxy does on hover. */
-    .upc-oa .upc-oa-back { display: inline-flex; background: #fff; border-radius: 4.8px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+    /* Halaxy's red button, a pill that stays filled on hover since its new look (8 Dec 2026), with a shadow. */
+    .upc-oa .upc-oa-back { display: inline-flex; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
     .upc-oa .upc-oa-back > .btn { margin: 0; }
 
     .upc-oa .upc-oa-panel { width: 380px; max-width: calc(100vw - 32px); max-height: 60vh; display: flex; flex-direction: column; margin: 0;
