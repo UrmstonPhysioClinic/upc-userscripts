@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.17
+// @version      0.2.18
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,7 +38,7 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.17';
+  const VERSION = '0.2.18';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
@@ -666,8 +666,8 @@
   function weekView(ts) {
     const monday = mondayOf(Date.now()) + state.week * 7 * DAY, today = dayStart(Date.now());
     const tray = ts.filter((t) => !t.completed && (t.due === null || t.due < Math.max(today, monday)));
-    let h = '<div class="upc-todo-weeknav"><button type="button" class="btn btn-outline-primary-light" data-a="week" data-step="-1">Previous Week</button>' +
-      '<button type="button" class="btn btn-outline-primary-light" data-a="week" data-step="0">This Week</button><button type="button" class="btn btn-outline-primary-light" data-a="week" data-step="1">Next Week</button>' +
+    let h = '<div class="upc-todo-weeknav"><button type="button" class="btn btn-outline-primary-light" data-a="week" data-step="-1">Previous week</button>' +
+      '<button type="button" class="btn btn-outline-primary-light" data-a="week" data-step="0">This week</button><button type="button" class="btn btn-outline-primary-light" data-a="week" data-step="1">Next week</button>' +
       '<span class="text-muted">' + esc(label(monday) + ' to ' + label(monday + 4 * DAY)) + '</span></div><div class="upc-todo-week">';
     // Headings on two lines, the same in every column (CH, 24 Nov 2026: some ran onto two lines, some didn't): the name,
     // then the date and how many tasks.
@@ -698,8 +698,8 @@
   function render() {
     if (!root) return;
     const c = store().get('open', null), f = filters();
-    const actions = '<button type="button" class="btn btn-primary" data-a="new">New Task</button>' +
-      '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.loading ? ' disabled' : '') + '>' + (state.loading ? 'Checking...' : 'Check Now') + '</button>';
+    const actions = '<button type="button" class="btn btn-primary" data-a="new">New task</button>' +
+      '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.loading ? ' disabled' : '') + '>' + (state.loading ? 'Checking...' : 'Check now') + '</button>';
     const bq = U().ui.batch('to-do', 'Updating tasks', 'done', jobs.length + (busy !== null ? 1 : 0), state.errors.length);
     let h = '<div class="upc-todo">' + U().ui.page.bar('To do', actions, bq || (state.loading ? U().ui.run.inline('Reading tasks...') : U().ui.page.checked(c && c.at)));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';

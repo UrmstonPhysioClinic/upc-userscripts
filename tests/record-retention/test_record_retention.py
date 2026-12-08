@@ -160,7 +160,7 @@ async def main():
         line = await pg.evaluate("[...document.querySelectorAll('[data-upc-record-retention] p.text-muted')].pop().textContent")
         check('the line under the list gives the range', line == "Last appointment before 22-Nov-2018; children's records until their 25th or 26th birthday. Booked patients left out.", line)
         bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-record-retention] .upc-page-bar'); return b && [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent]; })()")
-        check('title bar: title left, Check now right', bar == ['Record Retention', 'Check Now'], bar)
+        check('title bar: title left, Check now right', bar == ['Record Retention', 'Check now'], bar)
         check('nothing changed without asking', not S['posts'], S['posts'])
 
         allbtn = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=due]') || {}).textContent")

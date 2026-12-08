@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Look: Branding (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      3.0.0
+// @version      3.0.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
@@ -118,6 +118,7 @@
   const MENU_BG = OPTIONS.menuStyle === 'purple' ? B.purpleDeep : B.charcoal;
   // "html body" prefix: beats Halaxy's own selectors (including its !important
   // rules) regardless of the order the stylesheets load in.
+  const SPIN = 'url("https://cdn.halaxy.com/h/images/brand/spinner/halaxy-spinner-ring-light-opacity.svg")';
   const S = 'html body';
   // Stronger prefix for the few places Halaxy uses theme-specific !important
   // rules (specificity 0,4,1). Repeating .vs-theme counts twice: this is 0,4,2+.
@@ -323,16 +324,29 @@ ${S} .btn-secondary-neg:hover { background-color: ${B.purpleMid} !important; col
 ${S} .btn-outline-white:hover { color: ${B.purpleDeep} !important; }
 
 /* Halaxy's hard-coded coral */
-${S} .btn-danger:hover { color: ${B.danger} !important; }
 ${S} .text-helio-beam { color: ${B.danger} !important; }
 
-/* Tabs: selected = bold + thick bright bar; hover = thin lavender bar */
+/* Tabs: selected = bold, in purple. Halaxy's page tabs (#tabbedMenu and the like) draw their own 3px bar since its new
+   look (8 Dec 2026), recoloured purple here; ours on top of it made two stacked bars. Other tabs keep our bar. */
 ${S} .nav-tabs .nav-link.active,
 ${S} .nav-tabs .nav-item.show .nav-link {
   font-weight: 700 !important;
   color: ${B.purpleDeep} !important;
   box-shadow: inset 0 -2px 0 ${B.purple};
 }
+${S} :is(#tabbedMenu, #formTabbedMenu, .tabbed-menu) :is(.nav-link, .nav-item > a).active {
+  box-shadow: none !important;
+  border-bottom-color: ${B.purple} !important;
+}
+
+/* Halaxy's loading spinner (new look, 8 Dec 2026): an image in navy (--vs-theme-loader-bg-image), used as a mask
+   over clinic purple; white on purple buttons. */
+${S} :is(#loadingPositiveVersion, #loadingPositiveVersionInside, .hx-spinner, .summary-loader-icon, .suggested-actions-nav-spinner) {
+  background: ${B.purple} !important;
+  -webkit-mask: ${SPIN} no-repeat center / contain;
+  mask: ${SPIN} no-repeat center / contain;
+}
+${S} .btn-primary :is(#loadingPositiveVersionInside, .hx-spinner) { background: #fff !important; }
 ${S} .nav-tabs .nav-link:not(.active):hover { font-weight: inherit; color: ${B.purpleDark} !important; }
 
 /* Status pills (invoice status, patient status; Halaxy's span.status-badge.positive|negative|neutral): Halaxy's

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Dictation (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.3
+// @version      0.2.4
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
@@ -47,7 +47,7 @@
   if (window.__hxDictation) return;
   window.__hxDictation = true;
 
-  const VERSION = '0.2.3';
+  const VERSION = '0.2.4';
   const ROUTE = 'upc-dictation';
   const MENU_CLS = 'upc-dict-menu';
   const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -702,7 +702,7 @@ self.onmessage = async (e) => {
       '<div data-upc-dict-error></div>' +
       '<div class="card"><div class="card-header"><h2>Model</h2></div><div class="card-body">' +
         '<div class="upc-dict-row"><select class="form-control upc-dict-model">' + MODELS.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === m.id ? ' selected' : '') + '>' + esc(x.name + ', ' + x.size) + '</option>').join('') + '</select>' +
-        '<button type="button" class="btn btn-outline-primary" data-a="load">Load Model</button>' +
+        '<button type="button" class="btn btn-outline-primary" data-a="load">Load model</button>' +
         '<span class="text-muted" data-upc-dict-model-status></span></div>' +
         '<div class="upc-dict-row"><label class="m-0"><input type="checkbox" data-upc-dict-vocab> Clinic vocabulary (Whisper)</label>' +
         '<label class="m-0"><input type="checkbox" data-upc-dict-clean> Sound cleaning</label></div>' +
@@ -737,9 +737,9 @@ self.onmessage = async (e) => {
     q('[data-a="load"]').disabled = !!model.loading || model.loaded === m.id;
     q('[data-upc-dict-mic]').textContent = 'Hold the ` key to dictate. Microphone: ' + micName();
     q('[data-upc-dict-test]').innerHTML = state.test < 0
-      ? '<div class="upc-dict-row"><button type="button" class="btn btn-outline-primary" data-a="test">Start Test</button><span class="text-muted">' + PHRASES.length + ' phrases with ' + esc(m.name) + '.</span></div>'
+      ? '<div class="upc-dict-row"><button type="button" class="btn btn-outline-primary" data-a="test">Start test</button><span class="text-muted">' + PHRASES.length + ' phrases with ' + esc(m.name) + '.</span></div>'
       : '<div class="upc-dict-row"><span class="text-muted">Phrase ' + (state.test + 1) + ' of ' + PHRASES.length + '</span></div><div class="upc-dict-phrase">' + esc(PHRASES[state.test]) + '</div>' +
-        '<div class="upc-dict-row"><button type="button" class="btn btn-outline-primary-light" data-a="skip">Skip</button><button type="button" class="btn btn-outline-primary-light" data-a="stop">Stop Test</button></div>';
+        '<div class="upc-dict-row"><button type="button" class="btn btn-outline-primary-light" data-a="skip">Skip</button><button type="button" class="btn btn-outline-primary-light" data-a="stop">Stop test</button></div>';
     q('[data-upc-dict-scores]').innerHTML = scoresHtml();
     const rows = state.results.map((r, i) => '<tr><td>' + esc(r.model) + '</td><td>' + esc(secs(r.spoke)) + '</td><td>' + esc(secs(r.wrote)) + '</td><td>' + esc(r.text) + '</td><td>' + esc(r.heard !== r.text ? r.heard : '') + '</td><td>' +
       (r.score ? (r.score.right === r.score.of ? '<span class="upc-ok">Yes</span>' : '<span class="upc-warn">' + r.score.right + ' of ' + r.score.of + ' words</span>') : '') + '</td><td>' +

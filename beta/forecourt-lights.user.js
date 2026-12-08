@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Forecourt lights (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.5
+// @version      0.3.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/forecourt-lights.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/forecourt-lights.user.js
@@ -43,7 +43,7 @@
   if (window.__hxForecourtLights) return;
   window.__hxForecourtLights = true;
 
-  const VERSION = '0.3.5';
+  const VERSION = '0.3.6';
   const LAT = 53.45, LON = -2.35, TZ = 'Europe/London';
   const STEP = 15;                      // the timer's segments, minutes
   const SNOOZE = 60 * 60e3;
@@ -317,7 +317,7 @@
     if (!d) return;
     d.root.classList.add('upc-fl');
     d.body.innerHTML = r.lines.filter(Boolean).map((l) => '<p>' + l + '</p>').join('') +
-      '<div class="upc-fl-actions"><button type="button" class="btn btn-outline-primary" data-a="later">Remind Me Later</button>' +
+      '<div class="upc-fl-actions"><button type="button" class="btn btn-outline-primary" data-a="later">Remind me later</button>' +
       '<button type="button" class="btn btn-primary" data-a="done">' + (r.kind === 'summer' ? 'OK' : 'Done') + '</button></div>';
     open = { dialog: d, key: r.key };
     d.body.addEventListener('click', (e) => {

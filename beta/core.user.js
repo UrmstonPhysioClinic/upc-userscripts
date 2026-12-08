@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.100
+// @version      0.1.101
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.100';
+  const VERSION = '0.1.101';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -1056,8 +1056,8 @@
       if (!res || !Array.isArray(res.data)) throw new UPCError('Halaxy\'s Admin Notes list has changed, so the notes could not be read.');
       return res.data.map((n) => ({ id: String(n.id), date: n.date || '', creator: clean(n.creator), privacy: clean(n.privacy), important: !!n.isImportant, text: adminNotes.toText(adminNotes.body(n.content)) }));
     },
-    // A listed note's content as written: Halaxy's list puts a "Log Notes" heading (p.font-weight-bold) before it and an
-    // empty div.form-row after it (capture 15 Nov 2026), so the first line read was "Log Notes", not the note's own.
+    // A listed note's content as written: Halaxy's list puts a "Log notes" heading (p.font-weight-bold) before it and an
+    // empty div.form-row after it (capture 15 Nov 2026), so the first line read was "Log notes", not the note's own.
     body(html) {
       return String(html || '').replace(/^\s*<p\b[^>]*\bfont-weight-bold\b[^>]*>\s*Log Notes\s*<\/p>/i, '').replace(/<div\b[^>]*\bform-row\b[^>]*>\s*<\/div>\s*$/i, '');
     },
@@ -2299,6 +2299,7 @@
     .upc-native .upc-run-log > summary { display: inline-block; list-style: none; margin-top: 8px; }
     .upc-native .upc-run-log > summary::-webkit-details-marker { display: none; }
     .upc-native .upc-run-log .upc-box { max-height: 300px; overflow: auto; margin-top: 8px; }
+    [data-upc-page] .upc-page-bar { position: sticky; top: -16px; z-index: 5; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px; }
     .upc-native .upc-page-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--vs-card-border-color, #dee2e6); }
     .upc-native .upc-page-bar h1 { margin: 0; }
     .upc-native.upc-native .nav-tabs a.nav-link { border: 0 !important; border-bottom: 2px solid transparent !important; margin-bottom: -1px; padding: 8px 16px 14px;
@@ -2677,7 +2678,7 @@
         let more = table.nextElementSibling && table.nextElementSibling.classList.contains('upc-list-more') ? table.nextElementSibling : null;
         if (match.length > s.shown) {
           if (!more) { more = document.createElement('div'); more.className = 'upc-list-more'; table.parentNode.insertBefore(more, table.nextSibling); }
-          more.innerHTML = '<button type="button" class="btn btn-outline-primary-light" data-upc-more="' + esc(id) + '">Show ' + Math.min(PAGE_ROWS, match.length - s.shown) + ' More</button> <span class="text-muted">' + s.shown + ' of ' + match.length + ' shown</span>';
+          more.innerHTML = '<button type="button" class="btn btn-outline-primary-light" data-upc-more="' + esc(id) + '">Show ' + Math.min(PAGE_ROWS, match.length - s.shown) + ' more</button> <span class="text-muted">' + s.shown + ' of ' + match.length + ' shown</span>';
         } else if (more) more.remove();
       });
     },
@@ -2864,12 +2865,13 @@
       } catch (e) { return null; }
     },
     mountPage(title, root, menuCls) {
+      nativeStyles();
       const undo = [];
       const shell = document.createElement('div');
       shell.setAttribute('data-upc-page', '');
       const bg = getComputedStyle(document.body).backgroundColor;
-      shell.style.cssText = 'position:fixed;z-index:60;overflow:auto;box-sizing:border-box;padding:16px 20px;background:' +
-        (bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? bg : '#fff') + ';';
+      const pageBg = bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? bg : '#fff';
+      shell.style.cssText = 'position:fixed;z-index:60;overflow:auto;box-sizing:border-box;padding:16px 20px;background:' + pageBg + ';--upc-page-bg:' + pageBg + ';';
       root.classList.add('upc-page-root');
       shell.appendChild(root);
       document.body.appendChild(shell);
@@ -2900,9 +2902,31 @@
         if (!r || !r.height || getComputedStyle(f).display === 'none') return 0;
         return r.top < window.innerHeight && r.bottom >= window.innerHeight - 2 ? window.innerHeight - r.top : 0;
       };
+      // As on Halaxy's own pages since its new look (CH, 8 Dec 2026): scrolling our page takes the top bar (search) up
+      // with it, and our title bar then stays at the top. The top bar is moved up as far as the page has scrolled, our
+      // page's top follows it, and a spacer of the same height at the top of our page keeps its content moving with the
+      // scroll, not twice as fast.
+      const topBar = document.getElementById('headerWrapper');
+      const spacer = document.createElement('div');
+      spacer.setAttribute('data-upc-page-spacer', '');
+      shell.insertBefore(spacer, root);
+      let base = 0, lift = 0;
+      const lifted = () => {
+        lift = Math.min(shell.scrollTop, base);
+        if (topBar) topBar.style.transform = lift ? 'translateY(-' + lift + 'px)' : '';
+        shell.style.top = Math.round(base - lift) + 'px';
+        spacer.style.height = lift + 'px';
+      };
+      if (topBar) {
+        const oldTransform = topBar.style.transform;
+        shell.addEventListener('scroll', lifted, { passive: true });
+        undo.push(() => { topBar.style.transform = oldTransform; });
+      }
       const place = () => {
         shell.style.left = Math.round(sidebarRight()) + 'px';
-        shell.style.top = Math.round(topBarBottom()) + 'px';
+        if (topBar) topBar.style.transform = '';
+        base = Math.round(topBarBottom());
+        lifted();
         shell.style.right = '0';
         shell.style.bottom = Math.round(footerHeight()) + 'px';
       };

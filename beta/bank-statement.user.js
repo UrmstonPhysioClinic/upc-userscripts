@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.11
+// @version      0.2.12
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.2.11';
+  const VERSION = '0.2.12';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -791,7 +791,7 @@
       const dlg = U().ui.dialog({ title, small: true, onClose: () => end(false) });
       if (!dlg) { end(false); return; }
       dlg.root.setAttribute('data-upc-bank-confirm', '');
-      dlg.body.innerHTML = html + '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-c="no">Cancel</button><button type="button" class="btn btn-primary" data-c="yes">' + esc(window.UPC && UPC.ui.titleCase ? UPC.ui.titleCase(yes) : yes) + '</button></div>';
+      dlg.body.innerHTML = html + '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-c="no">Cancel</button><button type="button" class="btn btn-primary" data-c="yes">' + esc(yes) + '</button></div>';
       dlg.body.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; end(b.dataset.c === 'yes'); dlg.close(); });
     });
   }
@@ -806,8 +806,8 @@
   // Whether this statement's register entry is missing or behind what the page now shows.
   function registerNeed() {
     if (!state.statement || !state.results || state.regError) return null;
-    if (!state.register) return { label: 'Save to Register', why: 'This statement is not in the register on the Starling Bank profile yet.' };
-    return state.register.text.includes(paymentsBlock(state.results)) ? null : { label: 'Update Register', why: 'The register entry for this statement is out of date.' };
+    if (!state.register) return { label: 'Save to register', why: 'This statement is not in the register on the Starling Bank profile yet.' };
+    return state.register.text.includes(paymentsBlock(state.results)) ? null : { label: 'Update register', why: 'The register entry for this statement is out of date.' };
   }
   async function saveRegister() {
     if (state.busy || !registerNeed()) return;

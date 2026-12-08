@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Patient forms (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.12
+// @version      0.1.13
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
@@ -51,7 +51,7 @@
   if (window.__hxPatientForms) return;
   window.__hxPatientForms = true;
 
-  const VERSION = '0.1.12';
+  const VERSION = '0.1.13';
   // Sending and reminders held (0.1.1): 0.1.0 read the form history as a table, but Halaxy lays it out in divs (live,
   // 17 Nov 2026), so it saw no forms and sent Progress Updates the campaign had already sent. 0.1.2 reads the divs and
   // stops if any sent form can't be read. While held, Check now works out what would happen (reads only).
@@ -510,7 +510,7 @@
     if (!root) return;
     const last = store().get('last', null);
     const recs = shared().cached();
-    let h = '' + U().ui.page.bar('Patient forms', '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking...' : 'Check Now') + '</button>', (busy ? U().ui.run.inline('') : U().ui.page.checked(last && last.at)));
+    let h = '' + U().ui.page.bar('Patient forms', '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking...' : 'Check now') + '</button>', (busy ? U().ui.run.inline('') : U().ui.page.checked(last && last.at)));
     if (error) h += '<div class="alert alert-danger upc-err">' + esc(error) + '</div>';
     if (HOLD) h += '<div class="alert alert-warning upc-warn">Sending is paused. Forms and reminders show what would happen.</div>';
     else if (noAccess()) h += '<div class="alert alert-warning upc-warn">This login can\'t open the email templates, so forms and reminders are sent by a login that can.</div>';
