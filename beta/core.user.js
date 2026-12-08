@@ -2299,7 +2299,7 @@
     .upc-native .upc-run-log > summary { display: inline-block; list-style: none; margin-top: 8px; }
     .upc-native .upc-run-log > summary::-webkit-details-marker { display: none; }
     .upc-native .upc-run-log .upc-box { max-height: 300px; overflow: auto; margin-top: 8px; }
-    [data-upc-page] .upc-page-bar { position: sticky; top: -16px; z-index: 5; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px; }
+    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 5; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px; }
     .upc-native .upc-page-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--vs-card-border-color, #dee2e6); }
     .upc-native .upc-page-bar h1 { margin: 0; }
     .upc-native.upc-native .nav-tabs a.nav-link { border: 0 !important; border-bottom: 2px solid transparent !important; margin-bottom: -1px; padding: 8px 16px 14px;

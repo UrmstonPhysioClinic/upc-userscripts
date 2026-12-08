@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.3
+// @version      0.3.4
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
@@ -37,7 +37,7 @@
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.3.3';
+  const VERSION = '0.3.4';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -368,7 +368,7 @@
         let btn = '';
         if (can && r.s.status === 'dna') {
           btn = r.s.excused ? ' <button type="button" class="' + B + '" data-upc-pkg="count">Count this DNA</button>'
-            : ' <button type="button" class="' + B + '" data-upc-pkg="excuse">Don\'t Count This DNA</button>';
+            : ' <button type="button" class="' + B + '" data-upc-pkg="excuse">Don\'t count this DNA</button>';
         }
         if (what) h += row('This appointment', esc(what) + btn);
       }
