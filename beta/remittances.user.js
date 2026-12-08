@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.1
+// @version      0.6.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -53,7 +53,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.6.1';
+  const VERSION = '0.6.2';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -652,7 +652,7 @@
     const r = state.remit;
     const fixes = state.results.filter((x) => x.status === 'fix');
     const listed = cachedReg();
-    const checkBtn = '<button type="button" class="btn btn-outline-primary" data-act="check"' + (view.checking ? ' disabled' : '') + '>' + (view.checking ? 'Checking...' : 'Check Now') + '</button>';
+    const checkBtn = '<button type="button" class="btn btn-outline-primary" data-act="check"' + (view.checking ? ' disabled' : '') + '>' + (view.checking ? 'Checking...' : 'Check now') + '</button>';
     let html = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', checkBtn, view.checking ? UPC.ui.run.inline('Checking...') : view.error ? '<span class="upc-err">' + esc(view.error) + '</span>' : UPC.ui.page.checked(listed.checked)) +
       '<div class="card"><div class="card-header"><h2>Read a Remittance</h2></div><div class="card-body">' +
       '<div class="upc-rem-drop" tabindex="0" role="button">Drop a remittance PDF here, or click to choose one<input type="file" accept="application/pdf" hidden></div>' +
@@ -662,7 +662,7 @@
       const totalNow = r.checks && r.checks.paidTotal !== null && r.checks.paidTotal !== undefined ? r.checks.paidTotal : null;
       const editTotal = r.insurer && (r.scanned || !addsUp()) && !state.busy && !state.applied;
       const totalPart = editTotal ? ', total paid <span class="upc-rem-fix"><input class="form-control upc-rem-total" data-total value="' + esc(plain(totalNow)) + '" inputmode="decimal" aria-label="Remittance total"> ' +
-          '<button type="button" class="btn btn-outline-primary-light" data-act="settotal">Change Total</button></span>'
+          '<button type="button" class="btn btn-outline-primary-light" data-act="settotal">Change total</button></span>'
         : totalNow !== null ? ', total paid ' + fmt(totalNow) : '';
       html += '<div class="upc-gap"><b>' + esc(r.insurer || 'Unknown insurer') + '</b>' + (r.date ? ' remittance dated ' + esc(r.date) : '') + (r.reference ? ', reference ' + esc(r.reference) : '') +
         '. ' + r.items.length + ' invoice' + (r.items.length === 1 ? '' : 's') + ' read' + totalPart + (editTotal ? '' : '.') + '</div>';
@@ -676,7 +676,7 @@
           '<label>paid <input class="form-control" data-add="paid" placeholder="70.00" inputmode="decimal" aria-label="Amount paid"></label> ' +
           '<label>billed <input class="form-control" data-add="billed" placeholder="if shown" inputmode="decimal" aria-label="Amount billed, if the remittance shows it"></label> ' +
           '<label><input type="checkbox" data-add="excess"> Member contribution or excess</label> ' +
-          '<button type="button" class="btn btn-outline-primary-light" data-act="addline">Add and Check</button></div>';
+          '<button type="button" class="btn btn-outline-primary-light" data-act="addline">Add and check</button></div>';
       }
     }
     html += '</div></div>';
@@ -715,7 +715,7 @@
       // isn't attached yet (scanned, or not adding up), attaching it; then the deposit (for whoever may apply it).
       const mv = canMove(), waitingFix = state.results.some((x) => x.status === 'fix' || x.status === 'resume');
       const label = !addsUp() ? '' : nr && mv ? 'Finish ' + nr + ' invoice' + (nr === 1 ? '' : 's') + ' left part-way' : n && mv ? 'Apply ' + n + ' excess fix' + (n === 1 ? '' : 'es')
-        : !state.attached && toAttach ? 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's') : !waitingFix && toAttach && canApply() ? 'Apply Payment' : '';
+        : !state.attached && toAttach ? 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's') : !waitingFix && toAttach && canApply() ? 'Apply payment' : '';
       const can = !state.busy && !state.applied;
       if (label) html += '<div class="upc-rem-apply"><button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button></div>';
       html += '</div></div>';
@@ -1392,7 +1392,7 @@
         });
       });
     } catch (e) {
-      view.error = 'Could not check the remittances: ' + (e.message || e) + '. Try Check Now again later.';
+      view.error = 'Could not check the remittances: ' + (e.message || e) + '. Try Check now again later.';
       throw e;
     } finally {
       view.checking = false;
@@ -1438,7 +1438,7 @@
       if (view.backing === x.key + '|' + p.id) return UPC.ui.run.inline('Moving back...');
       if (!heldOf(x, p.id)) return '<button type="button" class="btn btn-outline-primary-light" data-act="hold"' + k + '>Hold Excess' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>';
       return '<button type="button" class="btn btn-outline-primary-light" data-act="release"' + k + '>Release' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' +
-        (canMove() ? '<button type="button" class="btn btn-outline-primary" data-act="back"' + k + '>Move Back' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' : '');
+        (canMove() ? '<button type="button" class="btn btn-outline-primary" data-act="back"' + k + '>Move back' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' : '');
     }).join('');
   }
   // The status again from what is already known (no requests), after a hold changes.
@@ -1535,7 +1535,7 @@
       dlg.root.setAttribute('data-upc-rem-back', '');
       dlg.body.innerHTML = '<p>Move the excess on ' + esc(e0.n) + ' back to ' + esc(e0.inv) + ' (' + esc(x.insurer) + ')? The patient no longer owes it; ' + esc(x.insurer) + ' owes it on ' + esc(e0.inv) + '.</p>' +
         '<table class="table table-bordered w-100"><tbody>' + fees.map((f, i) => '<tr><th>' + esc(f.date || 'Amount') + '</th><td><input class="form-control" data-amt="' + i + '" inputmode="decimal" value="' + (f.amount ? (f.amount / 100).toFixed(2) : '') + '" aria-label="Amount to move back"></td></tr>').join('') + '</tbody></table>' +
-        '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-c="no">Cancel</button><button type="button" class="btn btn-primary" data-c="yes">Move Back</button></div>';
+        '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-c="no">Cancel</button><button type="button" class="btn btn-primary" data-c="yes">Move back</button></div>';
       dlg.body.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-c]');
         if (!b) return;

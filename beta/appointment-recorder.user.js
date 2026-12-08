@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.12
+// @version      0.4.13
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.12';
+  const VERSION = '0.4.13';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -554,7 +554,7 @@
     function draw() {
       const recording = state === 'recording';
       let h = '<div class="upc-page-bar"><h1>Appointment Recording</h1><div class="upc-page-actions">' +
-        (state === 'finished' ? '' : '<button type="button" class="btn btn-primary" data-a="finish"' + (recording ? '' : ' disabled') + '><i class="icon icon-stop-circle"></i> ' + (state === 'finishing' ? 'Finishing...' : 'Finish Appointment') + '</button>') +
+        (state === 'finished' ? '' : '<button type="button" class="btn btn-primary" data-a="finish"' + (recording ? '' : ' disabled') + '><i class="icon icon-stop-circle"></i> ' + (state === 'finishing' ? 'Finishing...' : 'Finish appointment') + '</button>') +
         '</div></div><div class="upc-page-sub"><span class="text-muted">' + esc([cfg.patient, cfg.practitioner].filter(Boolean).join(', ')) + (cfg.patient || cfg.practitioner ? ', started ' : 'Started ') + esc(new Date(rec ? rec.startedAt : now()).toTimeString().slice(0, 5)) + '</span></div>';
       if (error) h += '<div class="alert alert-danger upc-err">' + esc(error) + '</div>';
       if (state === 'finished') h += '<div class="alert alert-success upc-ok">' + esc(rec && rec.stopped ? rec.stopped + ' ' : '') + 'Recording saved on this PC.' + (cfg.heidi ? ' Sending to Heidi...' : '') + '</div>';
@@ -565,7 +565,7 @@
         h += '<div class="form-group"><select class="form-control upc-rec-mic" aria-label="Microphone">' +
           (devices.length ? devices : [{ id: part ? part.micId : '', label: part ? part.mic : 'Default microphone' }]).map((d) => '<option value="' + esc(d.id) + '"' + (part && d.id === part.micId ? ' selected' : '') + '>' + esc(d.label) + '</option>').join('') + '</select></div>';
         h += '<div class="upc-rec-quiet">' + quietHtml() + '</div>';
-        if (recording && !levelsOk) h += '<button type="button" class="btn btn-outline-primary-light" data-a="level">Show Sound Level</button>';
+        if (recording && !levelsOk) h += '<button type="button" class="btn btn-outline-primary-light" data-a="level">Show sound level</button>';
       }
       root.innerHTML = h;
       bars();
@@ -1043,8 +1043,8 @@
         const dlg = U().ui.dialog({ title: 'Recorder Window Closed', small: true, key: 'upc-rec-gone', onClose: done });
         if (!dlg) return done();
         dlg.body.innerHTML = '<p>' + esc('Recording stopped' + (r.patient ? ': ' + r.patient : '') + '.') + '</p><div class="text-right">' +
-          '<button type="button" class="btn btn-outline-primary" data-g="">Leave Stopped</button> ' +
-          '<button type="button" class="btn btn-primary" data-g="go">' + (here ? 'Continue Recording' : 'Open Note') + '</button></div>';
+          '<button type="button" class="btn btn-outline-primary" data-g="">Leave stopped</button> ' +
+          '<button type="button" class="btn btn-primary" data-g="go">' + (here ? 'Continue recording' : 'Open note') + '</button></div>';
         dlg.body.addEventListener('click', (e) => {
           const b = e.target.closest('[data-g]');
           if (!b) return;
@@ -1140,13 +1140,13 @@
     clearInterval(recheckTimer);
     recheckTimer = setInterval(recheck, RECHECK_MS);
     dlg.body.innerHTML = '<div class="alert alert-danger upc-err">The microphone isn\'t picking anything up: unplug it and plug it back in.</div>' +
-      '<div class="text-right"><button type="button" class="btn btn-outline-primary" data-upc-close>OK</button> <button type="button" class="btn btn-primary" data-a="mic-again">Check Again</button></div>';
+      '<div class="text-right"><button type="button" class="btn btn-outline-primary" data-upc-close>OK</button> <button type="button" class="btn btn-primary" data-a="mic-again">Check now</button></div>';
     dlg.body.addEventListener('click', (e) => {
       const b = e.target.closest('[data-a="mic-again"]');
       if (!b) return;
       b.disabled = true;
       b.textContent = 'Checking...';
-      micCheck(true).then(() => { if (b.isConnected) { b.disabled = false; b.textContent = 'Check Again'; } });
+      micCheck(true).then(() => { if (b.isConnected) { b.disabled = false; b.textContent = 'Check now'; } });
     });
   }
   async function markStopped() {
@@ -1481,22 +1481,22 @@
         micSelect(mine.devices || savedDevices(), { id: mine.micId, label: mine.mic }) + barsHtml() +
         (mine.stuck ? U().ui.page.pill('No sound from the microphone: unplug it and plug it back in', 'warn') : mine.quiet ? U().ui.page.pill('No sound', 'warn') : '') + (mine.long ? U().ui.page.pill('Still recording after ' + Math.round(REC.warnMs / 60e3) + ' minutes', 'warn') : '') + (!mine.ok && mine.status === 'recording' ? U().ui.page.pill('Level in the recorder window', 'info') : '') +
         '<button type="button" class="btn btn-outline-primary" data-a="finish"' + (mine.status === 'recording' ? '' : ' disabled') + '><i class="icon icon-stop-circle"></i> ' +
-        (mine.status === 'finishing' ? 'Finishing...' : 'Finish Appointment') + '</button>';
+        (mine.status === 'finishing' ? 'Finishing...' : 'Finish appointment') + '</button>';
       if (mine.error) h += '</div><div class="alert alert-danger upc-err">' + esc(mine.error) + '</div><div>';
     } else if (other) {
-      h += '<span class="text-muted">Another appointment is being recorded on this PC.</span><button type="button" class="btn btn-outline-primary" data-a="show">Show Recorder</button>';
+      h += '<span class="text-muted">Another appointment is being recorded on this PC.</span><button type="button" class="btn btn-outline-primary" data-a="show">Show recorder</button>';
     } else {
       h += micSelect(savedDevices(), savedMic()) +
-        '<button type="button" class="btn btn-primary" data-a="start"><i class="icon icon-mic"></i> ' + ((saved || remote) && Date.now() - (saved || remote).startedAt < CONTINUE_MS ? 'Continue Recording' : 'Start Appointment') + '</button>';
+        '<button type="button" class="btn btn-primary" data-a="start"><i class="icon icon-mic"></i> ' + ((saved || remote) && Date.now() - (saved || remote).startedAt < CONTINUE_MS ? 'Continue recording' : 'Start appointment') + '</button>';
       if (remote) {
         h += '<span class="text-muted">Recorded ' + esc(clock(remote.length)) + ' on another PC</span>' + U().ui.page.pill('In Halaxy', 'ok') +
           '<button type="button" class="btn btn-outline-primary" data-a="heidi">Send to Heidi</button>' +
-          '<button type="button" class="btn btn-outline-primary-light" data-a="download">Download Recording</button>';
+          '<button type="button" class="btn btn-outline-primary-light" data-a="download">Download recording</button>';
       }
       if (saved) {
         h += '<span class="text-muted">Recorded ' + esc(clock(lengthOf(saved))) + (saved.status === 'stopped' ? ', stopped at ' + esc(hm(saved.endedAt)) : '') + '</span>' +
           (saved.status === 'stopped' ? U().ui.page.pill('Window closed', 'warn') : '') + copyPill(saved) + heidiBits(saved, 'strip') +
-          '<button type="button" class="btn btn-outline-primary-light" data-a="download">Download Recording</button>';
+          '<button type="button" class="btn btn-outline-primary-light" data-a="download">Download recording</button>';
       }
     }
     strip.innerHTML = h + '</div>';
@@ -1711,7 +1711,7 @@
     const dlg = U().ui.dialog({ title: 'Recording Stopped', small: true, key: 'upc-rec-reloaded' });
     if (!dlg) return;
     dlg.body.innerHTML = '<div class="alert alert-warning upc-warn">The recording stopped when this window was reloaded. Press Continue Recording on the note to carry on.</div>' +
-      '<div class="text-right"><button type="button" class="btn btn-primary" data-a="close">Close Window</button></div>';
+      '<div class="text-right"><button type="button" class="btn btn-primary" data-a="close">Close window</button></div>';
     dlg.body.addEventListener('click', (e) => { if (e.target.closest('[data-a=close]')) { window.close(); dlg.close(); } });
   }
 
@@ -1992,7 +1992,7 @@
       if (!dlg) { ok(null); return; }
       dlg.body.innerHTML = '<p>This note already has text.</p><div class="text-right">' +
         '<button type="button" class="btn btn-outline-primary" data-how="">Cancel</button> ' +
-        '<button type="button" class="btn btn-outline-primary" data-how="end">Add Below</button> ' +
+        '<button type="button" class="btn btn-outline-primary" data-how="end">Add below</button> ' +
         '<button type="button" class="btn btn-primary" data-how="replace">Replace</button></div>';
       dlg.body.addEventListener('click', (e) => { const b = e.target.closest('[data-how]'); if (!b) return; picked = b.getAttribute('data-how') || null; dlg.close(); });
     });
@@ -2112,7 +2112,7 @@
     const base = U().base();
     const rows = recs.map((r) => '<tr data-upc-id="' + esc(r.id) + '"><td data-sort="' + r.startedAt + '">' + esc(day(r.startedAt) + ' ' + hm(r.startedAt)) + '</td>' +
       '<td>' + esc(clock(lengthOf(r))) + (r.status === 'stopped' ? ' ' + U().ui.page.pill('Window closed', 'warn') : '') + '</td><td>' + esc(r.patient || '') + '</td><td>' + esc(r.practitioner || r.who || '') + '</td>' +
-      '<td><a href="' + esc(base + '/patient/' + r.patientId + '/clinical/category/note/id/' + r.noteId) + '">' + esc(r.noteDate ? r.noteDate.split(' ')[0] : 'Open Note') + '</a></td>' +
+      '<td><a href="' + esc(base + '/patient/' + r.patientId + '/clinical/category/note/id/' + r.noteId) + '">' + esc(r.noteDate ? r.noteDate.split(' ')[0] : 'Open note') + '</a></td>' +
       '<td>' + copyPill(r) + '</td><td>' + heidiBits(r, 'page') + '</td><td data-sort="' + (r.startedAt + KEEP_LOCAL_MS) + '">' + esc(day((r.endedAt || r.startedAt) + KEEP_LOCAL_MS)) + '</td>' +
       '<td class="text-nowrap">' + (r.status === 'recording' ? '' : '<button type="button" class="btn btn-outline-primary-light" data-a="download">Download</button> ' +
         '<button type="button" class="btn btn-outline-primary-light" data-a="delete">Delete</button>') + '</td></tr>').join('');

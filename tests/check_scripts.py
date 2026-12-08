@@ -29,13 +29,17 @@ WORDING = [
     ('red-text paragraph (use alert alert-danger / -warning / -success)', re.compile(r'<p class="(?:[\w-]+ )*upc-(?:err|warn|ok)\b')),
     ('faded rows (upc-off)', re.compile(r'\bupc-off\b')),
     ('version line on a page (upc-version)', re.compile(r'\bupc-version\b')),
-    ('"Check again" (use "Check Now")', re.compile(r'Check again')),
+    ('"Check again" (use "Check now")', re.compile(r'Check again')),
     ('em dash', re.compile('\u2014')),
 ]
-# Headings, tabs, column headers and buttons written as Halaxy writes them: each word with a capital, except short
-# joining words inside (CH, 24 Nov 2026; core UPC.ui.titleCase). Checked on literal text in our own markup.
+# Headings, tabs and column headers written as Halaxy writes them: each word with a capital, except short joining
+# words inside (CH, 24 Nov 2026; core UPC.ui.titleCase). Buttons in sentence case, as Halaxy's new look has them
+# ("New task"; CH, 8 Dec 2026): later words in lower case unless a name or a capitalised abbreviation. Checked on
+# literal text in our own markup.
 MINOR = set('a an and as at but by for in nor of on or per the to vs via with'.split())
-TITLED = re.compile(r"<(button|th|h[1-6])\b[^>]*>([A-Za-z][^<>'\"+]*?)</\1>|nav-link[^>]*>([A-Za-z][^<>'\"+]*?)</a>")
+TITLED = re.compile(r"<(th|h[1-6])\b[^>]*>([A-Za-z][^<>'\"+]*?)</\1>|nav-link[^>]*>([A-Za-z][^<>'\"+]*?)</a>")
+BUTTONS = re.compile(r"<button\b[^>]*>([A-Za-z][^<>'\"+]*?)</button>")
+NAMES = set('Halaxy Heidi Bupa Doctify Google Starling Stripe Tampermonkey Firefox Chrome Excel Word PDF'.split())
 
 
 def title_case(text):
@@ -50,6 +54,15 @@ def title_case(text):
         else:
             out.append('-'.join(p[:1].upper() + p[1:] if p[:1].islower() else p for p in w.split('-')))
     return ' '.join(out)
+
+
+def sentence_case(text):
+    ws = text.split(' ')
+    return ' '.join([ws[0]] + [w if (w in NAMES or not re.match(r'^[A-Z][a-z]', w) or w.isupper()) else w.lower() for w in ws[1:]])
+
+
+def unsentenced(body):
+    return [t for t in (m.group(1).strip() for m in BUTTONS.finditer(body)) if t and t != sentence_case(t)]
 
 
 def untitled(body):
@@ -127,7 +140,8 @@ for name in sorted(stable | beta):
             # on pages; the same button words everywhere.
             look = [w for w, rx in WORDING if rx.search(body)]
             check(tag + ' wording and look', not look, look)
-            check(tag + ' headings and buttons in Title Case', not untitled(body), untitled(body))
+            check(tag + ' headings in Title Case', not untitled(body), untitled(body))
+            check(tag + ' buttons in sentence case', not unsentenced(body), unsentenced(body))
     if len(texts) == 2:
         vs = meta(header(texts['stable']) or '', 'version')
         vb = meta(header(texts['beta']) or '', 'version')

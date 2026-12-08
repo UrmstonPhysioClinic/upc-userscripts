@@ -1,5 +1,14 @@
 # Changelog
 
+## Halaxy's new look, part 2, 8 Dec 2026 (core 0.1.101, Branding 3.0.1, Calendar controls 2.21, Health check 1.1.78, Accounts 0.1.2, and 23 scripts for button wording)
+- Buttons in sentence case, as Halaxy's new look has them ("New task", "Check now"; CH, 8 Dec 2026); headings, tabs, columns and menu items stay in Title Case. Confirm pop-ups no longer turn their button into Title Case. `tests/check_scripts.py` checks buttons for sentence case.
+- Our pages scroll like Halaxy's: the top bar (search) goes up with the page and our title bar with its buttons stays at the top (core's mountPage; Accounts' tabs sit after core's spacer).
+- Calendar controls: Just me / All practitioners were missing: Halaxy's new toolbar keeps the loading wheel, Location and Practitioner together in div.cal-toolbar-end, so the old "next column" was gone. Placed after the wheel in either layout; the health check now looks for the wheel and Location.
+- Health check: its red button as Halaxy's pill, without the square white backing; Branding no longer turns red buttons' text red on hover (Halaxy's now stay filled, so the text vanished).
+- To do: its top-bar icon is a round button with a soft circle on hover, like Halaxy's new ones; its count stays on top of the bell's hover circle.
+- Branding: one bar under the selected tab on Halaxy's page tabs (its own 3px bar in purple, without ours on top); Halaxy's new loading spinner in clinic purple (white on purple buttons).
+- Versions: Appointment recorder 0.4.13, Bank statement 0.2.12, Cards on file 0.1.3, Schedule excess 0.2.4, Dictation 0.2.4, HTML source for emails 0.11, Feedback alerts 0.1.10, Forecourt lights 0.3.6, Insurer payments due 0.1.14, Invoice Funder 0.8.8, Missing details 0.2.11, Unpaid private invoices 0.3.1, Open-ended recalls 0.4.11, Outstanding actions 0.5.7, Packages 0.3.4, Patient forms 0.1.13, Portal fill 0.1.26, Ready to bill 0.4.17, Rebate sync 0.3.7, Record retention 0.1.5, Remittances 0.6.2, Review requests 0.5.21, To do 0.2.19.
+
 ## Authorisations 0.1.2, 8 Dec 2026
 - Halaxy's new look heads the Appointment Record pop-up's groups ("2 x Attended") with h2, not h1; both are read. The health check had reported the pop-up as changed.
 

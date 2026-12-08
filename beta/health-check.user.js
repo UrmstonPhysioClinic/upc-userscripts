@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.77
+// @version      1.1.78
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.77';
+  const VERSION = '1.1.78';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -210,7 +210,7 @@
       scripts: ['Calendar controls'],
       applies: onCalendar,
       ready: () => document.querySelector('.cal .timeLabel'),
-      test: () => missingEls(['#tpl-event', '#btnCalendarPreferences', '#calToolbar', '#calendarViewPort', '#swapPracList .toggle-prac', '.cal .timeLabel', '.cal .timeslot[ts]']),
+      test: () => missingEls(['#tpl-event', '#btnCalendarPreferences', '#calToolbar', '#calToolbar .loading', '#activeLocation', '#calendarViewPort', '#swapPracList .toggle-prac', '.cal .timeLabel', '.cal .timeslot[ts]']),
     },
     {
       id: 'invoice-page', title: 'Invoice page layout',
@@ -633,8 +633,8 @@
        still below Halaxy's own pop-ups (3000). */
     .upc-hc .upc-hc-wrap { position: fixed; left: var(--hx-health-centre, 50%); transform: translateX(-50%); bottom: 48px; z-index: 90; }
     .upc-hc .upc-hc-wrap.upc-hc-open { z-index: 2980; }
-    /* White backing behind Halaxy's red button, which is unfilled on hover, so the page never shows through. */
-    .upc-hc .upc-hc-back { display: inline-flex; background: #fff; border-radius: 4.8px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+    /* Halaxy's red button, a pill that stays filled on hover since its new look (8 Dec 2026), with a shadow. */
+    .upc-hc .upc-hc-back { display: inline-flex; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
     .upc-hc .upc-hc-back > .btn { margin: 0; }
     .upc-hc .upc-hc-panel { position: absolute; left: 50%; transform: translateX(-50%); bottom: 40px; width: min(440px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; margin: 0;
       box-shadow: 0 8px 16px rgba(0,0,0,.2); }

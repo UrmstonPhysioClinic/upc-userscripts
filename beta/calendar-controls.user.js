@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Calendar controls (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      2.20
+// @version      2.21
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/calendar-controls.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/calendar-controls.user.js
@@ -1438,20 +1438,15 @@
   }
 
   function addButtons() {
-    // Place after the loading wheel: start of the column holding Location / Practitioner buttons.
-    const findSpot = () => {
-      const col = document.querySelector('#calToolbar .loading')?.closest('.col')?.nextElementSibling;
-      return col && col.querySelector('#activeLocation, #btn-swap-prac') ? col : null;
-    };
-    waitFor(findSpot, (col) => {
+    waitFor(pracSpot, (spot) => {
       if (document.getElementById('upc-prac-buttons')) return;
       const group = document.createElement('div');
       group.id = 'upc-prac-buttons';
       group.className = 'btn-group ml-2';
       group.innerHTML =
-        '<button type="button" id="upc-just-me" class="btn btn-sm btn-outline-primary" title="Show only my calendar" data-long="Just me" data-short="Me">Just Me</button>' +
-        '<button type="button" id="upc-all-pracs" class="btn btn-sm btn-outline-primary" title="Show all practitioners" data-long="All practitioners" data-short="All">All Practitioners</button>';
-      col.prepend(group);
+        '<button type="button" id="upc-just-me" class="btn btn-sm btn-outline-primary" title="Show only my calendar" data-long="Just me" data-short="Me">Just me</button>' +
+        '<button type="button" id="upc-all-pracs" class="btn btn-sm btn-outline-primary" title="Show all practitioners" data-long="All practitioners" data-short="All">All practitioners</button>';
+      putAtSpot(group, spot);
       group.querySelector('#upc-just-me').addEventListener('click', () => { const m = me(); if (m) showPractitioners([m]); });
       group.querySelector('#upc-all-pracs').addEventListener('click', () => showPractitioners(clinicians()));
       updateButtons();
@@ -1476,7 +1471,7 @@
   function fitButtons() {
     const g = document.getElementById('upc-prac-buttons');
     if (!g || document.documentElement.classList.contains('hxl')) return;
-    const home = document.querySelector('#calToolbar .loading')?.closest('.col')?.nextElementSibling;
+    const spot = pracSpot(), home = spot && spot.box;
     const row = document.getElementById('upc-prac-row');
     const label = (short) => g.querySelectorAll('[data-long]').forEach((b) => { b.textContent = short ? b.dataset.short : b.dataset.long; });
     const clash = () => {
@@ -1489,17 +1484,30 @@
       });
     };
     // Start from the full labels in the toolbar, then step down only as far as needed.
-    if (home && g.parentElement !== home) { home.prepend(g); if (row) row.remove(); }
+    if (home && g.parentElement !== home) { putAtSpot(g, spot); if (row) row.remove(); }
     label(false);
     if (!clash()) return;
     label(true);
     if (!clash()) return;
     label(false);
-    const top = (home && home.closest('.TopMenu')) || (home && home.closest('.row'));
+    const top = (home && home.closest('.TopMenu')) || (home && home.closest('.row')) || document.getElementById('calToolbar');
     if (!top) return;
     const line = row || Object.assign(document.createElement('div'), { id: 'upc-prac-row' });
     line.appendChild(g);
     if (!line.isConnected) top.after(line);
+  }
+
+  // Where Just me / All practitioners go: just after the loading wheel, before Location / Practitioner. Halaxy's new
+  // look (8 Dec 2026) puts these three in div.cal-toolbar-end; before it, the wheel had a column of its own and the
+  // buttons the next column.
+  function pracSpot() {
+    const end = document.querySelector('#calToolbar .cal-toolbar-end');
+    if (end && end.querySelector('#activeLocation, #btn-swap-prac')) return { box: end, after: end.querySelector(':scope > .loading') };
+    const col = document.querySelector('#calToolbar .loading')?.closest('.col')?.nextElementSibling;
+    return col && col.querySelector('#activeLocation, #btn-swap-prac') ? { box: col, after: null } : null;
+  }
+  function putAtSpot(g, spot) {
+    if (spot.after) spot.after.after(g); else spot.box.prepend(g);
   }
 
   // ---------- helpers ----------

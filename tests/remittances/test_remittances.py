@@ -504,7 +504,7 @@ async def main():
         await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
         await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
         label = await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').textContent")
-        check('with nothing to fix, the button applies the payment', label == 'Apply Payment', label)
+        check('with nothing to fix, the button applies the payment', label == 'Apply payment', label)
         await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').click()")
         await until(pg, "!!document.querySelector('[data-upc-remit-confirm]')", timeout=120)
         conf = await pg.evaluate("document.querySelector('[data-upc-remit-confirm]').textContent")
@@ -818,7 +818,7 @@ async def main():
         await until(pg, row + " && " + row + ".querySelector('[data-act=back]') && !!document.querySelector('.upc-toast')", timeout=30)
         got = await pg.evaluate("[" + row + ".cells[5].innerText.replace(/\\s+/g, ' '), " + row + ".cells[6].innerText, document.querySelector('.upc-toast').innerText, [..." + row + ".querySelectorAll('button')].map(b => b.textContent)]")
         check('held at once, with Undo: Excess held, in the history, Release and Move Back', got[0] == 'Excess held UPC-30005' and 'Excess on UPC-30005 held (disputed with the insurer)' in got[1] and got[2].startswith('Held: UPC-30005.') and 'Undo' in got[2]
-              and got[3][-2:] == ['Release', 'Move Back'], got)
+              and got[3][-2:] == ['Release', 'Move back'], got)
         regnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html']), '').replace('&quot;', '"')
         check('the hold is shared with every PC (Schedule excess reads it)', '"held":{"205":[' in regnote, regnote[-300:])
         r = await run(pg, "UPC.rebate.back('105', '205', { amount: 9000 }).then(() => 'moved', (e) => e.message)")

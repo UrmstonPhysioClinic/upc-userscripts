@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.1
+// @version      0.1.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
@@ -29,7 +29,7 @@
   if (window.__hxAccounts) return;
   window.__hxAccounts = true;
 
-  const VERSION = '0.1.1';
+  const VERSION = '0.1.2';
   const MENU_CLS = 'upc-acc-menu';
   const U = () => window.UPC;
   // In this order (CH, 7 Dec 2026). menu: the class of the page's own menu item; route: its address (#...).
@@ -101,7 +101,7 @@
     if (!box) {
       box = document.createElement('div');
       box.className = 'upc-native upc-acc-tabs';
-      shell.insertBefore(box, shell.firstChild);
+      shell.insertBefore(box, shell.querySelector(':scope > .upc-page-root') || shell.firstChild);   // after core's spacer
     }
     if (box.__html !== html) { box.innerHTML = html; box.__html = html; }
   }
