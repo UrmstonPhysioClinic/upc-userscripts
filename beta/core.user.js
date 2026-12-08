@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.102
+// @version      0.1.103
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.102';
+  const VERSION = '0.1.103';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2299,7 +2299,9 @@
     .upc-native .upc-run-log > summary { display: inline-block; list-style: none; margin-top: 8px; }
     .upc-native .upc-run-log > summary::-webkit-details-marker { display: none; }
     .upc-native .upc-run-log .upc-box { max-height: 300px; overflow: auto; margin-top: 8px; }
-    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 50; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px; }
+    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 50; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px;
+      transition: padding .2s, box-shadow .2s; }
+    .upc-native.upc-page-root .upc-page-bar h1 { transition: font-size .2s; }
     .upc-native.upc-page-root.upc-condensed .upc-page-bar { padding-top: 8px; padding-bottom: 8px;
       box-shadow: 0 .7em 1.5em -1.1em color-mix(in srgb, var(--vs-primary, #160f84) 45%, transparent); }
     .upc-native.upc-page-root.upc-condensed .upc-page-bar h1 { font-size: 1.286em; }

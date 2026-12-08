@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Script settings (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.1
+// @version      0.3.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/script-settings.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/script-settings.user.js
@@ -32,7 +32,7 @@
   if (window.__hxScriptSettings) return;
   window.__hxScriptSettings = true;
 
-  const VERSION = '0.3.1';
+  const VERSION = '0.3.2';
   const U = () => window.UPC;
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const STATUS = { running: 'running on this page', next: 'starts on next page', off: 'switched off', unused: 'not used on this page' };
@@ -100,6 +100,7 @@
 
   const ROUTE = 'upc-script-settings';
   let root = null, unmountPage = null, st = null, needRefresh = false, busy = '', clinicErr = '', names = null, draft = null;
+  let typed = {};   // Clinic settings boxes typed into since the last save or reread, by key
   let tab = 'pc';
   try { tab = sessionStorage.getItem('upc-ss-tab') || 'pc'; } catch (e) { /* fine */ }
   const setTab = (t) => { tab = t; try { sessionStorage.setItem('upc-ss-tab', t); } catch (e) { /* fine */ } };
@@ -202,11 +203,11 @@
     const S = U().settings;
     clinicErr = '';
     if (a === 'reread') {
-      draft = null;
+      draft = null; typed = {};
       busy = 'Reading...'; render();
       try { await S.refresh(true); U().ui.toast('Read again.'); } catch (e) { clinicErr = 'Could not read the settings: ' + (e.message || e); }
     } else if (a === 'save') {
-      draft = collect();
+      draft = collect(); typed = {};
       busy = 'Saving...'; render();
       try { await S.save(draft); draft = null; U().ui.toast('Saved.'); } catch (e) { clinicErr = 'Not saved: ' + (e.message || e); }
     }
@@ -276,11 +277,16 @@
     root.innerHTML = P.bar('Script settings', actions, sub) +
       '<ul class="nav nav-tabs upc-ss-tabs">' + tabs.map(([k, l]) => '<li class="nav-item"><a href="#' + ROUTE + '" class="nav-link' + (tab === k ? ' active' : '') + '" data-a="' + k + '">' + esc(l) + '</a></li>').join('') + '</ul>' +
       (tab === 'clinic' ? clinicBody() : tab === 'options' ? optionsBody() : pcBody());
+    // What was typed into Clinic settings since the last save or reread stays in its box when the page is drawn again
+    // (the people list arriving a moment after the tab opens redrew it, and a quick typist lost what they had typed).
+    if (tab === 'clinic') root.querySelectorAll('.upc-ss-clinic [data-key]').forEach((el) => {
+      if (Object.prototype.hasOwnProperty.call(typed, el.dataset.key)) el.value = typed[el.dataset.key];
+    });
   }
 
   async function act(a, el) {
     if (a === 'pc' || a === 'clinic' || a === 'options') {
-      draft = null; clinicErr = ''; setTab(a); render();
+      draft = null; typed = {}; clinicErr = ''; setTab(a); render();
       if (a === 'clinic' && U().settings.canEdit() && U().settings.names && !names) { names = await U().settings.names(); if (root && tab === 'clinic') render(); }
     } else if (a === 'close') close();
     else if (a === 'reread' || a === 'save') clinicAction(a);
@@ -312,7 +318,11 @@
     styles();
     root = document.createElement('div');
     root.className = 'upc-native upc-ss';
-    clinicErr = ''; draft = null;
+    clinicErr = ''; draft = null; typed = {};
+    root.addEventListener('input', (e) => {
+      const k = e.target.closest('.upc-ss-clinic') && e.target.dataset && e.target.dataset.key;
+      if (k && 'value' in e.target) typed[k] = e.target.value;
+    });
     // "Everyone" ticked: the names are ticked too and can't be changed (untick it to choose people).
     root.addEventListener('change', async (e) => {
       const t = e.target;

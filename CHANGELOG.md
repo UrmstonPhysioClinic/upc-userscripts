@@ -1,5 +1,9 @@
 # Changelog
 
+## Script settings 0.3.2, core 0.1.103, 8 Dec 2026
+- Script settings: numbers and times typed into Clinic settings stay in their boxes when the page is drawn again. Opening the tab fetches the people list, and when it arrived a moment later the page was redrawn and anything typed in the meantime was lost (found through the Clinic settings test once the title bar animated).
+- Core: our title bar shrinks smoothly again when pinned (0.2 s, as Halaxy's), now that the cause of the failed save is fixed.
+
 ## Core 0.1.102, Branding 3.0.2, 8 Dec 2026
 - Branding: the clinic logo's row in the menu now grows to fit the logo on live Halaxy too: the menu's full-height column was shrinking it back to 2.5rem.
 - Our pages' title bar stays above the page's own cards and tabs as it scrolls (it went under them on Script settings), and condenses once pinned like Halaxy's: a smaller title and buttons, less space, a soft shadow.
