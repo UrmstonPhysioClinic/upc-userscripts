@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.101
+// @version      0.1.102
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.101';
+  const VERSION = '0.1.102';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2299,7 +2299,13 @@
     .upc-native .upc-run-log > summary { display: inline-block; list-style: none; margin-top: 8px; }
     .upc-native .upc-run-log > summary::-webkit-details-marker { display: none; }
     .upc-native .upc-run-log .upc-box { max-height: 300px; overflow: auto; margin-top: 8px; }
-    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 5; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px; }
+    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 50; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px;
+      transition: padding .2s, box-shadow .2s; }
+    .upc-native.upc-page-root .upc-page-bar h1 { font-size: 1.714em; line-height: 1.2; transition: font-size .2s; }
+    .upc-native.upc-page-root.upc-condensed .upc-page-bar { padding-top: 8px; padding-bottom: 8px;
+      box-shadow: 0 .7em 1.5em -1.1em color-mix(in srgb, var(--vs-primary, #160f84) 45%, transparent); }
+    .upc-native.upc-page-root.upc-condensed .upc-page-bar h1 { font-size: 1.286em; }
+    .upc-native.upc-page-root.upc-condensed .upc-page-bar .upc-page-actions .btn { font-size: .929em; padding-top: .25em; padding-bottom: .25em; }
     .upc-native .upc-page-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--vs-card-border-color, #dee2e6); }
     .upc-native .upc-page-bar h1 { margin: 0; }
     .upc-native.upc-native .nav-tabs a.nav-link { border: 0 !important; border-bottom: 2px solid transparent !important; margin-bottom: -1px; padding: 8px 16px 14px;
@@ -2916,6 +2922,9 @@
         if (topBar) topBar.style.transform = lift ? 'translateY(-' + lift + 'px)' : '';
         shell.style.top = Math.round(base - lift) + 'px';
         spacer.style.height = lift + 'px';
+        // Once pinned, our title bar condenses like Halaxy's (#toolbar-wrapper.is-condensed, 8 Dec 2026): a smaller title
+        // and buttons, less space, a soft shadow (core's stylesheet, .upc-condensed). It sits above the page's cards and tabs.
+        root.classList.toggle('upc-condensed', shell.scrollTop > base + 8);
       };
       if (topBar) {
         const oldTransform = topBar.style.transform;
