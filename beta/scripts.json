@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.102"
+      "version": "0.1.103"
     },
     {
       "file": "accounts.user.js",
@@ -186,7 +186,7 @@
     {
       "file": "script-settings.user.js",
       "name": "UPC System: Script settings (beta)",
-      "version": "0.3.1"
+      "version": "0.3.2"
     },
     {
       "file": "task-stamps.user.js",
