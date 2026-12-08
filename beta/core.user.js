@@ -2299,9 +2299,7 @@
     .upc-native .upc-run-log > summary { display: inline-block; list-style: none; margin-top: 8px; }
     .upc-native .upc-run-log > summary::-webkit-details-marker { display: none; }
     .upc-native .upc-run-log .upc-box { max-height: 300px; overflow: auto; margin-top: 8px; }
-    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 50; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px;
-      transition: padding .2s, box-shadow .2s; }
-    .upc-native.upc-page-root .upc-page-bar h1 { font-size: 1.714em; line-height: 1.2; transition: font-size .2s; }
+    .upc-native.upc-page-root .upc-page-bar { position: sticky; top: -16px; z-index: 50; background: var(--upc-page-bg, #fff); padding-top: 16px; margin-top: -16px; }
     .upc-native.upc-page-root.upc-condensed .upc-page-bar { padding-top: 8px; padding-bottom: 8px;
       box-shadow: 0 .7em 1.5em -1.1em color-mix(in srgb, var(--vs-primary, #160f84) 45%, transparent); }
     .upc-native.upc-page-root.upc-condensed .upc-page-bar h1 { font-size: 1.286em; }
@@ -2924,7 +2922,10 @@
         spacer.style.height = lift + 'px';
         // Once pinned, our title bar condenses like Halaxy's (#toolbar-wrapper.is-condensed, 8 Dec 2026): a smaller title
         // and buttons, less space, a soft shadow (core's stylesheet, .upc-condensed). It sits above the page's cards and tabs.
-        root.classList.toggle('upc-condensed', shell.scrollTop > base + 8);
+        // Two thresholds, further apart than the bar shrinks (about 22px): at the end of a page, condensing lowers the
+        // scroll position by that much, and one threshold would then switch it straight back, over and over.
+        if (shell.scrollTop > base + 40) root.classList.add('upc-condensed');
+        else if (shell.scrollTop < base + 8) root.classList.remove('upc-condensed');
       };
       if (topBar) {
         const oldTransform = topBar.style.transform;
