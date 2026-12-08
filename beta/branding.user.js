@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Look: Branding (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      2.11.0
+// @version      3.0.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
@@ -98,7 +98,7 @@
     logoHeight:     '6rem',               // Halaxy's own logo slot is 2.34rem
     replaceFavicon: true,                 // clinic icon in the browser tab
     panelAccent:    true,                 // thin purple bar on the left of panel headers, like the website's heading bar
-    websiteFont:    'headings',           // default font mode: 'all' (Plus Jakarta Sans everywhere), 'headings'
+    websiteFont:    'halaxy',             // default font mode (Halaxy's own since its new look, CH 8 Dec 2026): 'all' (Plus Jakarta Sans everywhere), 'headings'
                                           // (buttons, labels and headings only; Halaxy's font for body text) or
                                           // 'halaxy' (Halaxy's fonts). Switch from the Tampermonkey menu to compare.
     // Plus Jakarta Sans draws smaller than Halaxy's fonts at the same size, so it is scaled up:
@@ -116,7 +116,6 @@
 
   const B = BRAND;
   const MENU_BG = OPTIONS.menuStyle === 'purple' ? B.purpleDeep : B.charcoal;
-  const MENU_BAR = OPTIONS.menuStyle === 'purple' ? B.purpleMid : B.purple;
   // "html body" prefix: beats Halaxy's own selectors (including its !important
   // rules) regardless of the order the stylesheets load in.
   const S = 'html body';
@@ -136,6 +135,28 @@
 ${S} {
   --vs-theme-primary: ${B.purpleDark} !important;
   --primary-color: ${B.purpleDark} !important;
+
+  /* Halaxy's new look (8 Dec 2026, version 127.51) draws from a small set of tokens; the clinic's colours on top of
+     its shapes and spacing (CH: keep Halaxy's new style, add our colours). Navy becomes clinic purple, the menu's cyan
+     accent becomes pale purple; headings and titles charcoal, as before. */
+  --vs-primary: ${B.purple} !important;
+  --vs-primary-hover: ${B.purpleDark} !important;
+  --vs-on-primary: #fff !important;
+  --vs-link: ${B.purpleDark} !important;
+  --vs-focus: ${B.purple} !important;
+  --vs-heading: ${B.charcoal} !important;
+  --vs-title: ${B.charcoal} !important;
+  --vs-menu-bg: ${MENU_BG} !important;
+  --vs-menu-fg: #fff !important;
+  --vs-menu-accent: ${B.purpleMid} !important;
+  --vs-tint: rgba(153, 77, 230, .08) !important;
+  --vs-stripe: rgba(153, 77, 230, .035) !important;
+  --vs-now: ${B.purple} !important;
+  --vs-today: ${B.purpleMid} !important;
+  --vs-event-bg: ${B.purpleDark} !important;
+  --vs-header-user-avatar-bg-color: ${B.purpleMid} !important;
+  --vs-header-user-avatar-color: ${B.purpleDeep} !important;
+  --vs-danger: ${B.danger} !important;
 
   /* Buttons */
   --vs-btn-primary-active-color: ${B.purpleDeep} !important;
@@ -287,6 +308,16 @@ ${S} .btn-outline-primary:hover:not(:disabled):not(.disabled) i {
   color: #fff !important;
 }
 ${S} .btn-outline-primary:hover:not(:disabled):not(.disabled) i { background-color: transparent !important; }
+/* Selected (the calendar's current view, an open menu): filled purple, white text and icons */
+${S} .btn-outline-primary:not(:disabled):not(.disabled).active,
+${S} .btn-outline-primary:not(:disabled):not(.disabled).active i,
+${S} .btn-outline-primary:not(:disabled):not(.disabled):active,
+${S} .show > .btn-outline-primary.dropdown-toggle {
+  background-color: ${B.purple} !important;
+  border-color: ${B.purple} !important;
+  color: #fff !important;
+}
+${S} .btn-outline-primary:not(:disabled):not(.disabled).active i { background-color: transparent !important; }
 ${S} .btn-primary-neg:hover { background-color: ${B.purple} !important; }
 ${S} .btn-secondary-neg:hover { background-color: ${B.purpleMid} !important; color: ${B.purpleDeep} !important; }
 ${S} .btn-outline-white:hover { color: ${B.purpleDeep} !important; }
@@ -304,22 +335,17 @@ ${S} .nav-tabs .nav-item.show .nav-link {
 }
 ${S} .nav-tabs .nav-link:not(.active):hover { font-weight: inherit; color: ${B.purpleDark} !important; }
 
-/* Status pills (invoice status, patient status): rounded, tinted and
-   semibold like the website's tags. Halaxy's were thin capitals on pink,
-   light blue and grey. Halaxy's markup: span.status-badge.positive|negative|neutral */
-${S} .status-badge {
-  border: 1px solid transparent !important;
-  border-radius: 999px !important;
-  padding: .12rem .6rem !important;
-  font-weight: 600 !important;
-  letter-spacing: .04em !important;
-  line-height: 1.5 !important;
-}
-${S} .status-badge.status-badge-small { font-size: .72rem !important; }
+/* Status pills (invoice status, patient status; Halaxy's span.status-badge.positive|negative|neutral): Halaxy's
+   own shape since its new look (8 Dec 2026), in the clinic's pastel colours, which our scripts' pills share. */
+${S} .status-badge { border: 1px solid transparent !important; }
 ${S} .status-badge.positive { color: ${B.statusPositive[0]} !important; background: ${B.statusPositive[1]} !important; border-color: ${B.statusPositive[2]} !important; }
 ${S} .status-badge.negative { color: ${B.statusNegative[0]} !important; background: ${B.statusNegative[1]} !important; border-color: ${B.statusNegative[2]} !important; }
 ${S} .status-badge.neutral  { color: ${B.statusNeutral[0]} !important;  background: ${B.statusNeutral[1]} !important;  border-color: ${B.statusNeutral[2]} !important; }
 ${S} .status-badge.upc-amber { color: ${B.statusWarn[0]} !important;   background: ${B.statusWarn[1]} !important;   border-color: ${B.statusWarn[2]} !important; }
+
+/* Counts on the top bar's icons: one colour of our own, whatever Halaxy's theme (CH, 8 Dec 2026); our menu counts
+   copy the bell's look, so they match */
+${S} #alertHeader a[data-count]::after { background-color: ${B.danger} !important; color: #fff !important; }
 
 ${OPTIONS.panelAccent ? `/* Panel headers: thin purple bar on the left (grey background kept) */
 ${S} .card > .card-header { box-shadow: inset 4px 0 0 ${B.purple}; }
@@ -435,7 +461,6 @@ ${S} #headerWrapper { box-shadow: 0 1px 0 rgba(0, 0, 0, .08); }
 /* Active item: white, bold, with a bar on the left */
 ${S} #mainMenu > ul > li.mainmenu-item.active > a,
 ${S} #mainMenu > ul > li.mainmenu-item > ul > li.mainmenu-item.active a { font-weight: 600; }
-${S} #mainMenu > ul > li.mainmenu-item.active { box-shadow: inset 4px 0 0 ${MENU_BAR}; }
 ${S} #mainMenu .mainmenu-inner { scrollbar-color: ${B.purple} ${MENU_BG}; }
 
 ${OPTIONS.replaceLogo ? `
@@ -450,6 +475,10 @@ ${S} #logoWrapper {
   margin-bottom: .75rem;
 }
 ${S} .mainmenu-collapsed #logoWrapper { height: 2.34rem !important; }
+/* Halaxy's new look (8 Dec 2026) fixes the logo's row at 2.5rem (6rem only for its white-label accounts), so ours
+   spilled over the menu: the row grows to fit it */
+${S} #mainMenu #navigation-logo-container { height: auto !important; min-height: 2.5rem; }
+${S} #mainMenu.mainmenu-collapsed:not(:hover):not(.mainmenu-collapsed-hover) #navigation-logo-container { height: 2.5rem !important; }
 ` : ''}
 
 
@@ -532,32 +561,23 @@ ${S} .mainmenu-collapsed #logoWrapper { height: 2.34rem !important; }
   //    watchPage as "Add appointment": only whole-capital text of 4+ characters, so names and short abbreviations
   //    ("SMS") are never touched. The text itself is changed, as CSS can't do it reliably (::first-letter doesn't
   //    work on flex buttons).
-  //  - Rounded corners: buttons, fields, cards (with a faint shadow), pop-ups. Card headings keep Halaxy's grey
-  //    (white made the profile's cards hard to tell apart, CH).
+  //  - Since Halaxy's new look (8 Dec 2026, CH: follow it): its own rounded buttons, fields, cards and pop-ups, its
+  //    menu highlight and its focus ring (in clinic purple, --vs-focus) replace the ones we added here.
   //  - Amounts line up (every digit the same width) in tables and Halaxy's lists.
   //  - Every table and list highlights the row under the mouse in a faint purple (CH, 3 Dec 2026, back from grey):
   //    our plain tables, Halaxy's striped lists (--vs-table-tr-hover-bg-color) and the report pages' filter tables
   //    (ag-Grid, --ag-row-hover-color). Not in a patient's sent emails (#email-history-body and the email lists):
   //    each email's own HTML is laid out in tables, and the highlight recoloured the email under the mouse.
   //  - Links in cards and tables underlined only on hover.
-  //  - The current menu item gets a soft background (its spacing left alone).
-  //  - A purple focus ring on whatever has keyboard focus: Halaxy's own misses its icon buttons (CH).
   const polishCss = `
 ${S} .btn, ${S} .btn.text-uppercase, ${S} .nav-link, ${S} .dropdown-item, ${S} .card-header,
 ${S} .card-header *:not(i), ${S} .modal-title, ${S} footer, ${S} footer * { text-transform: none !important; letter-spacing: normal !important; }
-${S} .btn { border-radius: 6px; font-weight: 600; }
-${S} .card { border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .06); }
-${S} .card > .card-header:first-child { border-top-left-radius: 8px; border-top-right-radius: 8px; font-weight: 600; }
-${S} .form-control, ${S} .custom-select, ${S} .chosen-single { border-radius: 6px; }
-${S} .modal-content { border-radius: 10px; }
 ${S} td, ${S} .ag-cell { font-variant-numeric: tabular-nums; }
 ${S}, ${S} [class*="ag-theme-"] { --vs-table-tr-hover-bg-color: ${B.rowHover} !important; --ag-row-hover-color: ${B.rowHover} !important; }
 ${S} .table tbody tr:hover > td:not(#email-history-body *):not(#email-message-list *):not(#patient-email-message-list *) { background-color: ${B.rowHover} !important; }
 ${S} #email-history-body, ${S} #email-message-list, ${S} #patient-email-message-list { --vs-table-tr-hover-bg-color: transparent !important; }
 ${S} .card a:not(.btn), ${S} .table a:not(.btn), ${S} .ag-cell a { text-decoration: none; }
 ${S} .card a:not(.btn):hover, ${S} .table a:not(.btn):hover, ${S} .ag-cell a:hover { text-decoration: underline; }
-${S} #mainMenu a.mainmenu-sublink.active { background: rgba(255, 255, 255, .1); border-radius: 6px; }
-${S} :focus-visible { outline: 2px solid ${B.purple} !important; outline-offset: 2px; }
 `;
   const polishStyle = document.createElement('style');
   polishStyle.id = 'upc-branding-polish';
@@ -575,7 +595,47 @@ ${S} :focus-visible { outline: 2px solid ${B.purple} !important; outline-offset:
     if (polish) document.head.appendChild(polishStyle);
     if (OPTIONS.replaceFavicon) watchFavicon();
     watchPage();
+    recolour();
   });
+  window.addEventListener('load', () => recolour());
+
+  // ---- Halaxy's hard-coded colours (its new look, 8 Dec 2026) ---------------------
+  //
+  // Halaxy's new look draws most colours from its --vs-* tokens (set above), but about 470 of its rules write its navy,
+  // violet or cyan straight in. Rather than chase each one, the colour is changed inside Halaxy's own rules where they
+  // stand, when the page loads (and again once all its stylesheets have loaded): navy as a fill or border becomes
+  // purple, as text dark purple; violet (hover, focus) dark purple; cyan pale purple. Only those colour values change:
+  // every rule keeps its place and rank, so which rule applies where is exactly as Halaxy made it (copies of the rules
+  // with a higher rank, tried first, changed that: menu links took a colour Halaxy overrides). Reads and edits the
+  // stylesheets already in the page; no requests. Our own !important rules above still win, as they did over the
+  // original colours.
+  const OLD = /rgba?\((22,\s*15,\s*132|42,\s*28,\s*212|176,\s*249,\s*255)/;
+  const NAVY = /rgba?\(22,\s*15,\s*132(?:,\s*([\d.]+))?\)/g, VIOLET = /rgba?\(42,\s*28,\s*212(?:,\s*([\d.]+))?\)/g;
+  const CYAN = /rgba?\(176,\s*249,\s*255(?:,\s*([\d.]+))?\)/g;
+  const hexRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(', '); };
+  const swap = (val, isText) => val
+    .replace(NAVY, (m, a) => (a ? `rgba(${hexRgb(B.purple)}, ${a})` : isText ? B.purpleDark : B.purple))
+    .replace(VIOLET, (m, a) => (a ? `rgba(${hexRgb(B.purple)}, ${a})` : B.purpleDark))
+    .replace(CYAN, (m, a) => (a ? `rgba(${hexRgb(B.purpleMid)}, ${a})` : B.purpleMid));
+  function recolour() {
+    const walk = (rules) => {
+      for (const r of rules) {
+        if (r.cssRules && !r.selectorText) { try { walk(r.cssRules); } catch (e) { /* not readable */ } continue; }
+        if (!r.style) continue;
+        for (let i = 0; i < r.style.length; i++) {
+          const prop = r.style[i];
+          if (prop.startsWith('--')) continue;   // tokens: set above
+          const val = r.style.getPropertyValue(prop);
+          if (!OLD.test(val)) continue;
+          r.style.setProperty(prop, swap(val, prop === 'color' || prop === 'fill' || prop === 'caret-color'), r.style.getPropertyPriority(prop));
+        }
+      }
+    };
+    for (const sh of document.styleSheets) {
+      if (sh.ownerNode && /^upc-/.test(sh.ownerNode.id || '')) continue;
+      try { walk(sh.cssRules); } catch (e) { /* another site's stylesheet: not readable */ }
+    }
+  }
 
   // ---- Page fixes that need JavaScript ------------------------------------------
   //

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.99
+// @version      0.1.100
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.99';
+  const VERSION = '0.1.100';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2778,7 +2778,9 @@
         a.removeAttribute('onclick');
         a.classList.remove('active');
         a.classList.add(cls);
-        a.textContent = titleCase(label);
+        // Halaxy's new look (8 Dec 2026) wraps each item's name in div.mainmenu-sublink-label: keep it, so ours match.
+        const lbl = a.querySelector('.mainmenu-sublink-label');
+        if (lbl) { a.replaceChildren(lbl); lbl.textContent = titleCase(label); } else a.textContent = titleCase(label);
         // A fixed order after Halaxy's own items (CH, 23 Nov 2026: our items moved about with the scripts' load order).
         const at = MENU_ORDER.findIndex((m) => m.toLowerCase() === String(label).toLowerCase());
         const rank = at < 0 ? MENU_ORDER.length : at;
@@ -2923,6 +2925,14 @@
         undo.push(() => ro.disconnect());
       }
 
+      // Halaxy's new look (8 Dec 2026) draws the page's title bar (its title and buttons: "Tasks", "New task") as a
+      // sticky bar above everything at layer 1020, so it covered the top of ours, our title and Check Now included.
+      // Hidden while ours is shown (still taking its space, so nothing underneath moves).
+      document.querySelectorAll('#toolbar-wrapper, .page-header-sticky').forEach((el) => {
+        const old = el.style.visibility;
+        el.style.visibility = 'hidden';
+        undo.push(() => { el.style.visibility = old; });
+      });
       const docTitle = document.title;
       undo.push(() => { document.title = docTitle; });
       document.title = title + ' | Halaxy';

@@ -3,7 +3,7 @@ Branding's modern look (UI/UX audit, 23 Nov 2026), against a mock Halaxy page.
 
 Checks: capitals off on buttons (also Halaxy's .text-uppercase ones), tabs and card headings; buttons whose text
 Halaxy typed in capitals become "Add appointment"; short capitals ("SMS") and names left alone; the footer link too;
-card headings keep their own background; amounts with even-width digits; the focus ring; the modern look's own
+card headings keep their own background; amounts with even-width digits; Halaxy's focus ring in clinic purple; Halaxy's written-in navy recoloured in place; the modern look's own
 switch (off: Branding's colours stay, the modern look goes).
 
 Run:  python3 tests/branding/test_branding.py
@@ -34,6 +34,16 @@ PAGE = """<!doctype html><html><head><style>
 <a class='btn btn-outline-primary' id='b4' href='#'>Carl Healy</a>
 <div class='card'><div class='card-header' id='ch'>Practitioner Access</div><div class='card-body'><table class='table'><tbody><tr><td id='amt'>£ 1,111.00</td></tr></tbody></table></div></div>
 <footer><a href='#' id='f1'>CONTACT US</a></footer>
+<style>
+/* Halaxy's new look writes its colours into some rules (8 Dec 2026): a fill, a text colour, a faint tint, and a link
+   colour that a later, stronger rule of Halaxy's overrides (it must stay overridden) */
+.hx-fill { background-color: rgb(22, 15, 132); color: rgb(22, 15, 132); }
+.hx-tint { background-color: rgba(22, 15, 132, 0.06); }
+.hx-menu a { color: rgb(42, 28, 212); }
+#hxMenu.hx-menu a.hx-link { color: rgb(255, 255, 255); }
+</style>
+<div id='navyfill' class='hx-fill'>Filled</div><div id='navytint' class='hx-tint'>Tinted</div>
+<div id='hxMenu' class='hx-menu'><a class='hx-link' id='menulink' href='#'>Menu link</a></div>
 </body></html>"""
 
 STUBS = """window.__gm = JSON.parse(localStorage.getItem('gm') || '{}');
@@ -65,9 +75,15 @@ async def main():
         check('the footer link reads "Contact us"', await text('#f1') == 'Contact us', await text('#f1'))
         check("card headings keep their own background", await cs('#ch', 'backgroundColor') == 'rgb(240, 240, 245)', await cs('#ch', 'backgroundColor'))
         check('amounts with even-width digits', 'tabular-nums' in await cs('#amt', 'fontVariantNumeric'))
-        await pg.keyboard.press('Tab')
-        ring = await pg.evaluate("(() => { const a = document.activeElement; const s = getComputedStyle(a); return [a.tagName, s.outlineStyle, s.outlineWidth]; })()")
-        check('a purple focus ring on what has keyboard focus', ring[1] == 'solid' and ring[2] == '2px', ring)
+        await pg.wait_for_timeout(300)
+        check("Halaxy's navy written into its rules: clinic purple as a fill, dark purple as text",
+              await cs('#navyfill', 'backgroundColor') == 'rgb(153, 77, 230)' and await cs('#navyfill', 'color') == 'rgb(122, 56, 192)',
+              [await cs('#navyfill', 'backgroundColor'), await cs('#navyfill', 'color')])
+        check('a faint navy tint becomes a faint purple one', await cs('#navytint', 'backgroundColor') == 'rgba(153, 77, 230, 0.06)', await cs('#navytint', 'backgroundColor'))
+        check('a recoloured rule Halaxy overrides stays overridden', await cs('#menulink', 'color') == 'rgb(255, 255, 255)', await cs('#menulink', 'color'))
+        # Halaxy's new look (8 Dec 2026) draws its own focus ring from --vs-focus: clinic purple, ours no longer added
+        focus = await pg.evaluate("getComputedStyle(document.body).getPropertyValue('--vs-focus').trim().toLowerCase()")
+        check("Halaxy's focus ring in clinic purple (--vs-focus)", focus == '#994de6', focus)
         check('no page errors', not errors, errors)
 
         await pg.evaluate("GM_setValue('polish', false)")
