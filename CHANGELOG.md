@@ -1,6 +1,7 @@
 # Changelog
 
-## Core 0.1.102, 8 Dec 2026
+## Core 0.1.102, Branding 3.0.2, 8 Dec 2026
+- Branding: the clinic logo's row in the menu now grows to fit the logo on live Halaxy too: the menu's full-height column was shrinking it back to 2.5rem.
 - Our pages' title bar stays above the page's own cards and tabs as it scrolls (it went under them on Script settings), and condenses once pinned like Halaxy's: a smaller title and buttons, less space, a soft shadow.
 
 ## Halaxy's new look, part 2, 8 Dec 2026 (core 0.1.101, Branding 3.0.1, Calendar controls 2.21, Health check 1.1.78, Accounts 0.1.2, and 23 scripts for button wording)

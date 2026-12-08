@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Look: Branding (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      3.0.1
+// @version      3.0.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
@@ -497,8 +497,9 @@ ${S} #patientDetailsHeader > div:last-child { display: flex; align-items: center
 ${S} #patientDetailsHeader #btn-edit-patient-details { margin-top: 0 !important; margin-bottom: 0 !important; }
 
 /* Halaxy's new look (8 Dec 2026) fixes the logo's row at 2.5rem (6rem only for its white-label accounts), so ours
-   spilled over the menu: the row grows to fit it */
-${S} #mainMenu #navigation-logo-container { height: auto !important; min-height: 2.5rem; }
+   spilled over the menu: the row grows to fit it. The menu is a full-height flex column, which shrank the row back
+   to its minimum; flex: none stops that (live capture, 8 Dec 2026). */
+${S} #mainMenu #navigation-logo-container { height: auto !important; min-height: 2.5rem; flex: none !important; }
 ${S} #mainMenu.mainmenu-collapsed:not(:hover):not(.mainmenu-collapsed-hover) #navigation-logo-container { height: 2.5rem !important; }
 ` : ''}
 
