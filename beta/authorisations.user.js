@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Authorisations (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.1
+// @version      0.1.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/authorisations.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/authorisations.user.js
@@ -31,7 +31,7 @@
   if (window.__hxAuthorisations) return;
   window.__hxAuthorisations = true;
 
-  const VERSION = '0.1.1';
+  const VERSION = '0.1.2';
   const FILE = 'authorisations.user.js';
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,7 +56,8 @@
     const doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
     const groups = {};
     let ok = false;
-    doc.querySelectorAll('h1').forEach((h) => {
+    // Group headings: h1 before Halaxy's new look, h2 since (8 Dec 2026).
+    doc.querySelectorAll('h1, h2').forEach((h) => {
       const m = /^(\d+)\s*x\s*(.+)$/i.exec(clean(h.textContent));
       if (!m) return;
       // The group's table is the next table after its heading.
