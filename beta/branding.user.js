@@ -475,6 +475,13 @@ ${S} #logoWrapper {
   margin-bottom: .75rem;
 }
 ${S} .mainmenu-collapsed #logoWrapper { height: 2.34rem !important; }
+/* A patient's name card (General tab): Halaxy aligns the name with the top of the 56px photo (align-items-start), so
+   with no portal line under it the name sat high. Centred against the photo, the portal line (when there) included;
+   the Edit link on the right centred too (CH, 8 Dec 2026). */
+${S} #patientDetailsHeader > .d-flex.align-items-start { align-items: center !important; }
+${S} #patientDetailsHeader > div:last-child { display: flex; align-items: center; }
+${S} #patientDetailsHeader #btn-edit-patient-details { margin-top: 0 !important; margin-bottom: 0 !important; }
+
 /* Halaxy's new look (8 Dec 2026) fixes the logo's row at 2.5rem (6rem only for its white-label accounts), so ours
    spilled over the menu: the row grows to fit it */
 ${S} #mainMenu #navigation-logo-container { height: auto !important; min-height: 2.5rem; }
