@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.18
+// @version      0.2.19
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,7 +38,7 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.18';
+  const VERSION = '0.2.19';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
@@ -84,10 +84,14 @@
     .upc-todo .upc-todo-chip small { display: block; }
     .upc-todo .upc-todo-weeknav { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
     .upc-todo .upc-todo-weeknav .btn { margin: 0; }
-    .upc-todo-headbox { position: relative; display: inline-flex; align-items: center; }
-    a.upc-todo-head { position: relative; display: inline-flex; align-items: center; justify-content: center; color: inherit; font-size: 1.35em; text-decoration: none; }
-    a.upc-todo-head:hover { text-decoration: none; opacity: .8; }
-    a.upc-todo-head .upc-todo-headcount { position: absolute; top: -6px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+    /* As Halaxy's own top-bar icons since its new look (8 Dec 2026, a.alertIcon): a round button with a soft circle on
+       hover. Ours comes first in the row, so its count is lifted over the next icon's hover circle. */
+    .upc-todo-headbox { position: relative; z-index: 1; display: inline-flex; align-items: center; }
+    a.upc-todo-head { position: relative; display: inline-grid; place-items: center; width: 2.571em; height: 2.571em; line-height: 1; border-radius: 999px;
+      color: var(--vs-header-icon-color, inherit); text-decoration: none; }
+    a.upc-todo-head > i, a.upc-todo-head > svg { font-size: 1.429em; }
+    a.upc-todo-head:hover, a.upc-todo-head:focus-visible { text-decoration: none; background-color: var(--vs-soft, rgba(0,0,0,.06)); }
+    a.upc-todo-head .upc-todo-headcount { position: absolute; top: 0; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
       font-size: 10px; line-height: 16px; font-weight: 600; text-align: center; color: #fff; background: var(--vs-notification-badge-bg-color, #ec6b65); pointer-events: none; }
     .upc-todo-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; font-size: .75em; line-height: 18px;
       text-align: center; font-weight: 600; color: #fff; background: var(--vs-notification-badge-bg-color, #ec6b65); vertical-align: middle; }
