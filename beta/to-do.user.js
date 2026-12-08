@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.16
+// @version      0.2.17
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,7 +38,7 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.16';
+  const VERSION = '0.2.17';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
@@ -186,9 +186,11 @@
       const i = document.createElement('i');
       i.className = 'icon ' + c;
       host.appendChild(i);
-      const content = getComputedStyle(i, '::before').content;
+      const b = getComputedStyle(i, '::before'), content = b.content, mask = b.maskImage || b.webkitMaskImage || 'none';
       i.remove();
-      if (content && content !== 'none' && content !== 'normal' && content !== '""') { iconFound = c; break; }
+      // Halaxy's icon font drew each icon as a character; its new look (8 Dec 2026) draws an image (mask-image) with
+      // empty content. Either means the name exists.
+      if ((content && content !== 'none' && content !== 'normal' && content !== '""') || (mask && mask !== 'none')) { iconFound = c; break; }
     }
     return iconFound;
   }

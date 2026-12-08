@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Calendar controls (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      2.19
+// @version      2.20
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/calendar-controls.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/calendar-controls.user.js
@@ -212,7 +212,7 @@
       border-radius: .3rem;
       background: #fff;
       color: var(--vs-cal-colHead-color, #0e0793);
-      font-family: Beatrice, sans-serif;
+      font-family: inherit;   /* Halaxy's font (Beatrice until its new look, 8 Dec 2026) */
       font-weight: 500;
       font-size: .75rem;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);

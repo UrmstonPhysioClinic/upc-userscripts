@@ -1,5 +1,14 @@
 # Changelog
 
+## Halaxy's new look, part 1, 8 Dec 2026 (core 0.1.100, Branding 3.0.0, To do 0.2.17, Calendar controls 2.20)
+Halaxy's new look went live on 8 Dec 2026 (version 127.51): new colours, font and shapes; page structure, data and requests unchanged (health check clean). CH: keep Halaxy's new style, add the clinic's colours on top.
+- Our pages (core's page kit): Halaxy's page title bar ("Tasks", "New task") is now a sticky bar above everything, which covered our title and Check Now; it's hidden while one of our pages is shown.
+- Our menu items keep Halaxy's new label wrapper (div.mainmenu-sublink-label), so they match its own.
+- Branding: Halaxy's new colour tokens (--vs-primary, --vs-focus, --vs-menu-*, ...) set to the clinic's colours; Halaxy's navy, violet and cyan written into about 470 of its rules recoloured in place, so every rule keeps its place; the calendar's selected view filled purple; one fixed count colour (red) on the top bar and our menu counts; the logo's row grows to fit the clinic logo; Halaxy's font by default (it suits its new sizes; the website font is still a choice in Clinic settings); Halaxy's own rounded buttons, fields, cards and pop-ups, menu marker and focus ring (in purple) instead of ours; status pills in Halaxy's new shape with the clinic's colours.
+- A patient's name card: the name (and portal line, when there) centred against the photo, not pinned to its top; the Edit link centred too.
+- To do: its top-bar icon is found again (Halaxy now draws icons as images, not font characters).
+- Calendar controls: Halaxy's font, not its old one (Beatrice) written in.
+
 ## Remittances 0.6.1, 7 Dec 2026 (beta)
 - Misread totals (CH, 7 Dec 2026: an AXA remittance for £ 290.00 read as £ 200.00).
   - **Correcting the total:** a scanned remittance's total, or one that doesn't agree with its lines, can be corrected (Change Total), like its lines.
