@@ -1,5 +1,8 @@
 # Changelog
 
+## Authorisations 0.1.2, 8 Dec 2026
+- Halaxy's new look heads the Appointment Record pop-up's groups ("2 x Attended") with h2, not h1; both are read. The health check had reported the pop-up as changed.
+
 ## Halaxy's new look, part 1, 8 Dec 2026 (core 0.1.100, Branding 3.0.0, To do 0.2.17, Calendar controls 2.20)
 Halaxy's new look went live on 8 Dec 2026 (version 127.51): new colours, font and shapes; page structure, data and requests unchanged (health check clean). CH: keep Halaxy's new style, add the clinic's colours on top.
 - Our pages (core's page kit): Halaxy's page title bar ("Tasks", "New task") is now a sticky bar above everything, which covered our title and Check Now; it's hidden while one of our pages is shown.
