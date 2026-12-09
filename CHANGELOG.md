@@ -1,5 +1,10 @@
 # Changelog
 
+## Remittances 0.6.3, 9 Dec 2026 (beta)
+- Retry (CH, 9 Dec 2026). Once something that failed has been put right in Halaxy, Retry checks every invoice on the remittance again. It keeps any corrections typed in, reads nothing again, and attaches the remittance where it's still missing. It then offers what's left: excesses to move, or the payment. It's offered whenever a remittance's invoices are shown. After an Apply it's the only button, so nothing is applied twice without checking again.
+- An excess moved by hand in the meantime is found ("already moved") and recorded in the list, with the patient invoice it went to and "found moved ... (not by Remittances)" in its history. The list then follows that patient's payment as usual.
+- CLAUDE.md: the Retry rule, for every script.
+
 ## core 0.1.107, 9 Dec 2026 (beta)
 - Waits are said, with a countdown, instead of looking like a hang (CH, 9 Dec 2026). Every progress bar (the page bars, the bars in a page's title line and in queued rows) adds a line while the work is waiting:
   - **"Waiting 42 s to keep requests to Halaxy at a steady pace."** The 45-a-minute limit.
