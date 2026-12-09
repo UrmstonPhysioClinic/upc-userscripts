@@ -1,7 +1,7 @@
 # Changelog
 
 ## core 0.1.108, 9 Dec 2026 (beta)
-- An excess on an insurer invoice with only that one fee is left for a person ("UPC-x has only this fee ... Nothing was changed: move the excess by hand."). Halaxy deletes an organisation invoice when its last fee is taken off, so it could not be billed back (UPC-38240, 9 Dec 2026). A holding fee to keep the invoice will replace this.
+- Moving an excess off the last fee on an insurer invoice (CH, 9 Dec 2026). Halaxy deletes an organisation invoice when its last fee is taken off, so the fee could not be billed back (UPC-38240). A £ 0.00 holding fee is now added first and deleted at the end ("Delete the fee and completely remove it"), also when a failure is put back. The fee is SF-FU-30 by default, set in Clinic settings (Remittances, Holding fee). If the holding fee can't be taken off, a task on the invoice says so.
 - A change that could not be put back is no longer also reported as "put back as it was" when the invoice then had to be marked Issued again.
 
 ## core 0.1.107, 9 Dec 2026 (beta)

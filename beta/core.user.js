@@ -587,19 +587,90 @@
     if (!fLine || fLine.amount !== origRebate) throw new UPCError('The line on ' + plan.funderNumber + ' has changed since it was checked. Nothing was changed.');
     if (funder.total === null || funder.outstanding === null) throw new UPCError('Could not find an outstanding balance on ' + funder.number + ', so nothing was changed.');
     if (funder.outstanding !== funder.total) throw new UPCError(funder.number + ' already has a payment recorded, so it was not changed.');
-    // Halaxy deletes an organisation invoice when its last line is taken off, so the fee could not be billed back to it
-    // (live, 9 Dec 2026: UPC-38240). Until a holding fee keeps it alive, a one-fee invoice is left for a person.
-    if (funder.lines.length < 2) throw new UPCError(funder.number + ' has only this fee, and Halaxy deletes an invoice when its last fee is taken off. Nothing was changed: move the excess by hand.');
     const patient0 = await invoice.fetch(patientInvoiceId);
     if (patient0.pending.length) throw new UPCError(patient0.number + ' already has an amount waiting to be billed to a funder. Nothing was changed.');
-    return withActive(funderInvoiceId, plan.funderNumber, say, () => moveSteps(plan, funder, say));
+    // Halaxy deletes an organisation invoice when its last line is taken off, so the fee could not be billed back to it
+    // (live, 9 Dec 2026: UPC-38240). When the fee moved is the invoice's last one, a £0.00 holding fee is added first and
+    // taken off at the end (CH, 9 Dec 2026: what he did by hand, with SF-FU-30).
+    if (funder.lines.length > 1) return withActive(funderInvoiceId, plan.funderNumber, say, () => moveSteps(plan, funder, say));
+    return withActive(funderInvoiceId, plan.funderNumber, say, () => withHolding(funder, say, (held) => moveSteps(plan, held, say)));
+  }
+
+  // ------------------------------------------------------------------ holding fee: keeps an organisation invoice while its last fee is moved
+  const HOLD_REMOVE = 'delete';   // the remove pop-up's option that takes a line off with no patient behind it
+  let feeListP = null;
+  async function feeByCode(code) {
+    if (!feeListP) {
+      feeListP = http.json('/funder/fee/data').then((raw) => (Array.isArray(raw) ? raw : (raw && raw.data) || []));
+      feeListP.catch(() => { feeListP = null; });
+    }
+    const list = await feeListP;
+    const c = list.filter((f) => String(f.feeNumber || '').trim().toLowerCase() === code.toLowerCase() && (!f.status || /current/i.test(String(f.status))));
+    if (c.length !== 1) throw new UPCError('Could not find the holding fee ' + code + ' in Halaxy\'s fee list: check it in Clinic settings.');
+    return c[0];
+  }
+  // Adds a £0.00 holding fee to an organisation invoice and returns its line id. Checked by reading the invoice back:
+  // anything else than one new £0.00 line without a patient invoice is taken off again and refused.
+  async function addHoldingLine(funder, say) {
+    const code = String(settings.get('remittances.holdingFee') || 'SF-FU-30').trim();
+    const fee = await feeByCode(code);
+    say('Adding a ' + money.fmt(0) + ' holding fee (' + code + ') to ' + funder.number);
+    const path = '/invoice/' + funder.id + '/line/new';
+    const { doc } = await http.popup(path);
+    const form = doc.querySelector('form');
+    if (!form || !form.querySelector('[name="form[fee]"]') || !form.querySelector('[name="form[amount]"]')) throw new UPCError('Halaxy\'s add fee pop-up has changed, so no holding fee was added.');
+    // form[fee] is the fee's id (capture 9 Dec 2026); the rest stays as Halaxy fills it, the amount and rebate at £0.00.
+    const set = { 'form[fee]': String(fee.id), 'form[amount]': '0.00', 'form[rebate]': '0.00' };
+    if (funder.lines[0] && funder.lines[0].date) set['form[date]'] = funder.lines[0].date;
+    const pairs = serialize(form).map(([k, v]) => [k, k in set ? set[k] : v]);
+    Object.keys(set).forEach((k) => { if (!pairs.some(([x]) => x === k)) pairs.push([k, set[k]]); });
+    const res = await http.postForm(path, pairs);
+    if (res && res.status === 'FORM') http.expectRefresh(res, 'Adding the holding fee');
+    const after = await invoice.fetch(funder.id);
+    const known = new Set(funder.lines.map((l) => l.lineId));
+    const added = after.lines.filter((l) => !known.has(l.lineId));
+    if (added.length === 1 && added[0].amount === 0 && !added[0].patientInvoiceId && after.total === funder.total) return added[0].lineId;
+    for (const l of added) { try { await removeLine(l.lineId, HOLD_REMOVE); } catch (e) { /* reported below */ } }
+    throw new UPCError('The holding fee did not show on ' + funder.number + ' as ' + money.fmt(0) + (added.length ? '; check ' + funder.number + ' for a fee added at ' + money.fmt(added[0].amount) : '') + '.');
+  }
+  async function removeHoldingLine(funder, lineId, say) {
+    say('Taking the ' + money.fmt(0) + ' holding fee off ' + funder.number);
+    await removeLine(lineId, HOLD_REMOVE, 'Taking the holding fee off');
+    const f = await invoice.fetch(funder.id);
+    if (f.lines.some((l) => l.lineId === lineId)) throw new UPCError('Halaxy still shows it.');
+  }
+  // Runs fn(invoice with the holding fee) between adding and taking off the holding fee. A holding fee that can't be taken
+  // off afterwards is left on the invoice with a task (the move itself stands) or, after a failure, makes it one that
+  // could not be put back (error.undone false).
+  async function withHolding(funder, say, fn) {
+    let holdId;
+    try { holdId = await addHoldingLine(funder, say); }
+    catch (e) { const err = new UPCError(((e && e.message) || e) + ' Nothing was changed.'); err.undone = true; throw err; }
+    const held = await invoice.fetch(funder.id);
+    let result, failure = null;
+    try { result = await fn(held); } catch (e) { failure = e; }
+    try { await removeHoldingLine(funder, holdId, say); }
+    catch (e) {
+      const more = 'Could not take the ' + money.fmt(0) + ' holding fee off ' + funder.number + ' (' + ((e && e.message) || e) + '): take it off by hand.';
+      if (failure) { const err = new UPCError(((failure && failure.message) || failure) + ' ' + more); err.undone = false; throw err; }
+      say(more);
+      try {
+        await tasks.addToInvoice(String(funder.id), { title: 'Take the ' + money.fmt(0) + ' holding fee off ' + funder.number, assignee: user.name([]) || '', priority: 2,
+          due: dayLabel(Date.now()), by: 'Remittances', comment: 'Added while its last fee was moved; Halaxy did not take it off.' });
+      } catch (t) { /* the message above still says it */ }
+      result = Object.assign({}, result, { warning: more });
+    }
+    if (failure) throw failure;
+    return result;
   }
   // Takes a funder line off its invoice (Halaxy's "Revert the fee back to the patient"): it then waits on the patient invoice.
-  async function revertLine(lineId) {
+  const revertLine = (lineId) => removeLine(lineId, 'delete', 'Reverting the funder line');
+  // Takes a line off an invoice with one of the remove pop-up's options (delete, void).
+  async function removeLine(lineId, action, what) {
     const removeJson = await http.json('/invoice/line/' + lineId + '/remove?clicked=' + Date.now());
-    const m = String(removeJson && removeJson.message).match(/case\s+'delete'\s*:[\s\S]*?url\s*=\s*"([^"]+)"/);
-    if (!m) throw new UPCError('Could not find Halaxy\'s revert option for this line.');
-    http.expectRefresh(await http.json(m[1]), 'Reverting the funder line');
+    const m = String(removeJson && removeJson.message).match(new RegExp("case\\s+'" + action + "'\\s*:[\\s\\S]*?url\\s*=\\s*\"([^\"]+)\""));
+    if (!m) throw new UPCError('Could not find Halaxy\'s ' + (action === 'delete' ? 'revert' : action) + ' option for this line.');
+    http.expectRefresh(await http.json(m[1]), what || 'Taking the line off');
   }
   // Saves fields on a patient fee (the fee edit pop-up), everything else as Halaxy filled it.
   async function saveLineFields(lineId, set, what) {
@@ -3535,6 +3606,7 @@
     { key: 'packages.expiryMonths', script: 'Packages', label: 'A package expires after', unit: 'months', def: 4, min: 1, max: 24 },
     { key: 'bookingFee.on', script: 'Booking fee', label: 'Fill in the fee when booking', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
     { key: 'bookingFee.sfAssessment', script: 'Booking fee', label: 'Self-funded assessment fee', type: 'text', def: 'SF-IA-45', max: 40, re: /^[A-Za-z0-9][A-Za-z0-9 ()_-]*$/ },
+    { key: 'remittances.holdingFee', script: 'Remittances', label: 'Holding fee', type: 'text', def: 'SF-FU-30', max: 40, re: /^[A-Za-z0-9][A-Za-z0-9 ()_-]*$/ },
     { key: 'bookingFee.sfFollowUp', script: 'Booking fee', label: 'Self-funded follow-up fee', type: 'text', def: 'SF-FU-30', max: 40, re: /^[A-Za-z0-9][A-Za-z0-9 ()_-]*$/ },
     { key: 'bookingFee.newAfterMonths', script: 'Booking fee', label: 'A new assessment when not seen for', unit: 'months', def: 3, min: 1, max: 36 },
     { key: 'bookingFee.onlineFix', script: 'Booking fee', label: 'Set the fee on online 2a. / 2b. bookings', type: 'choice', def: 'off', options: { on: 'On', off: 'Off' } },
