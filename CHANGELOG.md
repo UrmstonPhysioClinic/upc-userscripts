@@ -1,5 +1,8 @@
 # Changelog
 
+## Core 0.1.104, 9 Dec 2026 (beta)
+- Follow-up times (CH, 9 Dec 2026): since Halaxy's update of 8 Dec, a follow-up's typed date and time are read in the practice's own time zone, not Sydney's, so a review request for 10:30 UK went on the list for 21:30 UK (Review requests' check caught it). Follow-ups are now typed in the practice's zone. If Halaxy reads them in Sydney's zone again, the check says so and the next follow-up on that PC allows for it. Halaxy's list gives exact times with their offset ("2026-12-09T21:30:00+11:00").
+
 ## Branding 3.0.3, 9 Dec 2026
 - Report tables' filter pop-ups and their option lists have a solid background: the table showed through them (Halaxy's new look makes the grid's background a faint tint).
 - Halaxy's other counts (the Actions button on a patient, dropdown and group counts): white bold number on the clinic red, like the top bar's; the number was dark purple on red.

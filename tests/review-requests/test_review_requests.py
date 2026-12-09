@@ -165,7 +165,7 @@ async def halaxy(route):
             return await js({'status': 'FORM', 'title': 'Add Follow-Up', 'message': followup_form()})
         f = urllib.parse.parse_qs(req.post_data or '', keep_blank_values=True)
         d = datetime.datetime.strptime(f['form[scheduleAt][date]'][0], '%d-%b-%Y').replace(hour=int(f['form[scheduleAt][time][hour]'][0]),
-                                                                                       minute=int(f['form[scheduleAt][time][minute]'][0]), tzinfo=ZoneInfo('Australia/Sydney'))   # Halaxy's quirk
+                                                                                       minute=int(f['form[scheduleAt][time][minute]'][0]), tzinfo=ZoneInfo(S.get('halaxy_tz', 'Europe/London')))   # the practice's zone since 8 Dec 2026 (Sydney's before)
         if d <= NOW or S.get('rejectFollowup'):   # as Halaxy: the form comes back with its hints and a list of errors
             return await js({'status': 'FORM', 'message': followup_form() + "<div class='invalid-feedback'>* Title is required</div><div class='text-danger'>* Method is required</div>",
                              'errors': ['Scheduled date must be in the future']})
@@ -286,9 +286,9 @@ async def main():
         check('sent: moves down to Asked at once', ['Patient A', 'Scheduled for Wednesday 11-Nov-2026 at 10:30'] == [dn.get('Asked (2)', [[]])[0][0], dn.get('Asked (2)', [[None, None, None, None]])[0][3]], dn)
         w = [x for x in S['writes'] if x[0] == 'followup']
         f = w[0][2] if w else {}
-        check('follow-up for the next weekday 10:30 UK time, entered as Sydney time (21:30) for Halaxy, Review Request email template only', len(w) == 1 and w[0][1] == 101 and f.get('form[recallTemplate]') == [''] and f.get('form[emailTemplate]') == ['45']
+        check('follow-up for the next weekday 10:30 UK time, entered as UK time, Review Request email template only', len(w) == 1 and w[0][1] == 101 and f.get('form[recallTemplate]') == [''] and f.get('form[emailTemplate]') == ['45']
               and f.get('form[title]') == ['Review Request'] and f.get('form[isEmailMethod]') == ['1'] and 'form[isSmsMethod]' not in f and f.get('form[scheduleAt][date]') == ['11-Nov-2026']
-              and f.get('form[scheduleAt][time][hour]') == ['21'] and f.get('form[scheduleAt][time][minute]') == ['30'] and f.get('form[_token]') == ['FT'], f)
+              and f.get('form[scheduleAt][time][hour]') == ['10'] and f.get('form[scheduleAt][time][minute]') == ['30'] and f.get('form[_token]') == ['FT'], f)
         check('count drops once sent', await pg.evaluate("(document.querySelector('a.upc-rr-menu .upc-rr-badge') || {}).textContent") == '2')
 
         # Halaxy refuses: only its own reason is shown, not the form's hints
@@ -350,6 +350,25 @@ async def main():
         await pg.wait_for_timeout(6000)
         check('others: no menu item, no page, no requests', await pg.evaluate("!document.querySelector('.upc-rr-menu') && !" + ROOT_JS)
               and [x for x in S['log'] if not re.search(r'/patient/?$|/communication-log/organisation/78842/list-data$', x[1])] == [], S['log'])   # core's hourly clinic settings read allowed
+        await ctx.close()
+
+        # If Halaxy reads follow-up times in Sydney's zone again (as before 8 Dec 2026): that add is said, the next allows for it
+        fresh()
+        S['halaxy_tz'] = 'Australia/Sydney'
+        ctx = await browser.new_context(timezone_id='Europe/London')
+        await ctx.clock.install(time=NOW)
+        await ctx.route('https://eu.halaxy.com/**', halaxy)
+        await ctx.add_init_script(CORE)
+        pg = await ctx.new_page()
+        await pg.goto('https://eu.halaxy.com/a/pr/555/patient/')
+        add = "UPC.followUps.add(101, { template: 'Review Request', when: new Date('2026-11-11T10:30:00Z') }).then(() => 'ok', (e) => e.message)"
+        r1 = await pg.evaluate(add)
+        tz = await pg.evaluate("localStorage.getItem('upc-core:followupTz')")
+        check('Halaxy reading Sydney time again: said, with what to do', 'Halaxy has changed how it reads follow-up times, and the next one allows for it' in r1 and tz == 'Australia/Sydney', (r1, tz))
+        r2 = await pg.evaluate(add)
+        w = [x for x in S['writes'] if x[0] == 'followup']
+        check('...and the next add is entered as Sydney time (21:30) and matches', r2 == 'ok' and w[-1][2].get('form[scheduleAt][time][hour]') == ['21'], (r2, [x[2].get('form[scheduleAt][time][hour]') for x in w]))
+        S.pop('halaxy_tz', None)
         await ctx.close()
 
         # The phrase reader
