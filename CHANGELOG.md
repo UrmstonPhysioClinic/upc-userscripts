@@ -1,5 +1,10 @@
 # Changelog
 
+## Bank statement 0.3.0, 9 Dec 2026 (beta)
+- Statements Read (CH, 9 Dec 2026): every statement in the register on the Starling Bank profile is listed, newest first, with its period, transactions, insurer payments (and how many are still to do), and who read it and when.
+- **View** shows a statement again as just after reading it: its insurer payments are checked again in Halaxy, with the same buttons. The statement itself is still not stored (CH). Each register entry now also keeps its insurer payments in a form the script can read back (a "data" line), and nothing else from the statement. Entries written before this have no View until the statement is read again.
+- **Open PDF** for the statement read in this tab.
+
 ## Remittances 0.7.0, 9 Dec 2026 (beta)
 - Every remittance read stays on the page (CH, 9 Dec 2026: "reloading loses the detailed information from each prior upload"). A scanned one, or one not adding up, is listed too, as "Not attached" for whoever moves excesses, until it is attached or its invoices are paid. It is also filed on the insurer's profile when it is read.
 - **View** on each row shows the remittance again as just after reading it, from what was read, including the corrections typed in. Each invoice is checked again in Halaxy, so the buttons show what's left to do, and the steps of its last five runs are under "Earlier runs". The readings are kept for every PC in the Admin Note "UPC shared list: Remittance readings". A reading goes when its remittance leaves the list, and the oldest settled ones go first if the note grows too big.

@@ -49,7 +49,7 @@
     {
       "file": "bank-statement.user.js",
       "name": "UPC Billing: Bank statement (beta)",
-      "version": "0.2.12"
+      "version": "0.3.0"
     },
     {
       "file": "booking-fee.user.js",

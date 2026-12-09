@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.12
+// @version      0.3.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.2.12';
+  const VERSION = '0.3.0';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -617,6 +617,18 @@
   async function registersFor(st) {
     return (await registerNotes()).filter((n) => { const sp = spanOf(n.title); return sp && sp[0] <= st.to && sp[1] >= st.from; });
   }
+  // The same insurer payments again, as the script reads them back for View (CH, 9 Dec 2026: the statement itself is
+  // not stored; nothing else from it is kept).
+  const DATA_V = 1;
+  const dataLine = (st, results) => {
+    const keys = new Set(results.map((r) => r.key));
+    const credits = (st.credits || []).filter((c) => keys.has(c.key)).map((c) => ({ key: c.key, date: c.date, insurer: c.insurer, desc: c.desc, ref: c.ref, amount: c.amount, numbers: c.numbers }));
+    return 'data ' + JSON.stringify({ v: DATA_V, from: st.from, to: st.to, rows: st.rows, checked: st.checked, bad: st.bad, opening: st.opening, closing: st.closing, fp: st.fp, credits });
+  };
+  const dataOf = (text) => {
+    const line = String(text || '').split('\n').reverse().find((l) => l.startsWith('data '));
+    try { const d = line ? JSON.parse(line.slice(5)) : null; return d && d.v === DATA_V && Array.isArray(d.credits) ? d : null; } catch (e) { return null; }
+  };
   const paymentsBlock = (results) => 'Insurer payments (only these are kept here):\n' + (results.length ? results.map(lineOf).join('\n') : 'None');
   const firstRead = (text) => (String(text || '').match(/^First read (.+)$/m) || [])[1];
   // Writes (or updates) this statement's register entry.
@@ -625,9 +637,10 @@
     const text = ['Starling statement ' + st.from + ' to ' + st.to, 'Fingerprint ' + st.fp,
       st.rows + ' transactions; opening ' + fmt(st.opening) + ', closing ' + fmt(st.closing),
       'First read ' + (firstRead(state.register && state.register.text) || today() + ' by ' + me),
-      'Last run ' + today() + ' by ' + me + ' (Bank statement ' + VERSION + ')', paymentsBlock(results)].join('\n');
+      'Last run ' + today() + ' by ' + me + ' (Bank statement ' + VERSION + ')', paymentsBlock(results), dataLine(st, results)].join('\n');
     const n = state.register ? await U().adminNotes.update('organisation', REGISTER_ORG, state.register.id, text) : await U().adminNotes.add('organisation', REGISTER_ORG, text);
     state.register = Object.assign(n, { title: n.text.split('\n')[0] });
+    loadList();
     recheckDue();
   }
 
@@ -685,8 +698,9 @@
     .upc-bank td.upc-bank-date, .upc-bank td.number { white-space: nowrap; }
     .upc-bank .upc-bank-set { margin: 2px 0; }
     .upc-bank .upc-bank-set a { margin-right: 6px; white-space: nowrap; }
+    .upc-bank .upc-bank-pdf { margin-left: 8px; }
   `;
-  const state = { unmount: null, busy: false, status: '', error: '', warn: '', seen: '', statement: null, results: null, run: null, register: null };
+  const state = { unmount: null, busy: false, status: '', error: '', warn: '', seen: '', statement: null, results: null, run: null, register: null, file: null, list: null, listError: '' };
   let root = null;
 
   function setHtml(r, k) {
@@ -714,7 +728,8 @@
     if (reg && !(state.busy && state.run && !state.run.finished)) h += '<p class="upc-gap">' + esc(reg.why) + ' <button type="button" class="btn btn-outline-primary-light" data-a="register"' + (state.busy ? ' disabled' : '') + '>' + esc(reg.label) + '</button></p>';
     if (st) {
       h += '<p class="text-muted upc-gap mb-0">' + st.rows + ' transactions, ' + esc(isoLabel(st.from)) + ' to ' + esc(isoLabel(st.to)) + '. ' +
-        (st.bad ? '<span class="upc-err">The running balance didn\'t add up on ' + st.bad + ' of ' + st.checked + ' rows, so the statement may not have been read correctly: check before recording.</span>' : 'Read correctly (checked against the running balance on ' + st.checked + ' rows).') + '</p>';
+        (st.bad ? '<span class="upc-err">The running balance didn\'t add up on ' + st.bad + ' of ' + st.checked + ' rows, so the statement may not have been read correctly: check before recording.</span>' : 'Read correctly (checked against the running balance on ' + st.checked + ' rows).') +
+        (state.file ? ' <a class="btn btn-outline-primary-light upc-bank-pdf" href="' + esc(pdfUrl()) + '" target="_blank" rel="noopener">Open PDF</a>' : '') + '</p>';
     }
     h += '</div></div>';
     if (rs && !working) {
@@ -749,13 +764,56 @@
               '<td class="number">' + fmt(r.amount) + '</td><td>' + inv + '</td><td>' + act + '</td></tr>';
           }).join('') + '</tbody></table>' : '<p class="text-muted m-3">No insurer payments on this statement.</p>') + '</div></div>';
     }
-    h += '</div>';
+    h += listHtml() + '</div>';
     root.innerHTML = h;
+    U().ui.list.enhance(root);
   }
+
+  // The statements read (CH, 9 Dec 2026), from the register on the Starling Bank profile, newest first; View shows one
+  // again as after reading it, from the insurer payments its entry keeps.
+  async function loadList() {
+    try { state.list = (await registerNotes()).map((n) => Object.assign(n, { span: spanOf(n.title), data: dataOf(n.text) })).filter((n) => n.span).sort((a, b) => b.span[0].localeCompare(a.span[0])); state.listError = ''; }
+    catch (e) { state.listError = 'Could not read the statement register (' + (e.message || e) + ').'; }
+    if (root && !state.busy) render();
+  }
+  function listHtml() {
+    if (state.listError) return '<div class="alert alert-danger upc-err">' + esc(state.listError) + '</div>';
+    if (!state.list) return '';
+    const todo = /not recorded yet|not applied yet|needs checking|to check|not known|^not recorded$/;
+    const rows = state.list.map((n) => {
+      const lines = n.text.split('\n');
+      const pays = lines.slice(lines.findIndex((l) => /^Insurer payments/.test(l)) + 1).filter((l) => /^\d\d-[A-Za-z]{3}-\d{4} /.test(l));
+      const open = pays.filter((l) => todo.test(l.slice(l.lastIndexOf(': ') + 2))).length;
+      const tx = (lines.find((l) => / transactions; /.test(l)) || '').split(' transactions')[0];
+      const first = firstRead(n.text) || '';
+      const last = ((n.text.match(/^Last run (.+?)(?: \(Bank statement .*\))?$/m) || [])[1]) || '';
+      return '<tr><td data-sort="' + esc(n.span[0]) + '">' + esc(isoLabel(n.span[0]) + ' to ' + isoLabel(n.span[1])) + '</td><td class="number">' + esc(tx) + '</td>' +
+        '<td>' + pays.length + (open ? ' ' + U().ui.page.pill(open + ' to do', 'warn') : '') + '</td><td>' + esc(first) + '</td><td>' + esc(last) + '</td>' +
+        '<td>' + (n.data ? '<button type="button" class="btn btn-outline-primary-light" data-view="' + esc(n.id) + '"' + (state.busy ? ' disabled' : '') + '>View</button>' : '') + '</td></tr>';
+    }).join('');
+    return U().ui.page.card('Statements Read', state.list.length, '', '<div class="table-responsive-sm"><table class="table table-striped table-bordered w-100 m-0" data-upc-list="bank-statements"><thead><tr>' +
+      '<th>Period</th><th class="number">Transactions</th><th>Insurer Payments</th><th>First Read</th><th>Last Run</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+  }
+  async function view(id) {
+    const n = (state.list || []).find((x) => String(x.id) === String(id));
+    if (state.busy || !n || !n.data) return;
+    window.scrollTo(0, 0);
+    const d = n.data;
+    Object.assign(state, { busy: true, error: '', warn: '', results: null, file: null, regError: false,
+      statement: { rows: d.rows, from: d.from, to: d.to, checked: d.checked, bad: d.bad, opening: d.opening, closing: d.closing, fp: d.fp, credits: d.credits, list: null },
+      register: n, seen: 'Read before' + (firstRead(n.text) ? ' (' + firstRead(n.text) + ')' : '') + '.' });
+    const run = state.run = U().ui.run.start(0);
+    U().ui.run.step(run, 'Checking the insurer payments in Halaxy...');
+    render();
+    await matchNow(run);
+  }
+  // The PDF read in this tab, to open in a new tab (statements are not stored anywhere).
+  let pdfFor = null, pdfHref = '';
+  const pdfUrl = () => { if (pdfFor !== state.file) { if (pdfHref) URL.revokeObjectURL(pdfHref); pdfFor = state.file; pdfHref = state.file ? URL.createObjectURL(state.file) : ''; } return pdfHref; };
 
   async function open(file) {
     if (state.busy || !file) return;
-    state.busy = true; state.error = ''; state.warn = ''; state.seen = ''; state.results = null; state.statement = null; state.register = null;
+    state.busy = true; state.error = ''; state.warn = ''; state.seen = ''; state.results = null; state.statement = null; state.register = null; state.file = file;
     const run = state.run = U().ui.run.start(0);
     U().ui.run.step(run, 'Reading the statement...');
     render();
@@ -773,11 +831,24 @@
         state.seen = [state.register ? 'Read before' + (first ? ' (' + first + ')' : '') + '.' : '',
           others.length ? 'Overlaps ' + others.map((d) => d.title).join(', ') + '.' : ''].filter(Boolean).join(' ');
       } catch (e) { state.regError = true; state.warn = 'Couldn\'t check the statement register on the Starling Bank profile (' + (e.message || e) + ').'; }
+    } catch (e) {
+      U().ui.run.end(run);
+      state.error = 'Could not read it: ' + (e.message || e);
+      if (/has changed/.test(e.message || '')) document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'bank-statement.user.js', message: e.message }) }));
+      state.busy = false;
+      render();
+      return;
+    }
+    await matchNow(run);
+  }
+  // Each insurer payment matched in Halaxy (after reading, and for View).
+  async function matchNow(run) {
+    try {
       state.results = await match(state.statement, (t) => { U().ui.run.step(run, t); render(); });
       U().ui.run.end(run);
     } catch (e) {
       U().ui.run.end(run);
-      state.error = 'Could not read it: ' + (e.message || e);
+      state.error = 'Could not check the payments: ' + (e.message || e);
       if (/has changed/.test(e.message || '')) document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'bank-statement.user.js', message: e.message }) }));
     }
     state.busy = false;
@@ -807,7 +878,7 @@
   function registerNeed() {
     if (!state.statement || !state.results || state.regError) return null;
     if (!state.register) return { label: 'Save to register', why: 'This statement is not in the register on the Starling Bank profile yet.' };
-    return state.register.text.includes(paymentsBlock(state.results)) ? null : { label: 'Update register', why: 'The register entry for this statement is out of date.' };
+    return state.register.text.includes(paymentsBlock(state.results)) && dataOf(state.register.text) ? null : { label: 'Update register', why: 'The register entry for this statement is out of date.' };
   }
   async function saveRegister() {
     if (state.busy || !registerNeed()) return;
@@ -874,6 +945,8 @@
     root.addEventListener('click', (e) => {
       if (e.target.closest('[data-a=choose]') && e.target.type !== 'file') pickFile();
       if (e.target.closest('[data-a=register]')) saveRegister();
+      const v = e.target.closest('[data-view]');
+      if (v) view(v.dataset.view);
       if (e.target.closest('[data-a=all]') && state.results) recordSome(state.results.filter((r) => actionable(r) || needsTask(r)));
       const b = e.target.closest('[data-rec]');
       if (b && state.results) recordSome([state.results[Number(b.dataset.rec)]]);
@@ -889,6 +962,7 @@
     root.addEventListener('keydown', (e) => { if (e.target.classList && e.target.classList.contains('upc-bank-drop') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickFile(); } });
     state.unmount = U().ui.mountPage('Bank statement', root, MENU_CLS);
     render();
+    loadList();
     // Deposits still not applied 10 days on: a task on the insurer's profile (once a day).
     U().deposits.lingering({ days: LINGER_DAYS(), assignee: TASK_FOR(), by: 'Bank statement' }).catch(() => {});
   }
