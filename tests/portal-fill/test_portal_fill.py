@@ -143,7 +143,7 @@ async def halaxy(route):
 
 AXA_MEMBER = ("<!doctype html><html><head><meta charset='utf-8'><title>Submit invoice</title></head><body><h1>I'm a healthcare provider and would like to submit an invoice</h1>"
               "<input type='text' id='member_id_v77' name='__field_112374'><button id='next_v77' type='button' onclick=\"localStorage.setItem('m', document.getElementById('member_id_v77').value); "
-              "var a = document.createElement('a'); a.href = '/payment-support-service/form/submit-invoice-updated/axa-health-new/'; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click();\">Submit invoice</button></body></html>")
+              "var a = document.createElement('a'); a.href = '/payment-support-service/form/submit-invoice-updated/cima-new/'; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click();\">Submit invoice</button></body></html>")
 
 
 def axa_form():
@@ -161,6 +161,9 @@ def axa_form():
     text('code', 'The payee’s AXA provider code (required)', 'Expected formats: 01234')
     text('email', 'The payee’s email address, should we have a query about the payment request (required)')
     text('phone', 'The payee’s phone number, should we need to call you about the payment request (required)')
+    # Shown and required since AXA's change (live, 9 Dec 2026)
+    text('hosp', 'If treatment took place in a hospital please state the name and location (required)', 'If no hospital please put not applicable ')
+    text('refer', 'Referring Specialist or Clinical Practitioner name/code (required)', 'If no referring specialist please put not applicable  ')
     text('auth', 'Authorisation number (if you don’t have this, please ensure you tell us the member’s medical condition below)')
     text('cond', 'Condition for which the treatment is carried out (required)', 'Example: back pain')
     text('total', 'Invoice total (required)')
@@ -171,7 +174,9 @@ def axa_form():
         f.append("<div class='line' id='line%d' style='%s'>" % (n, '' if n == 1 else 'display:none'))
         text('ics%d' % n, 'If you are claiming for physiotherapy please enter the ICS code', 'This field must be completed to proceed.')
         text('desc%d' % n, 'Treatment description - line %d (required)' % n)
+        f.append("<div style='display:none'>")   # hidden by AXA since 9 Dec 2026
         radios('where%d' % n, ['Outpatient', 'Day case', 'Inpatient'])
+        f.append('</div>')
         text('tdate%d' % n, 'Treatment date (required)', 'Enter a date in the format dd/mm/yyyy')
         text('units%d' % n, 'Number of treatments/sessions / units of time (required)')
         text('charge%d' % n, 'Charge per unit (required)')
@@ -196,7 +201,8 @@ async def axa(route):
         return await route.fulfill(body='{}', content_type='application/json')
     if p == '/payment-support-service/form/submit-invoice-updated/':
         return await route.fulfill(body=AXA_MEMBER, content_type='text/html')
-    if p == '/payment-support-service/form/submit-invoice-updated/axa-health-new/':
+    # The form moved (live, 9 Dec 2026): the fill knows it by its content, wherever it is
+    if p in ('/payment-support-service/form/submit-invoice-updated/axa-health-new/', '/payment-support-service/form/submit-invoice-updated/cima-new/'):
         return await route.fulfill(body=AXA_FORM_OVERRIDE.get('html') or axa_form(), content_type='text/html')
     await route.fulfill(status=404, body='not mocked')
 
@@ -380,7 +386,7 @@ async def new_form_tab(ctx):
     # As live (11 Nov 2026): AXA's "Submit invoice" opens the form in a new tab, leaving the membership tab behind.
     for _ in range(120):
         for t in ctx.pages:
-            if t.url.endswith('/axa-health-new/') and id(t) not in SEEN_FORM_TABS:
+            if (t.url.endswith('/axa-health-new/') or t.url.endswith('/cima-new/')) and id(t) not in SEEN_FORM_TABS:
                 SEEN_FORM_TABS.add(id(t))
                 return t
         await idle(ctx, 500)
@@ -407,7 +413,7 @@ async def main():
         perr = []
         portal.on('pageerror', lambda e: perr.append(str(e)))
         member_tab.on('pageerror', lambda e: perr.append(str(e)))
-        await until(portal, "location.pathname.endsWith('/axa-health-new/')", timeout=60)
+        await until(portal, "location.pathname.endsWith('/cima-new/')", timeout=60)   # its new address
         try:
             await until(portal, "document.getElementById('upc-pf-panel') && /Filled:/.test(document.getElementById('upc-pf-panel').textContent)", timeout=60)
         except Exception:
@@ -426,7 +432,7 @@ async def main():
               and claim.get('condition') == 'Right knee pain' and claim.get('forHost') == 'provider.axahealth.co.uk', claim)
         vals = await portal.evaluate("(() => { const d = {}; document.querySelectorAll('form input').forEach(i => { if (i.type === 'radio') { if (i.checked) d[i.name] = i.value; } else d[i.id] = i.value; }); return d; })()")
         want = {'who': 'Therapist (physiotherapist, osteopath or other)', 'mem': 'MEMBERTEST', 'name': 'Patricia Test', 'dob': '05/05/1975', 'addr': '1 Test Street, TE1 1ST',
-                'payee': 'Urmston Physio Clinic', 'code': 'ZZ03779', 'email': 'admin@urmstonphysioclinic.com', 'phone': '01617484100', 'auth': 'AUTHTEST', 'cond': 'Right knee pain',
+                'payee': 'Urmston Physio Clinic', 'code': 'ZZ03779', 'email': 'admin@urmstonphysioclinic.com', 'phone': '01617484100', 'hosp': 'Not applicable', 'refer': 'Not applicable', 'auth': 'AUTHTEST', 'cond': 'Right knee pain',
                 'total': '100.00', 'idate': '11/11/2026', 'num': 'UPC-1111', 'notes': '',
                 'ics1': 'NA', 'desc1': 'Initial Physiotherapy Assessment', 'where1': 'Outpatient', 'tdate1': '20/10/2026', 'units1': '1', 'charge1': '60.00', 'ltotal1': '60.00', 'more1': 'Yes',
                 'ics2': 'NA', 'desc2': 'Follow-Up Physiotherapy Consultation', 'where2': 'Outpatient', 'tdate2': '27/10/2026', 'units2': '1', 'charge2': '40.00', 'ltotal2': '40.00', 'more2': 'No'}

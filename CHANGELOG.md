@@ -1,5 +1,11 @@
 # Changelog
 
+## Portal fill 0.1.27, 9 Dec 2026 (beta)
+- AXA changed its invoice form (live, 9 Dec 2026):
+  - **New address:** it moved to `.../submit-invoice-updated/cima-new/`, so the form tab waited and the membership tab said the form hadn't opened. The form is now recognised by its content (the "Therapist" choice), wherever it is, and waited for while AXA draws it.
+  - **Two newly required fields:** "If treatment took place in a hospital..." and "Referring Specialist or Clinical Practitioner..." are filled with "Not applicable" (AXA's own answer) unless something is there already.
+  - **Outpatient:** now hidden by AXA, so it's ticked when present but no longer needed.
+
 ## Branding 3.0.4, 9 Dec 2026
 - Select lists (Cancellation Reason and the like): the highlighted option's text is white on its purple; it stayed dark.
 
