@@ -5,6 +5,13 @@
 - An excess moved by hand in the meantime is found ("already moved") and recorded in the list, with the patient invoice it went to and "found moved ... (not by Remittances)" in its history. The list then follows that patient's payment as usual.
 - CLAUDE.md: the Retry rule, for every script.
 
+## core 0.1.107, 9 Dec 2026 (beta)
+- Waits are said, with a countdown, instead of looking like a hang (CH, 9 Dec 2026). Every progress bar (the page bars, the bars in a page's title line and in queued rows) adds a line while the work is waiting:
+  - **"Waiting 42 s to keep requests to Halaxy at a steady pace."** The 45-a-minute limit.
+  - **"Halaxy is busy: carrying on in 2 min 40 s."** After Halaxy answers 429 / 502 / 503 / 504.
+  - **"Next step in 4 s."** The few seconds between changes made without a person clicking.
+- Waits of under 2 seconds aren't mentioned. `UPC.http.waiting()` and `UPC.http.hold(ms)` let a script show its own deliberate waits the same way.
+
 ## Booking fee 0.2.3, core 0.1.106, 9 Dec 2026 (beta)
 - The fee wasn't being filled in, now fixed against the clinic's fee list (CH, 9 Dec 2026):
   - **Self-funded:** SF-IA-45 and SF-FU-30. IA-IA / FU-FU were a wrong guess on 7 Dec, so nothing self-funded was filled in. Both codes are now in Clinic settings: "Self-funded assessment fee" and "Self-funded follow-up fee".
