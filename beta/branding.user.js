@@ -599,6 +599,9 @@ ${S} .btn, ${S} .btn.text-uppercase, ${S} .nav-link, ${S} .dropdown-item, ${S} .
 ${S} .card-header *:not(i), ${S} .modal-title, ${S} footer, ${S} footer * { text-transform: none !important; letter-spacing: normal !important; }
 ${S} td, ${S} .ag-cell { font-variant-numeric: tabular-nums; }
 ${S}, ${S} [class*="ag-theme-"] { --vs-table-tr-hover-bg-color: ${B.rowHover} !important; --ag-row-hover-color: ${B.rowHover} !important; }
+/* Report tables' pop-ups (filter, its option list, column menu): Halaxy's new look gives the grid a see-through
+   background (--ag-background-color is the faint first-row tint), so the table showed through them. Solid here. */
+${S} :is(.ag-select-list, .ag-rich-select-list, .ag-menu, .ag-popup-child .ag-filter, .ag-popup-child .ag-filter-wrapper) { background-color: var(--vs-surface, #fff) !important; }
 ${S} .table tbody tr:hover > td:not(#email-history-body *):not(#email-message-list *):not(#patient-email-message-list *) { background-color: ${B.rowHover} !important; }
 ${S} #email-history-body, ${S} #email-message-list, ${S} #patient-email-message-list { --vs-table-tr-hover-bg-color: transparent !important; }
 ${S} .card a:not(.btn), ${S} .table a:not(.btn), ${S} .ag-cell a { text-decoration: none; }

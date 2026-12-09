@@ -1,6 +1,7 @@
 # Changelog
 
 ## Branding 3.0.3, 9 Dec 2026
+- Report tables' filter pop-ups and their option lists have a solid background: the table showed through them (Halaxy's new look makes the grid's background a faint tint).
 - Halaxy's other counts (the Actions button on a patient, dropdown and group counts): white bold number on the clinic red, like the top bar's; the number was dark purple on red.
 
 ## Outstanding actions 0.5.8, 8 Dec 2026
