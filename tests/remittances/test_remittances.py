@@ -203,7 +203,7 @@ async def halaxy(route):
     m = re.search(r'/invoice/(\d+)/?$', path)
     if m and req.method == 'GET':
         i = int(m.group(1))
-        if i in S['funders']:
+        if i in S['funders'] and not S['funders'][i].get('gone'):
             return await route.fulfill(body=funder_html(S['funders'][i]), content_type='text/html')
         if i in S['patients']:
             return await route.fulfill(body=patient_html(S['patients'][i]), content_type='text/html')
@@ -240,6 +240,8 @@ async def halaxy(route):
     if m:
         kind, f, line = find_line(int(m.group(1)))
         f['lines'].remove(line)
+        if not f['lines']:
+            f['gone'] = True   # as live (9 Dec 2026): Halaxy deletes an organisation invoice when its last line is taken off
         S['patients'][line['pid']]['pending'].append({'amount': line['amount'], 'plineId': line['plineId'], 'date': line['date'], 'fid': f['id']})
         return await js({'status': 'REFRESH'})
     m = re.search(r'/invoice/options/(\d+)$', path)
@@ -569,18 +571,29 @@ async def main():
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
         await pg.wait_for_selector('[data-upc-remittances] input[type=file]', state='attached', timeout=30000)
 
+        # One fee on the insurer invoice (live, 9 Dec 2026: Halaxy deleted UPC-38240 when its only fee was taken off):
+        # refused before anything changes
+        one = await run(pg, """(async () => { try { const f = await UPC.invoice.fetch('103'); const plan = await UPC.rebate.plan('103', f.lines[0].lineId, 0);
+            await UPC.rebate.apply(plan); return 'moved'; } catch (e) { return { m: e.message, undone: e.undone }; } })()""")
+        check('an insurer invoice with one fee: refused, nothing changed', isinstance(one, dict) and 'has only this fee' in one['m'] and 'Nothing was changed' in one['m']
+              and len(S['funders'][103]['lines']) == 1 and not S['funders'][103].get('gone'), (one, S['funders'][103]))
+        S['funders'][103]['lines'].append({'lineId': 1039, 'pid': 299, 'plineId': 2999, 'date': '02-Oct-2026', 'item': 'PHY', 'amount': 4000})   # another patient's fee
+        S['patients'][299] = {'id': 299, 'number': 'UPC-30099', 'lines': [{'lineId': 2999, 'date': '02-Oct-2026', 'item': 'PHY', 'fee': 4000, 'rebate': 4000}], 'pending': []}
+
         # The insurer paid nothing for a fee: it stays on the funder invoice at £0.00, never removed (CH, 9 Nov 2026)
         res = await run(pg, """(async () => { try { const f = await UPC.invoice.fetch('103'); const l = f.lines[0];
             const plan = await UPC.rebate.plan('103', l.lineId, 0); await UPC.rebate.apply(plan); return 'ok'; } catch (e) { return e.message; } })()""")
         f3, p3 = S['funders'][103]['lines'], S['patients'][203]
+        f3 = [l for l in f3 if l['pid'] == 203]
         check('fee the insurer paid nothing for stays on the funder invoice at £0.00, correctly dated',
               res == 'ok' and [l['amount'] for l in f3] == [0] and [l['date'] for l in f3] == ['02-Oct-2026'], (res, f3))
         check('patient owes the fee, nothing left waiting to bill', not p3['pending'] and [l['rebate'] for l in p3['lines']] == [0], p3)
         # A move that fails part way is put back as it was, at either stage (CH, 12 Nov 2026)
-        S['funders'][104] = {'id': 104, 'number': 'UPC-40004', 'lines': [{'lineId': 1041, 'pid': 204, 'plineId': 2041, 'date': '02-Oct-2026', 'item': 'PHY', 'amount': 6000}], 'status': ''}
+        S['funders'][104] = {'id': 104, 'number': 'UPC-40004', 'lines': [{'lineId': 1041, 'pid': 204, 'plineId': 2041, 'date': '02-Oct-2026', 'item': 'PHY', 'amount': 6000},
+                                                                        {'lineId': 1049, 'pid': 299, 'plineId': 2999, 'date': '02-Oct-2026', 'item': 'PHY', 'amount': 4000}], 'status': ''}
         S['patients'][204] = {'id': 204, 'number': 'UPC-30004', 'lines': [{'lineId': 2041, 'date': '02-Oct-2026', 'item': 'PHY', 'fee': 6000, 'rebate': 6000}], 'pending': []}
         f4, p4 = S['funders'][104], S['patients'][204]
-        as_was = lambda: [(l['amount'], l['date']) for l in f4['lines']] == [(6000, '02-Oct-2026')] and [l['rebate'] for l in p4['lines']] == [6000] and not p4['pending']
+        as_was = lambda: [(l['amount'], l['date']) for l in f4['lines'] if l['pid'] == 204] == [(6000, '02-Oct-2026')] and [l['rebate'] for l in p4['lines']] == [6000] and not p4['pending']
         move = """(to) => UPC.invoice.fetch('104').then((f) => UPC.rebate.plan('104', f.lines[0].lineId, to)).then((plan) => UPC.rebate.apply(plan))
             .then((r) => ({ ok: true, newLineId: r.newLineId }), (e) => ({ ok: false, message: e.message, undone: e.undone }))"""
         S['failClaimOnce'] = True

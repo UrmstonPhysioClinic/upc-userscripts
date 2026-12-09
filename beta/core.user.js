@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.106
+// @version      0.1.108
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.106';
+  const VERSION = '0.1.108';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -449,7 +449,11 @@
       try { say('Marking ' + number + ' Issued again'); await invoice.setStatus(funderInvoiceId, 'issued'); }
       catch (e) {
         const more = 'Could not mark ' + number + ' Issued again (' + (e.message || e) + '): mark it Issued by hand (cogwheel, Status).';
-        throw new UPCError(failure ? (failure.message || failure) + ' ' + more : more);
+        const err = new UPCError(failure ? (failure.message || failure) + ' ' + more : more);
+        // Whether the change itself was put back still stands (live, 9 Dec 2026: lost here, so a stop that could not be
+        // put back was reported as put back).
+        if (failure && failure.undone !== undefined) err.undone = failure.undone;
+        throw err;
       }
     }
     if (failure) throw failure;
@@ -543,6 +547,9 @@
     if (!fLine || fLine.amount !== origRebate) throw new UPCError('The line on ' + plan.funderNumber + ' has changed since it was checked. Nothing was changed.');
     if (funder.total === null || funder.outstanding === null) throw new UPCError('Could not find an outstanding balance on ' + funder.number + ', so nothing was changed.');
     if (funder.outstanding !== funder.total) throw new UPCError(funder.number + ' already has a payment recorded, so it was not changed.');
+    // Halaxy deletes an organisation invoice when its last line is taken off, so the fee could not be billed back to it
+    // (live, 9 Dec 2026: UPC-38240). Until a holding fee keeps it alive, a one-fee invoice is left for a person.
+    if (funder.lines.length < 2) throw new UPCError(funder.number + ' has only this fee, and Halaxy deletes an invoice when its last fee is taken off. Nothing was changed: move the excess by hand.');
     const patient0 = await invoice.fetch(patientInvoiceId);
     if (patient0.pending.length) throw new UPCError(patient0.number + ' already has an amount waiting to be billed to a funder. Nothing was changed.');
     return withActive(funderInvoiceId, plan.funderNumber, say, () => moveSteps(plan, funder, say));
