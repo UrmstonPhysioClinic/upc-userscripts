@@ -58,8 +58,10 @@ window.HkUser = { pracName: 'Carl Healy' };
 
 
 def funder_html(f):
-    rows = ''.join("<tr><td data-property='date'><a href='/a/pr/555/invoice/%d'>%s</a></td><td data-property='itemNumber'>%s</td><td data-property='amount'>%s</td>"
-                   "<td><a class='edit-line' href='/a/pr/555/invoice/line/%d/edit'>Edit</a></td></tr>" % (l['pid'], l['date'], l['item'], gbp(l['amount']), l['lineId']) for l in f['lines'])
+    # a fee added straight to the organisation invoice (the holding fee) has no patient invoice to link to
+    rows = ''.join("<tr><td data-property='date'>%s</td><td data-property='itemNumber'>%s</td><td data-property='amount'>%s</td>"
+                   "<td><a class='edit-line' href='/a/pr/555/invoice/line/%d/edit'>Edit</a></td></tr>"
+                   % (("<a href='/a/pr/555/invoice/%d'>%s</a>" % (l['pid'], l['date'])) if l['pid'] else l['date'], l['item'], gbp(l['amount']), l['lineId']) for l in f['lines'])
     total = sum(l['amount'] for l in f['lines'])
     return ("<html><head><title>Invoice %s | Halaxy</title></head><body><table id='invoiceLines'><tbody>%s<tr><td>Total</td><td>%s</td></tr></tbody></table>"
             "<table id='invoicePayments'><tbody><tr><td>Outstanding</td><td>%s</td></tr></tbody></table>%s</body></html>") % (f['number'], rows, gbp(total), gbp(total), HARNESS)
@@ -100,6 +102,19 @@ async def halaxy(route):
     S['log'].append((time.time(), req.method, path))
     js = lambda o: route.fulfill(body=json.dumps(o), content_type='application/json')
     form = dict(urllib.parse.parse_qsl(req.post_data or '', keep_blank_values=True)) if req.method == 'POST' else {}
+    if path.endswith('/funder/fee/data'):
+        return await js([{'id': 52861, 'feeNumber': 'SF-FU-30', 'status': 'Current'}])
+    # Halaxy's add fee pop-up on an organisation invoice (capture 9 Dec 2026): the holding fee while an invoice's last fee is moved
+    m = re.search(r'/invoice/(\d+)/line/new$', path)
+    if m:
+        f = S['funders'][int(m.group(1))]
+        if req.method == 'GET':
+            return await js({'status': 'FORM', 'message': "<form><input name='form[date]' value='27-Oct-2026'><input name='form[fee]' value=''><input name='form[amount]' value=''>"
+                             "<input name='form[rebate]' value=''><input type='hidden' name='form[_token]' value='tok-new'></form>"})
+        assert form.get('form[fee]') == '52861', form
+        S['next_hold'] = S.get('next_hold', 7000) + 1
+        f['lines'].append({'lineId': S['next_hold'], 'pid': None, 'plineId': None, 'date': form['form[date]'], 'item': 'SF-FU-30', 'amount': round(float(form['form[amount]']) * 100)})
+        return await js({'status': 'REFRESH'})
     m = re.search(r'/invoice/line/(\d+)/edit$', path)
     if m:
         kind, owner, line = find_line(int(m.group(1)))
@@ -127,6 +142,8 @@ async def halaxy(route):
     if m:
         kind, f, line = find_line(int(m.group(1)))
         f['lines'].remove(line)
+        if line['pid'] is None:
+            return await js({'status': 'REFRESH'})
         S['patients'][line['pid']]['pending'].append({'amount': line['amount'], 'plineId': line['plineId'], 'date': line['date']})
         return await js({'status': 'REFRESH'})
     m = re.search(r'/invoice/options/(\d+)$', path)

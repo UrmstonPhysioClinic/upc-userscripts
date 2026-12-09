@@ -1,5 +1,9 @@
 # Changelog
 
+## core 0.1.108, 9 Dec 2026 (beta)
+- Moving an excess off the last fee on an insurer invoice (CH, 9 Dec 2026). Halaxy deletes an organisation invoice when its last fee is taken off, so the fee could not be billed back (UPC-38240). A £ 0.00 holding fee is now added first and deleted at the end ("Delete the fee and completely remove it"), also when a failure is put back. The fee is SF-FU-30 by default, set in Clinic settings (Remittances, Holding fee). If the holding fee can't be taken off, a task on the invoice says so.
+- A change that could not be put back is no longer also reported as "put back as it was" when the invoice then had to be marked Issued again.
+
 ## Remittances 0.6.3, 9 Dec 2026 (beta)
 - Retry (CH, 9 Dec 2026). Once something that failed has been put right in Halaxy, Retry checks every invoice on the remittance again. It keeps any corrections typed in, reads nothing again, and attaches the remittance where it's still missing. It then offers what's left: excesses to move, or the payment. It's offered whenever a remittance's invoices are shown. After an Apply it's the only button, so nothing is applied twice without checking again.
 - An excess moved by hand in the meantime is found ("already moved") and recorded in the list, with the patient invoice it went to and "found moved ... (not by Remittances)" in its history. The list then follows that patient's payment as usual.
