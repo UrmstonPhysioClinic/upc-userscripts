@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Portal fill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.26
+// @version      0.1.27
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/portal-fill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/portal-fill.user.js
@@ -48,7 +48,7 @@
   if (window.__hxPortalFill) return;
   window.__hxPortalFill = true;
 
-  const VERSION = '0.1.26';
+  const VERSION = '0.1.27';
   const KEY = 'portal-claim';
   const MAX_AGE = 4 * 3600e3;
   const PORTALS = {
@@ -487,8 +487,14 @@
     async function axa() {
       const done = document.querySelector('.Form__Success__Message');
       if (visible(done) && /submitted successfully/i.test(txt(done))) return submitted();
-      if (/\/axa-health-new\/?$/.test(location.pathname)) return axaForm();
-      if (/\/submit-invoice-updated\/?$/.test(location.pathname)) {
+      // The invoice form, wherever AXA puts it (CH, 9 Dec 2026: it moved from .../axa-health-new/, so its tab waited and
+      // the membership tab reported that it never opened): known by its "Therapist" choice. AXA draws it after the page
+      // loads, so it is waited for.
+      const isForm = () => inputs().some((e) => e.type === 'radio' && /^therapist\b/i.test(labelOf(e)));
+      const isMember = () => /\/submit-invoice-updated\/?$/.test(location.pathname);
+      for (let i = 0; i < 20 && !isForm() && !isMember(); i++) await sleep(500);
+      if (isForm()) return axaForm();
+      if (isMember()) {
         const member = document.querySelector('input[id^="member_id_v"]') || byLabel(/membership/i);
         const go = document.querySelector('[id^="next_v"]') || buttonByText(/^submit invoice$/i);
         if (!member || !go) return stop('The AXA membership number page has changed.');
@@ -537,6 +543,12 @@
         if (!el) { if (required) return stop('The AXA form has changed ("' + name + '" not found).'); continue; }
         if (value) setValue(el, value);
       }
+      // Shown and required since AXA's change (live, 9 Dec 2026): a hospital and a referring specialist. Neither applies
+      // to the clinic's claims, so AXA's own answer goes in, unless something is there already.
+      for (const re of [/^if treatment took place in a hospital/i, /^referring specialist/i]) {
+        const el = byLabel(re, list());
+        if (el && visible(el) && !clean(el.value)) setValue(el, 'Not applicable');
+      }
       // Treatment lines: one fee each. Later lines appear once "add another treatment line" is Yes.
       const descs = () => list().filter((e) => /^treatment description - line \d+/i.test(labelOf(e)))
         .sort((a, b) => +labelOf(a).match(/line (\d+)/i)[1] - +labelOf(b).match(/line (\d+)/i)[1]);
@@ -551,12 +563,12 @@
         const out = slice.find((e) => e.type === 'radio' && /^outpatient/i.test(labelOf(e)));
         const date = byLabel(/^treatment date/i, slice), units = byLabel(/^number of/i, slice), charge = byLabel(/^charge per unit/i, slice), total = byLabel(/^total/i, slice);
         const more = slice.filter((e) => e.type === 'radio' && /^(yes|no)$/i.test(labelOf(e)));
-        const miss = [['outpatient', out], ['treatment date', date], ['number of treatments', units], ['charge per unit', charge], ['total', total]].filter((x) => !x[1]).map((x) => x[0]);
+        const miss = [['treatment date', date], ['number of treatments', units], ['charge per unit', charge], ['total', total]].filter((x) => !x[1]).map((x) => x[0]);
         if (miss.length) return stop('The AXA form has changed (treatment line ' + (i + 1) + ': ' + miss.join(', ') + ' not found).');
         const l = claim.lines[i];
         if (ics) setValue(ics, 'NA');
         setValue(d[i], l.description);
-        tick(out);
+        if (out) tick(out);   // hidden by AXA since 9 Dec 2026, but still in the form
         setValue(date, l.date);
         setValue(units, '1');
         setValue(charge, l.amount);
