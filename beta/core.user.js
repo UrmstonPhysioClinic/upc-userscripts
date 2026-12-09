@@ -1853,7 +1853,27 @@
   //  - Add: the Add Follow-Up pop-up, GET/POST /task/patient/{linkPaGId}/task-followup/create: form[recallTemplate]
   //    (follow-up template), form[title], form[isEmailMethod], form[isSmsMethod], form[scheduleAt][date],
   //    form[scheduleAt][time][hour|minute], form[intakeFormTemplate], form[emailTemplate], form[smsTemplate], form[_token].
-  const FOLLOWUP_TZ = 'Australia/Sydney';
+  // The time zone Halaxy reads a follow-up's typed date and time in. Until Halaxy's update of 8 Dec 2026 it was Sydney's
+  // whatever the practice's zone (live, 10 Nov 2026); since then the practice's own (live, 9 Dec 2026: a review request
+  // typed as Sydney's 21:30 for 10:30 UK went on the list for 21:30 UK). The list itself gives exact times with their
+  // offset ("2026-12-09T21:30:00+11:00"). Each add is checked against the list; when it is out by exactly the difference
+  // between the two zones, the other zone is kept on this PC for the next add.
+  const FOLLOWUP_TZ_KEY = 'upc-core:followupTz';
+  const practiceTz = () => (window.hk_glob && window.hk_glob.preferences && window.hk_glob.preferences.groupTimeZone) || 'Europe/London';
+  const followupTz = () => { try { return localStorage.getItem(FOLLOWUP_TZ_KEY) || practiceTz(); } catch (e) { return practiceTz(); } };
+  // The wall-clock parts of `ms` in zone `tz`, and the instant those parts mean in zone `tz2`.
+  const wallParts = (ms, tz) => {
+    const p = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(ms).forEach((x) => { p[x.type] = Number(x.value); });
+    return p;
+  };
+  const wallToMs = (p, tz) => {
+    const guess = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    const off = (ms) => { const q = wallParts(ms, tz); return Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute) - ms; };
+    const first = guess - off(guess);
+    return guess - off(first);
+  };
   const followUps = {
     async list() {
       const j = await http.json('/task/task-followup/list/data');
@@ -1879,13 +1899,10 @@
       };
       const when = o.when || (() => { const d = new Date(Date.now() + 10 * 60e3); d.setSeconds(0, 0); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5); return d; })();
       const two = (n) => String(n).padStart(2, '0');
-      // Halaxy's follow-ups read the date and time typed in as Sydney time, whatever the practice's time zone:
-      // 11-Nov 10:30 entered went on the list, and out, at 23:30 UK time on 10-Nov (live, 10 Nov 2026; CH:
-      // "they actually go out at the evening time displayed"). So the time is entered as Sydney's clock reads
-      // at the moment it should go, and checked against the list afterwards.
-      const p = {};
-      new Intl.DateTimeFormat('en-GB', { timeZone: FOLLOWUP_TZ, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
-        .formatToParts(when).forEach((x) => { p[x.type] = Number(x.value); });
+      // The time is entered as the clock reads, at the moment it should go, in the zone Halaxy reads it in (above),
+      // and checked against the list afterwards.
+      const tz = followupTz();
+      const p = wallParts(when.getTime(), tz);
       const typed = new Date(p.year, p.month - 1, p.day, p.hour, p.minute);
       const timeOpt = (name, n) => { const x = [...form.querySelectorAll('select[name="' + name + '"] option')].find((op) => Number(clean(op.textContent)) === n); return x ? x.value : two(n); };
       const email = form.querySelector('[name="form[isEmailMethod]"]');
@@ -1906,7 +1923,12 @@
       const listed = Date.parse(added.scheduledOrSentDate);
       if (!isNaN(listed) && Math.abs(listed - when.getTime()) > 5 * 60e3) {
         const t = (ms) => dayLabel(ms) + ' ' + new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        throw new UPCError('The follow-up is in Tasks & Follow-Ups for ' + t(listed) + ', not ' + t(when.getTime()) + ': Halaxy\'s follow-up times may have changed. Please check it there.');
+        const other = tz === 'Australia/Sydney' ? practiceTz() : 'Australia/Sydney';
+        const flipped = Math.abs(wallToMs(p, other) - listed) <= 5 * 60e3;
+        if (flipped) { try { localStorage.setItem(FOLLOWUP_TZ_KEY, other); } catch (e) { /* next add checks again */ } }
+        throw new UPCError('The follow-up is in Tasks & Follow-Ups for ' + t(listed) + ', not ' + t(when.getTime()) + (flipped
+          ? ': Halaxy has changed how it reads follow-up times, and the next one allows for it. Please change this one\'s time, or delete it, there.'
+          : ': Halaxy\'s follow-up times may have changed. Please check it there.'));
       }
       return added;
     },
