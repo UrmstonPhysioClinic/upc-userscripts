@@ -228,7 +228,7 @@ async def main():
         check('D: a normal fee while the package has sessions left', d and d['warn'] == ['This appointment has a normal fee, but the package has 4 sessions left.'], d)
         e = await side(E, expect=False)
         check('E: nothing for a patient with no package', e is None, e)
-        check('one Invoices report request (type 18) and one Referral report (from 9 months back) for all of them', S.get('reports') == ['18'] and S.get('referralReports') == ['03-Mar-2026'], (S.get('reports'), S.get('referralReports')))
+        check('one Invoices report request (type 18) and one Referral report (from 2 years back) for all of them', S.get('reports') == ['18'] and S.get('referralReports') == ['03-Dec-2024'], (S.get('reports'), S.get('referralReports')))
         bad = await pg.evaluate("JSON.parse(localStorage.getItem('upc-pkg:badges') || '{}')")
         want = {str(A['p']): '1/5', str(A['dna']): '3/5', str(A['s5']): '5/5', str(A['s6']): '6/5', str(C[3]): '4/5'}
         check('calendar badges listed for Calendar controls: session number of size; none for a cancelled one', all(bad.get(k) == v for k, v in want.items()) and str(A['cx']) not in bad and str(E) not in bad, bad)

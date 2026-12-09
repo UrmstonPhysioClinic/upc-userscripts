@@ -51,10 +51,14 @@ BOOKING = {
     9005: {'pkg': None, 'refs': [{'f': 'Bupa', 't': 'Bupa', 'd': ms(2026, 9, 1), 'x': None, 'u': 4, 'l': 5, 'b': 1, 'a': 4}]},
     9006: {'pkg': None, 'refs': [{'f': 'Bupa', 't': 'Bupa', 'd': ms(2025, 12, 1), 'x': None, 'u': 1, 'l': 5, 'b': 0, 'a': 1}]},   # over 6 months old: not valid
     9007: {'pkg': None, 'refs': []},
+    9008: {'pkg': None, 'refs': [{'f': 'Bupa', 't': 'Bupa', 'd': ms(2025, 12, 1), 'x': ms(2026, 6, 1), 'u': 1, 'l': 5, 'b': 0, 'a': 1}]},   # old and expired
+    9009: {'pkg': None, 'refs': [{'f': 'Bupa', 't': 'Bupa', 'd': ms(2025, 12, 1), 'x': None, 'u': 5, 'l': 5, 'b': 0, 'a': 5}]},   # old and used up
 }
 EVENTS = [
     {'id': 1, 'type': 'appointment', 'linkPaGId': 9006, 'start': int(datetime.datetime(2026, 11, 12, 9, tzinfo=datetime.timezone.utc).timestamp()), 'appointmentStatus': '', 'invoiceID': 1},
     {'id': 2, 'type': 'appointment', 'linkPaGId': 9007, 'start': int(datetime.datetime(2026, 6, 12, 9, tzinfo=datetime.timezone.utc).timestamp()), 'appointmentStatus': '', 'invoiceID': 2},
+    {'id': 4, 'type': 'appointment', 'linkPaGId': 9008, 'start': int(datetime.datetime(2026, 11, 12, 9, tzinfo=datetime.timezone.utc).timestamp()), 'appointmentStatus': '', 'invoiceID': 4},
+    {'id': 5, 'type': 'appointment', 'linkPaGId': 9009, 'start': int(datetime.datetime(2026, 11, 12, 9, tzinfo=datetime.timezone.utc).timestamp()), 'appointmentStatus': '', 'invoiceID': 5},
     {'id': 3, 'type': 'appointment', 'linkPaGId': 9007, 'start': int(datetime.datetime(2026, 11, 20, 9, tzinfo=datetime.timezone.utc).timestamp()), 'appointmentStatus': 'cancelled', 'invoiceID': 3},
 ]
 
@@ -62,7 +66,7 @@ PAGE = """<!doctype html><html><head><title>Calendar | Halaxy</title></head><bod
 <script>
 window.HkUser = { linkPrG: 11, pracID: 11, pracName: 'Reception Person' };
 const BOOKING = %s;
-window.upcPackages = { forBooking: async (p) => BOOKING[p] || { pkg: null, refs: [] } };
+window.upcPackages = { forBooking: async (p) => { if (String(p) === '9003' && window.slow) await new Promise((r) => setTimeout(r, 1500)); return BOOKING[p] || { pkg: null, refs: [] }; } };
 window.newForm = function (type, fee) {
   document.getElementById('RightHandPanel').innerHTML = "<div id='RHI'><form id='pr-appointment'>" +
     "<input type='text' name='form[FakeUTCStart]' value=''><input type='text' id='dp-Start' value='10-Dec-2026'>" +
@@ -148,11 +152,26 @@ async def main():
         r = await book(9005)
         check('referral with no sessions left: nothing filled in, said why', r['fee'] == '' and r['why'] == 'Bupa referral from 01-Sep-2026 has no sessions left: choose the fee.', r)
         r = await book(9006)
-        check('referral over 6 months old ignored; seen in the last 3 months: self-funded follow-up', r['fee'] == '102' and r['why'] == 'Seen on 12-Nov-2026: follow-up.', r)
+        check('referral over 6 months old but still live (CH, 9 Dec 2026: a Bupa patient was given FU-FU): not self-funded, choose the fee',
+              r['fee'] == '' and r['why'] == 'Bupa referral from 01-Dec-2025 is over 6 months old: choose the fee.', r)
+        r = await book(9008)
+        check('an old referral that has expired; seen in the last 3 months: self-funded follow-up', r['fee'] == '102' and r['why'] == 'Seen on 12-Nov-2026: follow-up.', r)
+        r = await book(9009)
+        check('an old referral used up: self-funded follow-up', r['fee'] == '102' and r['why'] == 'Seen on 12-Nov-2026: follow-up.', r)
         r = await book(9007)
         check('last seen 6 months ago (a cancelled one doesn\'t count): self-funded assessment', r['fee'] == '101' and r['why'] == 'Not seen in the last 3 months: initial assessment.', r)
         r = await book(9003, fee='999')
         check('a fee already chosen is left alone', r['fee'] == '999' and r['amount'] == '12.00' and r['why'] is None, r)
+        # Someone typing in the fee box while it is still working it out: left alone
+        await pg.evaluate("window.slow = true; newForm('', '')")
+        await pg.wait_for_timeout(700)
+        await pg.evaluate("pick(9003)")
+        await pg.wait_for_timeout(300)
+        await pg.evaluate("document.getElementById('magicEntity-form_linkaprpags_1_validInvoicelines_1_fee').value = 'Bupa F'")
+        await pg.wait_for_timeout(2500)
+        r = await pg.evaluate(READ)
+        check('typing in the fee box meanwhile: nothing filled in', r['fee'] == '' and r['text'] == 'Bupa F', r)
+        await pg.evaluate("window.slow = false")
         check('nothing saved', not POSTS, POSTS)
         check('no page errors', not errors, errors)
         await browser.close()

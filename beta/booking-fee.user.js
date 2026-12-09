@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Booking fee (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.1
+// @version      0.2.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/booking-fee.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/booking-fee.user.js
@@ -24,7 +24,10 @@
  *      3. Otherwise self-funded: the follow-up fee (FU-FU) if the patient attended in the last 3 months (clinic
  *         setting), else the assessment fee (IA-IA), found in the fee list.
  *    Two referrals, a package and a referral together, a referral with no sessions left, or no single matching fee:
- *    nothing is filled in, and the line says why.
+ *    nothing is filled in, and the line says why. Nor is it self-funded while the patient has a referral over 6 months
+ *    old that hasn't expired and has sessions left (CH, 9 Dec 2026: a Bupa patient seen privately before was given
+ *    FU-FU): the line says to choose the fee.
+ *  - Nothing is filled in once someone has started typing in the fee box while it was working this out.
  *  - The fee is set the way Halaxy's form sends it (capture 3 Dec 2026: the fee's id from the fee list, its amount,
  *    quantity), with its name in the box and its duration. An online booking's appointment type (2a. / 2b.) is cleared
  *    when a referral's fee is filled in, so it saves as a standard booking.
@@ -37,7 +40,7 @@
   if (window.__hxBookingFee) return;
   window.__hxBookingFee = true;
 
-  const VERSION = '0.2.1';
+  const VERSION = '0.2.2';
   const FILE = 'booking-fee.user.js';
   const U = () => window.UPC;
   const REF_VALID_MONTHS = 6;
@@ -124,6 +127,10 @@
       const r = used[0];
       return { why: insurerName(r) + ' referral from ' + day(r.d) + (r.x && r.x < at ? ' expired on ' + day(r.x) : ' has no sessions left') + ': choose the fee.' };
     }
+    // A referral over 6 months old that is still live (not expired, sessions left): not self-funded, a person chooses.
+    const older = (P.refs || []).filter((r) => r.d < addMonths(at, -REF_VALID_MONTHS) && !(r.x && r.x < at - 864e5)
+      && (r.l === null || r.l === undefined || (r.u || 0) + (r.b || 0) < r.l));
+    if (older.length) return { why: insurerName(older[0]) + ' referral from ' + day(older[0].d) + ' is over ' + REF_VALID_MONTHS + ' months old: choose the fee.' };
     // Self-funded: seen in the last N months?
     const months = rule('bookingFee.newAfterMonths', 3);
     const from = addMonths(at, -months);
@@ -197,13 +204,14 @@
     const f = fields(form);
     if (!f || !f.patient) return;
     if (seen.get(form) === f.patient) return;
-    if (String(f.fee.value || '').trim()) { seen.set(form, f.patient); return; }   // someone has chosen the fee
+    const chosen = (x) => String(x.fee.value || '').trim() || (x.text && String(x.text.value || '').trim());
+    if (chosen(f)) { seen.set(form, f.patient); return; }   // someone has chosen the fee
     seen.set(form, f.patient);
     busy = true;
     try {
       const d = await decide(f.patient, appointmentDay(f));
       const now = fields(form);
-      if (!now || now.patient !== f.patient || String(now.fee.value || '').trim() || !form.isConnected) return;
+      if (!now || now.patient !== f.patient || chosen(now) || !form.isConnected) return;   // chosen or typed meanwhile
       const wasType = now.type && now.type.value ? (now.type.options[now.type.selectedIndex] || {}).textContent || '' : '';
       if (d.fee) fill(now, d.fee, !!d.referral && /^\s*2[ab]\./.test(wasType));
       say(now, d.why + (d.fee && d.referral && /^\s*2[ab]\./.test(wasType) ? ' Appointment type ' + wasType.trim().slice(0, 3) + ' removed.' : ''));
