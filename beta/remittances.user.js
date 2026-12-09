@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.2
+// @version      0.6.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -45,6 +45,10 @@
  *    nothing is attached or applied until the lines add up to the total. A remittance is the same one when its insurer
  *    and reference match (with no reference: its date and invoices), so reading it again, corrected, brings its row in
  *    the list and the copies on the invoices and profile up to date rather than adding new ones.
+ * 10. Retry (CH, 9 Dec 2026: a step failed, was put right in Halaxy, and there was no way to run it again): Retry checks
+ *    every invoice on the remittance in Halaxy again, keeping any corrections typed in, attaches it where it is still
+ *    missing, and offers what is left to do (excesses to move, the payment). An excess moved by hand in the meantime is
+ *    found ("already moved"), and recorded in the list with the patient invoice it went to, so the flow carries on.
  * Needs the core library (core.user.js).
  */
 
@@ -53,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.6.2';
+  const VERSION = '0.6.3';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -580,6 +584,7 @@
       // insurer for exactly what it paid. Nothing to move; said plainly (CH, 13 Nov 2026: re-uploading old remittances).
       if (total === insurerPays && item.claimed > total) {
         res.status = 'ok'; res.shortfall = 0; res.already = item.claimed - total;
+        res.patientIds = [...new Set(funder.lines.map((l) => l.patientInvoiceId).filter(Boolean).map(String))];
         res.message = 'Excess of ' + fmt(item.claimed - total) + ' already moved to the patient (billed ' + fmt(item.claimed) + ', now ' + fmt(total) + ', what was paid). Nothing to move.';
         return res;
       }
@@ -717,7 +722,8 @@
       const label = !addsUp() ? '' : nr && mv ? 'Finish ' + nr + ' invoice' + (nr === 1 ? '' : 's') + ' left part-way' : n && mv ? 'Apply ' + n + ' excess fix' + (n === 1 ? '' : 'es')
         : !state.attached && toAttach ? 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's') : !waitingFix && toAttach && canApply() ? 'Apply payment' : '';
       const can = !state.busy && !state.applied;
-      if (label) html += '<div class="upc-rem-apply"><button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button></div>';
+      const again = !state.busy ? '<button type="button" class="btn btn-outline-primary" data-act="retry">Retry</button>' : '';
+      if ((label && !state.applied) || again) html += '<div class="upc-rem-apply">' + (label && !state.applied ? '<button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button> ' : '') + again + '</div>';
       html += '</div></div>';
     }
     html += listHtml(listed) + '</div>';
@@ -746,12 +752,7 @@
       state.remit = understand(read.words);
       state.remit.scanned = read.scanned > 0;
       if (read.scanned) state.remit.notes.unshift('This remittance was scanned, so it was read by text recognition. Check each invoice number and amount against the paper copy before applying.');
-      run.total = state.remit.items.length;
-      for (let i = 0; i < state.remit.items.length; i++) {
-        step('Checking ' + state.remit.items[i].invoice + ' in Halaxy (' + (i + 1) + ' of ' + state.remit.items.length + ')...');
-        state.results.push(await matchItem(state.remit.items[i]));
-        UPC.ui.run.tick(run);
-      }
+      await matchAll(run, step);
       // An invoice whose excess, moved on an earlier remittance, is held (the insurer correcting it): said on its row.
       const listed = cachedReg();
       state.results.forEach((x) => {
@@ -778,6 +779,44 @@
       render();
     }
     if (state.attached) refresh().catch((e) => console.warn('[UPC remittances] list', e));
+  }
+  // Each line checked in Halaxy, then attached and filed where it can be. Shared by reading and Retry.
+  async function matchAll(run, step) {
+    state.results = [];
+    run.total = state.remit.items.length;
+    for (let i = 0; i < state.remit.items.length; i++) {
+      step('Checking ' + state.remit.items[i].invoice + ' in Halaxy (' + (i + 1) + ' of ' + state.remit.items.length + ')...');
+      state.results.push(await matchItem(state.remit.items[i]));
+      UPC.ui.run.tick(run);
+    }
+  }
+  // Retry: everything checked again in Halaxy (after a fix there), keeping corrections typed in; nothing is read again.
+  async function retry() {
+    if (state.busy || !state.remit) return;
+    state.busy = true;
+    state.applied = false;
+    state.hist = [];
+    const run = state.run = UPC.ui.run.start(0);
+    const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
+    render();
+    try {
+      await matchAll(run, step);
+      if (autoFile() || state.attached) {
+        run.total += attachable().length;
+        const orgs = await attachAll(step, run);
+        if (orgs.size === 1 && !state.filed) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+        await keep(step);
+      }
+      UPC.ui.run.end(run, 'Checked again.');
+    } catch (e) {
+      console.error('[UPC remittances]', e);
+      UPC.ui.run.step(run, 'Stopped: ' + (e.message || e), true);
+      UPC.ui.run.end(run, 'Stopped.');
+    } finally {
+      state.busy = false;
+      render();
+    }
+    if (state.attached) refresh().catch(() => {});
   }
   const autoFile = () => {
     const r = state.remit, c = r && r.checks;
@@ -1315,6 +1354,16 @@
   async function keep(say, reading) {
     if (!state.remit || !state.remit.insurer || !state.attached) return;
     const key = identity(), who = me() || 'UPC scripts', now = Date.now(), done = (state.hist || []).slice();
+    // An excess found already moved, that the list doesn't have (moved by hand, CH, 9 Dec 2026): recorded with the
+    // patient invoice it went to, so the list follows the patient's payment.
+    const before = cachedReg().items[key] || Object.values(cachedReg().items).find(sameRemit) || null;
+    const found = [];
+    for (const y of attachable()) {
+      if (!(y.already > 0) || !y.patientIds || !y.patientIds.length || (before && before.moved && before.moved[y.item.invoice])) continue;
+      const to = [];
+      for (const id of y.patientIds) { try { to.push({ n: (await UPC.invoice.fetch(id)).number, id }); } catch (e) { to.push({ n: 'invoice ' + id, id }); } }
+      found.push({ inv: y.item.invoice, to, amount: y.already });
+    }
     try {
       await change((r) => {
         const oldKey = r.items[key] ? key : Object.keys(r.items).find((k) => sameRemit(r.items[k]));
@@ -1329,6 +1378,11 @@
           fix: y.status === 'fix' || y.status === 'resume' ? (y.shortfall || 0) : 0, check: ['manual', 'check', 'failed'].includes(y.status) }));
         x.moved = x.moved || {};
         attachable().forEach((y) => { if (y.movedTo && y.movedTo.length) x.moved[y.item.invoice] = y.movedTo; });
+        found.forEach((f) => {
+          if (x.moved[f.inv]) return;
+          x.moved[f.inv] = f.to.map((t) => ({ n: t.n, id: String(t.id), f: '', fees: [] }));
+          x.hist.push([now, who, 'Excess ' + fmt(f.amount) + ' on ' + f.inv + ' found moved to ' + f.to.map((t) => t.n).join(', ') + ' (not by Remittances)']);
+        });
         if (!was) x.hist.push([now, who, 'Read']);
         done.forEach((h) => x.hist.push([now, who, h]));
         x.hist = x.hist.slice(-20);
@@ -1599,6 +1653,7 @@
       if (act && act.dataset.act === 'recheck') recheck(+act.dataset.i);
       if (act && act.dataset.act === 'addline') addLine();
       if (act && act.dataset.act === 'settotal') setTotal();
+      if (act && act.dataset.act === 'retry') retry();
       if (act && act.dataset.act === 'check') refresh().catch(() => {});
       if (act && act.dataset.act === 'open') openSaved(act.dataset.key);
       if (act && act.dataset.act === 'hold') hold(act.dataset.key, act.dataset.pid, true);
