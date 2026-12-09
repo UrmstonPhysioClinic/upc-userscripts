@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Booking fee (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.2
+// @version      0.2.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/booking-fee.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/booking-fee.user.js
@@ -21,12 +21,14 @@
  *      2. One valid referral (dated in the last 6 months, not expired, sessions left or no limit; Packages' shared counts
  *         from the Referral report): that insurer's assessment fee if nothing has been used or booked on it yet, else its
  *         follow-up fee.
- *      3. Otherwise self-funded: the follow-up fee (FU-FU) if the patient attended in the last 3 months (clinic
- *         setting), else the assessment fee (IA-IA), found in the fee list.
+ *      3. Otherwise self-funded: the follow-up fee if the patient attended in the last 3 months (clinic setting), else
+ *         the assessment fee: SF-FU-30 and SF-IA-45, their codes in Clinic settings (CH, 9 Dec 2026, from the clinic's
+ *         fee list; IA-IA / FU-FU before were a wrong guess, so nothing self-funded was filled in).
  *    Two referrals, a package and a referral together, a referral with no sessions left, or no single matching fee:
  *    nothing is filled in, and the line says why. Nor is it self-funded while the patient has a referral over 6 months
- *    old that hasn't expired and has sessions left (CH, 9 Dec 2026: a Bupa patient seen privately before was given
- *    FU-FU): the line says to choose the fee.
+ *    old that hasn't expired and has sessions left (CH, 9 Dec 2026): the line says to choose the fee.
+ *  - An insurer with a Neuro or Domiciliary fee besides its standard one (Bupa: Bup-FU (AA361) and Bup-FU-Neu (AA355)):
+ *    the standard one, unless the referral type says Neuro or Domiciliary (CH, 9 Dec 2026: Bupa referrals got nothing).
  *  - Nothing is filled in once someone has started typing in the fee box while it was working this out.
  *  - The fee is set the way Halaxy's form sends it (capture 3 Dec 2026: the fee's id from the fee list, its amount,
  *    quantity), with its name in the box and its duration. An online booking's appointment type (2a. / 2b.) is cleared
@@ -40,7 +42,7 @@
   if (window.__hxBookingFee) return;
   window.__hxBookingFee = true;
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const FILE = 'booking-fee.user.js';
   const U = () => window.UPC;
   const REF_VALID_MONTHS = 6;
@@ -78,6 +80,9 @@
   function insurerFee(list, ref, kind) {
     const word = new RegExp('(^|[^A-Za-z])' + kind + '([^A-Za-z]|$)', 'i');
     let c = list.filter((f) => f.current && f.funder.toLowerCase() === String(ref.f).toLowerCase() && word.test(f.code) && !/package/i.test(f.code));
+    // Bupa has a Neuro fee beside each standard one: the standard one, unless the referral type asks for the other.
+    const special = /(^|[^a-z])(neu|neuro|dom|domiciliary)([^a-z]|$)/i;
+    if (c.length > 1 && !special.test(String(ref.t || ''))) { const plainOnes = c.filter((f) => !special.test(f.code)); if (plainOnes.length) c = plainOnes; }
     if (c.length > 1 && ref.t) {
       const t = ref.t.toLowerCase();
       const narrowed = c.filter((f) => (f.code + ' ' + f.name).toLowerCase().includes(t));
@@ -86,13 +91,11 @@
     return c.length === 1 ? c[0] : null;
   }
 
-  // The self-funded assessment or follow-up fee (CH, 7 Dec 2026: the clinic's codes are IA-IA and FU-FU, not SF-IA /
-  // SF-FU as first built): Self-Funded's current fee with IA / FU as a word in its code, not a package; IA-IA / FU-FU
-  // if more than one.
+  // The self-funded assessment or follow-up fee: its code from Clinic settings (SF-IA-45, SF-FU-30), current.
+  const selfCode = (kind) => String(rule(kind === 'IA' ? 'bookingFee.sfAssessment' : 'bookingFee.sfFollowUp', kind === 'IA' ? 'SF-IA-45' : 'SF-FU-30') || '').trim();
   function selfFee(list, kind) {
-    const c = list.filter((f) => f.current && /^self[- ]?funded$/i.test(f.funder) && new RegExp('(^|[^A-Za-z])' + kind + '([^A-Za-z]|$)', 'i').test(f.code) && !/package/i.test(f.code));
-    if (c.length === 1) return c[0];
-    return c.find((f) => f.code.toUpperCase() === kind + '-' + kind) || null;
+    const c = byCode(list, selfCode(kind));
+    return c.length === 1 ? c[0] : null;
   }
 
   // ------------------------------------------------------------------ deciding
@@ -146,7 +149,7 @@
     } catch (e) { return { why: 'Appointments could not be read: choose the fee.' }; }
     const kind = last !== null ? 'FU' : 'IA';
     const f = selfFee(list, kind);
-    if (!f) return { why: 'No single self-funded ' + (kind === 'IA' ? 'assessment' : 'follow-up') + ' fee found: choose the fee.' };
+    if (!f) return { why: 'Self-funded ' + (kind === 'IA' ? 'assessment' : 'follow-up') + ' fee ' + selfCode(kind) + ' not found: choose the fee.' };
     return { fee: f, why: last !== null ? 'Seen on ' + day(last) + ': follow-up.' : 'Not seen in the last ' + months + ' month' + (months === 1 ? '' : 's') + ': initial assessment.' };
   }
 

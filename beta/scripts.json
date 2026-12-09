@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.105"
+      "version": "0.1.106"
     },
     {
       "file": "accounts.user.js",
@@ -54,7 +54,7 @@
     {
       "file": "booking-fee.user.js",
       "name": "UPC Calendar: Booking fee (beta)",
-      "version": "0.2.2"
+      "version": "0.2.3"
     },
     {
       "file": "branding.user.js",
