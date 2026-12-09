@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Look: Branding (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      3.0.3
+// @version      3.0.4
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
@@ -403,6 +403,9 @@ ${S} .page-link { color: ${B.purpleDark}; }
 ${S} .dropdown-item.active,
 ${S} .dropdown-item:active,
 ${S} .list-group-item.active { background-color: ${B.purpleDark}; border-color: ${B.purpleDark}; color: #fff; }
+/* Its text white too: Halaxy's select lists (Cancellation Reason) colour the option's own text, which stayed dark on
+   the purple of the highlighted option (CH, 9 Dec 2026). */
+${S} :is(.dropdown-item.active, .dropdown-item:active, .list-group-item.active), ${S} :is(.dropdown-item.active, .dropdown-item:active, .list-group-item.active) :not(.badge):not(.count_badge) { color: #fff !important; }
 ${S} .dropdown-item:hover { background-color: ${B.purplePale}; }
 ${S} .results-container .list-group-item-action:hover { color: ${B.purpleDark} !important; }
 

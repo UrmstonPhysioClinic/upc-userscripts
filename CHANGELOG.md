@@ -1,5 +1,8 @@
 # Changelog
 
+## Branding 3.0.4, 9 Dec 2026
+- Select lists (Cancellation Reason and the like): the highlighted option's text is white on its purple; it stayed dark.
+
 ## Core 0.1.105, 9 Dec 2026
 - Our pages hide Halaxy's page header with a stylesheet for as long as they are shown: on Patient List, Halaxy drew its header after our page opened, and it covered our title bar (Script settings).
 
