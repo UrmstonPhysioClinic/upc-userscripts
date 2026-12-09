@@ -81,19 +81,38 @@
 
   const pausedFor = () => Math.max(0, store.get('pausedUntil', 0) - Date.now());
 
+  // What this tab's work is waiting for, so the progress displays can say so (CH, 9 Dec 2026: a wait for the pace
+  // looked like a hang). { until, why }: 'pace' (45 a minute), 'busy' (Halaxy answered 429/5xx), 'spacing' (a few
+  // seconds between changes made without a person clicking). Shown by every progress bar (run.html, run.inline) and
+  // anything marked .upc-pace-wait, kept up to date twice a second.
+  let paceWait = null;
+  const waiting = () => {
+    if (!paceWait) return null;
+    const busy = pausedFor();   // Halaxy busy (any tab saw it) outlasts the pace
+    if (busy > paceWait.until - Date.now()) return busy > 1500 ? { ms: busy, why: 'busy' } : null;
+    const ms = paceWait.until - Date.now();
+    return ms > 1500 ? { ms, why: paceWait.why } : null;
+  };
+  // A deliberate wait of a script's own (spacing changes), shown the same way.
+  async function hold(ms, why) {
+    paceWait = { until: Date.now() + ms, why: why || 'spacing' };
+    try { await sleep(ms); } finally { if (paceWait && paceWait.why === (why || 'spacing')) paceWait = null; }
+  }
+
   function pace() {
     const turn = chain.then(async () => {
       for (;;) {
         const wait = pausedFor();
-        if (wait) { await sleep(Math.min(wait, 5000)); continue; }
+        if (wait) { paceWait = { until: Date.now() + wait, why: 'busy' }; await sleep(Math.min(wait, 5000)); continue; }
         const now = Date.now();
         const recent = store.get('recent', []).filter((t) => now - t < 60e3);
-        if (recent.length >= PACE.perMinute) { await sleep(60e3 - (now - recent[0]) + 50); continue; }
+        if (recent.length >= PACE.perMinute) { const ms = 60e3 - (now - recent[0]) + 50; paceWait = { until: now + ms, why: 'pace' }; await sleep(Math.min(ms, 5000)); continue; }
         const gap = PACE.gapMs - (now - lastAt);
         if (gap > 0) { await sleep(gap); continue; }
         recent.push(now);
         store.set('recent', recent);
         lastAt = now;
+        paceWait = null;
         return;
       }
     });
@@ -196,8 +215,29 @@
     fetch: pacedFetch,
     // Milliseconds until scripts may make requests again (0 = not paused). Background checks should skip while paused.
     pausedFor,
+    // This tab's work waiting on the pace, Halaxy being busy or spacing: { ms, why } or null (shorter waits aren't
+    // reported); hold(ms, why) for a script's own deliberate waits, shown the same way.
+    waiting,
+    hold,
+    waitText: () => waitText(),
     PACE,
   };
+
+  // The words for a wait, in every progress display.
+  function waitText() {
+    const w = waiting();
+    if (!w) return '';
+    const s = Math.ceil(w.ms / 1000), t = s < 60 ? s + ' s' : Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) + ' s' : '');
+    if (w.why === 'busy') return 'Halaxy is busy: carrying on in ' + t + '.';
+    if (w.why === 'pace') return 'Waiting ' + t + ' to keep requests to Halaxy at a steady pace.';
+    return 'Next step in ' + t + '.';
+  }
+  setInterval(() => {
+    const els = document.querySelectorAll('.upc-pace-wait');
+    if (!els.length) return;
+    const t = waitText();
+    els.forEach((el) => { if (el.textContent !== t) el.textContent = t; el.hidden = !t; });
+  }, 500);
 
   // ------------------------------------------------------------------ invoices
 
@@ -2501,6 +2541,7 @@
     return '';
   }
 
+  const waitSpan = () => '<span class="text-muted upc-pace-wait" aria-live="polite"' + (waitText() ? '' : ' hidden') + '>' + esc(waitText()) + '</span>';
   const run = {
     // total: the number of units of work (0 when unknown: the bar just moves)
     start(total) { return { id: 'r' + (++runSeq), total: total || 0, done: 0, now: '', lines: [], finished: false }; },
@@ -2514,9 +2555,9 @@
       const m = /\((\d+) of (?:about )?(\d+)\)/.exec(String(text || ''));
       if (m && +m[2] > 0) {
         return '<span class="upc-run-inline"><span class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + m[2] + '" aria-valuenow="' + m[1] + '">' +
-          barHtml('inline' + m[2], Math.min(100, 100 * (+m[1]) / (+m[2]))) + '</span><span class="text-muted">' + esc(text) + '</span></span>';
+          barHtml('inline' + m[2], Math.min(100, 100 * (+m[1]) / (+m[2]))) + '</span><span class="text-muted">' + esc(text) + '</span>' + waitSpan() + '</span>';
       }
-      return '<span class="upc-run-inline"><span class="progress" role="progressbar"><span class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%"></span></span><span class="text-muted">' + esc(text) + '</span></span>';
+      return '<span class="upc-run-inline"><span class="progress" role="progressbar"><span class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%"></span></span><span class="text-muted">' + esc(text) + '</span>' + waitSpan() + '</span>';
     },
     html(r) {
       if (!r) return '';
@@ -2527,7 +2568,8 @@
         // Unknown length: Halaxy's own striped, moving bar (Bootstrap) at full width.
         h += '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"' + (r.total ? ' aria-valuenow="' + pct + '"' : '') + '>' +
           (r.total ? barHtml(r.id, pct, 'div') : '<div class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%"></div>') + '</div>' +
-          '<div class="upc-run-now text-muted" aria-live="polite">' + esc(r.now || 'Working...') + '</div>';
+          '<div class="upc-run-now text-muted" aria-live="polite">' + esc(r.now || 'Working...') + '</div>' +
+          '<div class="upc-run-now text-muted upc-pace-wait" aria-live="polite"' + (waitText() ? '' : ' hidden') + '>' + esc(waitText()) + '</div>';
       } else {
         if (r.now) h += '<div class="upc-run-now">' + esc(r.now) + '</div>';
         if (errs.length) h += '<div class="upc-err upc-run-errs"><b>' + errs.length + ' problem' + (errs.length === 1 ? '' : 's') + ':</b>' + errs.map((l) => '<div>' + esc(l.t) + '</div>').join('') + '</div>';
@@ -3064,7 +3106,7 @@
       return Date.now() - lastMs >= everyMs * f;
     },
     // A pause of min to max milliseconds, for spacing changes made without a person clicking.
-    pause(min, max) { return new Promise((r) => setTimeout(r, min + Math.random() * (max - min))); },
+    pause(min, max) { return hold(min + Math.random() * (max - min), 'spacing'); },
   };
 
   // ------------------------------------------------------------------ who is signed in
