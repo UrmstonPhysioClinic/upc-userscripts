@@ -1,5 +1,10 @@
 # Changelog
 
+## Bank statement 0.3.0, 9 Dec 2026 (beta)
+- Statements Read (CH, 9 Dec 2026): every statement in the register on the Starling Bank profile is listed, newest first, with its period, transactions, insurer payments (and how many are still to do), and who read it and when.
+- **View** shows a statement again as just after reading it: its insurer payments are checked again in Halaxy, with the same buttons. The statement itself is still not stored (CH). Each register entry now also keeps its insurer payments in a form the script can read back (a "data" line), and nothing else from the statement. Entries written before this have no View until the statement is read again.
+- **Open PDF** for the statement read in this tab.
+
 ## core 0.1.108, 9 Dec 2026 (beta)
 - Moving an excess off the last fee on an insurer invoice (CH, 9 Dec 2026). Halaxy deletes an organisation invoice when its last fee is taken off, so the fee could not be billed back (UPC-38240). A £ 0.00 holding fee is now added first and deleted at the end ("Delete the fee and completely remove it"), also when a failure is put back. The fee is SF-FU-30 by default, set in Clinic settings (Remittances, Holding fee). If the holding fee can't be taken off, a task on the invoice says so.
 - A change that could not be put back is no longer also reported as "put back as it was" when the invoice then had to be marked Issued again.

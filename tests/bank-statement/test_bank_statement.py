@@ -407,7 +407,7 @@ async def context(browser, bank=None):
     return ctx
 
 
-ROWS = """[...document.querySelectorAll('[data-upc-bank-statement] tbody tr')].map((tr) => ({ off: tr.classList.contains('upc-off'),
+ROWS = """[...document.querySelectorAll('[data-upc-bank-statement] table:not([data-upc-list]) tbody tr')].map((tr) => ({ off: tr.classList.contains('upc-off'),
   cells: [...tr.cells].map((c) => c.textContent.replace(/\\s+/g, ' ').trim()), radios: tr.querySelectorAll('input[type=radio]').length,
   rec: !!tr.querySelector('[data-rec]') }))"""
 URL = 'https://eu.halaxy.com/a/pr/555/invoice/#upc-bank-statement'
@@ -416,7 +416,7 @@ URL = 'https://eu.halaxy.com/a/pr/555/invoice/#upc-bank-statement'
 async def open_statement(pg, pdf):
     await pg.wait_for_selector('[data-upc-bank-statement] .upc-bank-drop', state='attached', timeout=20000)
     await pg.set_input_files('[data-upc-bank-statement] input[type=file]', str(pdf))
-    await until(pg, "document.querySelector('[data-upc-bank-statement] table') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
+    await until(pg, "document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
     return await pg.evaluate(ROWS)
 
 
@@ -436,7 +436,7 @@ async def record_all(pg):
     await pg.click('[data-upc-bank-statement] [data-a=all]')
     await pg.wait_for_selector('[data-upc-bank-confirm]', timeout=10000)
     await pg.click('[data-upc-bank-confirm] [data-c=yes]')
-    await until(pg, "/^Finished:/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '') && !!document.querySelector('[data-upc-bank-statement] table')", timeout=240)
+    await until(pg, "/^Finished:/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '') && !!document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])')", timeout=240)
 
 
 async def main():
@@ -500,7 +500,7 @@ async def main():
         try:
             await record_all(pg)
         except Exception:
-            print("rows when recording stalled:", S['added'], await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] tbody tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').slice(0, 300))"))
+            print("rows when recording stalled:", S['added'], await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table:not([data-upc-list]) tbody tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').slice(0, 300))"))
             raise
         rows = await pg.evaluate(ROWS)
         acts = {(r['cells'][1], r['cells'][3]): r['cells'][5] for r in rows}
@@ -536,6 +536,26 @@ async def main():
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
         check('the register says it was read before', 'Read before (11-Nov-2026 by Carl Healy)' in seen, seen[:400])
         check('nothing written on opening again', not S['added'] and not S['allocs'] and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
+        check('the statement read in this tab can be opened', await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] a.upc-bank-pdf[href^=\"blob:\"]')"))
+        # The statements read stay listed (CH, 9 Dec 2026), and View shows one again from the register, checked again in
+        # Halaxy; the statement itself is not stored, only its insurer payments in the register entry
+        reg = ' '.join(n['html'] for n in S['notes'].get(78812, []))
+        check('the register entry keeps the insurer payments as data, nothing else from the statement', 'data {' in reg and 'credits' in reg and 'CARD PAYMENT' not in reg.upper(), reg[-300:])
+        await pg.goto(URL)
+        await pg.reload()
+        await until(pg, "!!document.querySelector('[data-upc-bank-statement] [data-view]')", timeout=60)
+        listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table[data-upc-list] tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        check('statements read: listed with the period, who read it and View', len(listed) == 1 and '01-Oct-2026 to 30-Oct-2026' in listed[0] and 'Carl Healy' in listed[0] and 'View' in listed[0], listed)
+        S['log'] = []
+        await pg.click('[data-upc-bank-statement] [data-view]')
+        await until(pg, "!!document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])')", timeout=60)
+        rows = await pg.evaluate(ROWS)
+        acts = [r['cells'][5] for r in rows]
+        seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
+        check('View: the payments as after reading, checked again in Halaxy', acts.count('Deposit applied') == 3 and acts.count('Deposit added') == 6 and 'Read before (11-Nov-2026 by Carl Healy)' in seen
+              and 'Save to register' not in seen, (acts, seen[seen.find('Read'):][:200]))
+        check('View: no PDF to open (statements are not stored), nothing written', not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] .upc-bank-pdf')")
+              and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
         # 10 days on, deposits still waiting get a task on their profile (once a day)
         # (a new day: this PC's and the shared note's record of today's check removed)
         for n in S['notes'].get(78842, []):
@@ -694,7 +714,7 @@ async def main():
                     await idle(pg, 100)
                 await pg.wait_for_timeout(300)
                 await pg.clock.fast_forward(21000)
-            await until(pg, "document.querySelector('[data-upc-bank-statement] table') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
+            await until(pg, "document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
             if miss == 1:
                 rows = await pg.evaluate(ROWS)
                 check('report page without its table once: asked again, read as normal', S['missed'] == 1 and len(rows) == 9, (S.get('missed'), len(rows)))
