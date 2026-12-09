@@ -1,5 +1,8 @@
 # Changelog
 
+## Core 0.1.104, 9 Dec 2026
+- Our pages hide Halaxy's page header with a stylesheet for as long as they are shown: on Patient List, Halaxy drew its header after our page opened, and it covered our title bar (Script settings).
+
 ## Branding 3.0.3, 9 Dec 2026
 - Report tables' filter pop-ups and their option lists have a solid background: the table showed through them (Halaxy's new look makes the grid's background a faint tint).
 - Halaxy's other counts (the Actions button on a patient, dropdown and group counts): white bold number on the clinic red, like the top bar's; the number was dark purple on red.
