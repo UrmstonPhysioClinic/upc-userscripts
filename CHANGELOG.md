@@ -1,5 +1,8 @@
 # Changelog
 
+## Branding 3.0.3, 9 Dec 2026
+- Halaxy's other counts (the Actions button on a patient, dropdown and group counts): white bold number on the clinic red, like the top bar's; the number was dark purple on red.
+
 ## Outstanding actions 0.5.8, 8 Dec 2026
 - Its red button as Halaxy's rounded pill, without the square white backing (as the health check's in #251).
 

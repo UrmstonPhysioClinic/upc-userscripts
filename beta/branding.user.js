@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Look: Branding (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      3.0.2
+// @version      3.0.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/branding.user.js
@@ -360,6 +360,9 @@ ${S} .status-badge.upc-amber { color: ${B.statusWarn[0]} !important;   backgroun
 /* Counts on the top bar's icons: one colour of our own, whatever Halaxy's theme (CH, 8 Dec 2026); our menu counts
    copy the bell's look, so they match */
 ${S} #alertHeader a[data-count]::after { background-color: ${B.danger} !important; color: #fff !important; }
+/* Halaxy's other counts (the Actions button on a patient, dropdown and group counts) have its navy text, recoloured
+   dark purple on our red: white and bold, like the top bar's. */
+${S} :is(.count_badge, .dropdown_notification_badge, .custom-alert-count[data-count]::after) { background-color: ${B.danger} !important; color: #fff !important; font-weight: 700 !important; }
 
 ${OPTIONS.panelAccent ? `/* Panel headers: thin purple bar on the left (grey background kept) */
 ${S} .card > .card-header { box-shadow: inset 4px 0 0 ${B.purple}; }
