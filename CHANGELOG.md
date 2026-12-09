@@ -1,5 +1,10 @@
 # Changelog
 
+## Remittances 0.6.3, 9 Dec 2026 (beta)
+- Retry (CH, 9 Dec 2026). Once something that failed has been put right in Halaxy, Retry checks every invoice on the remittance again. It keeps any corrections typed in, reads nothing again, and attaches the remittance where it's still missing. It then offers what's left: excesses to move, or the payment. It's offered whenever a remittance's invoices are shown. After an Apply it's the only button, so nothing is applied twice without checking again.
+- An excess moved by hand in the meantime is found ("already moved") and recorded in the list, with the patient invoice it went to and "found moved ... (not by Remittances)" in its history. The list then follows that patient's payment as usual.
+- CLAUDE.md: the Retry rule, for every script.
+
 ## Booking fee 0.2.3, core 0.1.106, 9 Dec 2026 (beta)
 - The fee wasn't being filled in, now fixed against the clinic's fee list (CH, 9 Dec 2026):
   - **Self-funded:** SF-IA-45 and SF-FU-30. IA-IA / FU-FU were a wrong guess on 7 Dec, so nothing self-funded was filled in. Both codes are now in Clinic settings: "Self-funded assessment fee" and "Self-funded follow-up fee".

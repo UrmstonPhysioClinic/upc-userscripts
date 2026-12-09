@@ -437,8 +437,14 @@ async def main():
               and tk[0].get('form[title]') == 'Remittances stopped on UPC-40002: please check' and tk[0].get('form[linkPrGs][]') == '31' and 'put back as it was' in str(tk[0].get('form[comment]')), (log0[-600:], tk))
         check('no excess task when the move failed', 202 not in S['tasks'], S['tasks'])
         S['tasks'].clear(); S['statuses'] = []; S['linedates'] = 0
-        await pg.set_input_files('[data-upc-remittances] input[type=file]', str(pdfs['wpa']))
-        await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
+        # Retry (CH, 9 Dec 2026): once it's put right in Halaxy, everything is checked again without reading the PDF again,
+        # and what is left can be applied
+        btns = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-apply button')].map(b => b.textContent + (b.disabled ? ' (off)' : ''))")
+        check('after a run: Retry offered', btns == ['Retry'], btns)
+        await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=retry]').click()")
+        await until(pg, "/Checked again/.test((document.querySelector('[data-upc-remittances] .upc-log') || {}).textContent || '') && document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
+        rows = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        check('retried: the failed excess offered again, the rest as before', 'Excess' in rows[1] and 'UPC-40002' in rows[1] and len(rows) == 3, rows)
         await pg.wait_for_timeout(300)
 
         # Apply
@@ -492,8 +498,8 @@ async def main():
         check('requests are paced (300 ms apart, to the nearest 10 ms)', len(gaps) > 20 and min(gaps)[0] >= 290, min(gaps) if gaps else None)
         status = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')][1].innerText")
         check('result shown as done', 'Done' in status, status)
-        btn = await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').disabled")
-        check('nothing can be applied twice from the same reading', btn is True, btn)
+        btn = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-apply button')].map(b => b.dataset.act)")
+        check('nothing can be applied twice from the same reading: only Retry, which checks everything again first', btn == ['retry'], btn)
 
         # The same remittance again: everything now paid in full, so the button only attaches, and skips invoices that already have it.
         # The shortfall has been written off by hand and the money is in the bank (a deposit on the profile from Bank
@@ -851,6 +857,9 @@ async def main():
         check('the copy on the invoice brought up to date in place, no second copy', len(a1) == 1 and a1[0]['title'].endswith('£ 254.00') and 'Brought the remittance attached to UPC-40001 up to date' in log5, (a1, log5[-600:]))
         keys = await pg.evaluate("Object.keys(UPC.storage('upc-remit-reg:').get('result').items).filter(k => k.startsWith('WPA remittance 2026-10-08'))")
         hist = await pg.evaluate("(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'] || { hist: [] }).hist.map(h => h[2])")
+        rec5 = await pg.evaluate("UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00']")
+        check('an excess the list didn\'t know was moved (by hand): recorded, with the patient invoice it went to', any('on UPC-40002 found moved to UPC-30002 (not by Remittances)' in h[2] for h in rec5['hist'])
+              and [m['n'] for m in rec5['moved'].get('UPC-40002', [])] == ['UPC-30002'], (rec5['hist'], rec5['moved']))
         check('one row in the list, renamed, "Read again" in its history', keys == ['WPA remittance 2026-10-08 £ 254.00'] and hist[0] == 'Read' and 'Read again' in hist, (keys, hist, await pg.evaluate("JSON.stringify(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'])"), log5[-900:]))
         S['unpaid'] = []
 
