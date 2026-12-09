@@ -145,10 +145,12 @@ async def halaxy(route):
     if m:
         if req.method == 'GET':
             return await js({'status': 'FORM', 'message': "<form id='adminNoteForm'><input type='hidden' name='form[_token]' value='tn'><textarea name='form[logContent]'></textarea></form>"})
-        if m.group(2):
-            next(n for n in S['notes'] if str(n['id']) == m.group(2))['html'] = form['form[logContent]']
-        else:
-            S.setdefault('notes', []).append({'id': 88000 + len(S['notes']), 'html': form['form[logContent]']})
+        had = [n for n in S.setdefault('notes', []) if m.group(2) and str(n['id']) == m.group(2)]
+        if had:
+            had[0]['html'] = form['form[logContent]']
+        else:   # new, or one edited after the state was reset between parts of this test
+            S['note_seq'] = S.get('note_seq', 88000) + 1
+            S['notes'].append({'id': S['note_seq'], 'html': form['form[logContent]']})
         return await js({'status': 'CLOSE'})
     if path.endswith('/invoice/list-data') and req.method == 'POST':
         q = json.loads(req.post_data)['filterModel']['serverQuickFilter']['filter']
@@ -438,6 +440,9 @@ async def main():
         check('filed on the insurer\'s profile on reading', len(S.get('orgfiles', [])) == 1, S.get('orgfiles'))
         listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         check('listed with its insurer, date, total, invoices and history', len(listed) == 1 and 'WPA' in listed[0] and '08-Oct-2026' in listed[0] and '£ 254.00' in listed[0] and 'UPC-40002' in listed[0] and 'Read' in listed[0], listed)
+        acts = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] tbody tr [data-act]')].map(b => b.textContent)")
+        check('each row: View, and Open PDF for the copy filed on the profile', acts[:2] == ['View', 'Open PDF'], acts)
+        check('the reading\'s PDF can be opened from the page', await pg.evaluate("!!document.querySelector('[data-upc-remittances] a.upc-rem-pdf[href^=\"blob:\"]')"))
         regnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html']), '')
         check('the list is shared in an Admin Note', '"WPA remittance 2026-10-08' in regnote.replace('&quot;', '"'), regnote[:300])
 
@@ -783,6 +788,36 @@ async def main():
                                 "btn: (document.querySelector('[data-upc-remittances] [data-act=apply]') || {}).textContent })")
         check('total corrected: the lines add up, the warning goes, Attach is offered', 'Total set to £ 210.00. The amounts now add up' in got['status'] and not any('add up to' in n for n in got['notes'])
               and (got['btn'] or '').startswith('Attach remittance to'), got)
+
+        # Every reading kept (CH, 9 Dec 2026): a scanned one not attached yet is listed too, and View shows it again as read,
+        # corrections included, checked again in Halaxy, with its earlier runs
+        for _ in range(60):   # the correction is kept in the background: finished before leaving the page
+            if any('Remittance readings' in n['html'] and '210.00' in n['html'] for n in S.get('notes', [])):
+                break
+            await idle(pg, 500)
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/101')
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
+        axa_row = "[...document.querySelectorAll('.upc-rem-list tbody tr')].find(r => r.innerText.includes('AXA'))"
+        await until(pg, "!!document.querySelector('[data-upc-remittances] [data-act=check]') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
+        await pg.click('[data-upc-remittances] [data-act=check]')
+        await until(pg, "!!(%s)" % axa_row, timeout=60)
+        lr = await pg.evaluate("(() => { const r = %s; return { text: r.innerText.replace(/\\s+/g, ' '), view: !!r.querySelector('[data-act=view]') }; })()" % axa_row)
+        check('a scanned remittance not attached yet stays in the list, with View', lr['view'] and 'AXA' in lr['text'], lr)
+        readnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittance readings' in n['html']), '')
+        check('the readings are shared in an Admin Note, each with what was read', 'UPC-40001' in readnote and 'AXA' in readnote and '&quot;remit&quot;:null' not in readnote, readnote[:300])
+        await pg.evaluate("(%s).querySelector('[data-act=view]').click()" % axa_row)
+        await until(pg, "!!document.querySelector('[data-upc-remittances] .upc-rem-runs') && document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr').length === 3 && !!document.querySelector('[data-upc-remittances] [data-act=retry]')", timeout=120)
+        got = await pg.evaluate("""({ rows: [...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')),
+            head: document.querySelector('[data-upc-remittances] .upc-gap').textContent,
+            runs: (document.querySelector('[data-upc-remittances] .upc-rem-runs summary') || {}).textContent || '',
+            runText: (document.querySelector('[data-upc-remittances] .upc-rem-runs') || {}).textContent || '' })""")
+        check('View: shown as read, with the line added by hand, checked again', len(got['rows']) == 3 and 'UPC-40001' in got['rows'][2] and '3 invoices read' in got['head'], got)
+        check('View: the earlier runs kept', got['runs'].startswith('Earlier runs (') and 'Checking UPC-' in got['runText'], got)
+        for _ in range(60):   # View's own run kept before going on
+            rn = next((n['html'] for n in S.get('notes', []) if 'Remittance readings' in n['html']), '')
+            if rn.count('Checked again.') >= 1:
+                break
+            await idle(pg, 500)
 
         # Another PC (its own storage): a remittance another PC is waiting on for 15 days is checked here (once a day for
         # the clinic), and marked done in the shared note
