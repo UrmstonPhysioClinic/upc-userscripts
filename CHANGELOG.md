@@ -1,5 +1,11 @@
 # Changelog
 
+## Booking fee 0.2.2, Packages 0.3.5, 9 Dec 2026 (beta)
+- A patient with a Bupa referral, seen privately before, was getting FU-FU (CH, 9 Dec 2026).
+  - **Old referrals:** a referral over 6 months old that hasn't expired and has sessions left now stops the self-funded fee. Nothing is filled in, and the line says "... referral from ... is over 6 months old: choose the fee."
+  - **Packages:** reads referrals from 2 years back (was 9 months), so such a referral is known.
+- Nothing is filled in once someone has started typing in the fee box while the fee was being worked out.
+
 ## Portal fill 0.1.27, 9 Dec 2026 (beta)
 - AXA changed its invoice form (live, 9 Dec 2026):
   - **New address:** it moved to `.../submit-invoice-updated/cima-new/`, so the form tab waited and the membership tab said the form hadn't opened. The form is now recognised by its content (the "Therapist" choice), wherever it is, and waited for while AXA draws it.

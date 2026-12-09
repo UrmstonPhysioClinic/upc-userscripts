@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.4
+// @version      0.3.5
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
@@ -37,7 +37,7 @@
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.3.4';
+  const VERSION = '0.3.5';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -218,7 +218,7 @@
   //   refs: each patient's latest referral per insurer from the last 9 months, with the insurer sessions booked under it
   //   rb:   the referral badge per appointment ("3/5", or "3" with no limit), from 30 days back
   const DATA_V = 3;
-  const REF_MONTHS = 9;
+  const REF_MONTHS = 24;   // referrals from 2 years back, so one still live after 9 months is known (CH, 9 Dec 2026)
   const st = () => U().storage('upc-pkg:');
   const list = () => U().sharedResult('Session counts');
   let mem = null, loading = null;
