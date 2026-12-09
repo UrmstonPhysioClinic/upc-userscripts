@@ -1,5 +1,10 @@
 # Changelog
 
+## Remittances 0.7.0, 9 Dec 2026 (beta)
+- Every remittance read stays on the page (CH, 9 Dec 2026: "reloading loses the detailed information from each prior upload"). A scanned one, or one not adding up, is listed too, as "Not attached" for whoever moves excesses, until it is attached or its invoices are paid. It is also filed on the insurer's profile when it is read.
+- **View** on each row shows the remittance again as just after reading it, from what was read, including the corrections typed in. Each invoice is checked again in Halaxy, so the buttons show what's left to do, and the steps of its last five runs are under "Earlier runs". The readings are kept for every PC in the Admin Note "UPC shared list: Remittance readings". A reading goes when its remittance leaves the list, and the oldest settled ones go first if the note grows too big.
+- **Open PDF** on each row (the copy filed on the profile) and on the remittance shown.
+
 ## core 0.1.108, 9 Dec 2026 (beta)
 - Moving an excess off the last fee on an insurer invoice (CH, 9 Dec 2026). Halaxy deletes an organisation invoice when its last fee is taken off, so the fee could not be billed back (UPC-38240). A £ 0.00 holding fee is now added first and deleted at the end ("Delete the fee and completely remove it"), also when a failure is put back. The fee is SF-FU-30 by default, set in Clinic settings (Remittances, Holding fee). If the holding fee can't be taken off, a task on the invoice says so.
 - A change that could not be put back is no longer also reported as "put back as it was" when the invoice then had to be marked Issued again.
