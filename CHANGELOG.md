@@ -1,5 +1,9 @@
 # Changelog
 
+## core 0.1.108, 9 Dec 2026 (beta)
+- An excess on an insurer invoice with only that one fee is left for a person ("UPC-x has only this fee ... Nothing was changed: move the excess by hand."). Halaxy deletes an organisation invoice when its last fee is taken off, so it could not be billed back (UPC-38240, 9 Dec 2026). A holding fee to keep the invoice will replace this.
+- A change that could not be put back is no longer also reported as "put back as it was" when the invoice then had to be marked Issued again.
+
 ## core 0.1.107, 9 Dec 2026 (beta)
 - Waits are said, with a countdown, instead of looking like a hang (CH, 9 Dec 2026). Every progress bar (the page bars, the bars in a page's title line and in queued rows) adds a line while the work is waiting:
   - **"Waiting 42 s to keep requests to Halaxy at a steady pace."** The 45-a-minute limit.
