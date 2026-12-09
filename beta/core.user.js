@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.105
+// @version      0.1.106
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.105';
+  const VERSION = '0.1.106';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -1426,9 +1426,13 @@
     // leave the invoice cells blank: they get the invoice's values, so every line has its invoice, date and payer.
     // Returns [{ invoiceId, invoice, date, payerId, payer, funder, category, fee, code, apptStatus, amount (pence) }].
     async feeLines(start, stop) {
-      const p = new URLSearchParams([['type', '18'], ['start', start], ['stop', stop], ['payer', 'All'], ['showTotalMode', '0'], ['incomeType', 'fees'],
-        ['hideLineOptions', 'hide'], ['displayNames', '1'], ['plTaxTypeStatus', 'exclusive'], ['lineStatus', 'write-off'], ['lineStatus', 'voided'],
-        ['usedDepositOption', 'all'], ['creditSummaryOption', 'summary'], ['clicked', String(Date.now())]]);
+      // Every parameter Halaxy's own form sends, in its order (CH's run, 9 Dec 2026: Halaxy 127.54 answered the shorter
+      // request with an error page, "Error deleting report").
+      const p = new URLSearchParams([['type', '18'], ['tyropm', '19'], ['start', start], ['stop', stop], ['altDate', ''], ['transferStart', ''], ['transferStop', ''],
+        ['transferAltDate', ''], ['startExpiry', ''], ['stopExpiry', ''], ['aa', ''], ['pr', ''], ['loc', ''], ['clinic', ''], ['overdueDays', ''], ['payer', 'All'],
+        ['patient', ''], ['organisation', ''], ['autopm', ''], ['showTotalMode', '0'], ['ecat', ''], ['aob', ''], ['incomeType', 'fees'], ['displayNames', '1'],
+        ['rstat', ''], ['rtype', ''], ['rstype', ''], ['xc', ''], ['rc', ''], ['qc', ''], ['plTaxTypeStatus', 'exclusive'], ['hideLineOptions', 'hide'],
+        ['lineStatus', 'write-off'], ['lineStatus', 'voided'], ['usedDepositOption', 'all'], ['creditSummaryOption', 'summary']]);
       const { names, body, grid } = await reportTable('/report/finance/0?' + p.toString(), 'Invoices');
       const col = (n) => names.indexOf(n);
       const missing = ['Invoice / Deposit', 'Date', 'Payer', 'Fee', 'Appointment Status', 'Amount'].filter((n) => col(n) < 0);
@@ -3481,6 +3485,8 @@
     { key: 'patientStatuses.gapDays', script: 'Patient statuses', label: 'Discharged when nothing is booked and no appointment for', unit: 'days', def: 42, min: 14, max: 365 },
     { key: 'packages.expiryMonths', script: 'Packages', label: 'A package expires after', unit: 'months', def: 4, min: 1, max: 24 },
     { key: 'bookingFee.on', script: 'Booking fee', label: 'Fill in the fee when booking', type: 'choice', def: 'on', options: { on: 'On', off: 'Off' } },
+    { key: 'bookingFee.sfAssessment', script: 'Booking fee', label: 'Self-funded assessment fee', type: 'text', def: 'SF-IA-45', max: 40, re: /^[A-Za-z0-9][A-Za-z0-9 ()_-]*$/ },
+    { key: 'bookingFee.sfFollowUp', script: 'Booking fee', label: 'Self-funded follow-up fee', type: 'text', def: 'SF-FU-30', max: 40, re: /^[A-Za-z0-9][A-Za-z0-9 ()_-]*$/ },
     { key: 'bookingFee.newAfterMonths', script: 'Booking fee', label: 'A new assessment when not seen for', unit: 'months', def: 3, min: 1, max: 36 },
     { key: 'bookingFee.onlineFix', script: 'Booking fee', label: 'Set the fee on online 2a. / 2b. bookings', type: 'choice', def: 'off', options: { on: 'On', off: 'Off' } },
     { key: 'patientStatuses.maxChanges', script: 'Patient statuses', label: 'Most status changes in one run', unit: 'changes', def: 15, min: 1, max: 50 },

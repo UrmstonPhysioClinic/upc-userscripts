@@ -1,5 +1,11 @@
 # Changelog
 
+## Booking fee 0.2.3, core 0.1.106, 9 Dec 2026 (beta)
+- The fee wasn't being filled in, now fixed against the clinic's fee list (CH, 9 Dec 2026):
+  - **Self-funded:** SF-IA-45 and SF-FU-30. IA-IA / FU-FU were a wrong guess on 7 Dec, so nothing self-funded was filled in. Both codes are now in Clinic settings: "Self-funded assessment fee" and "Self-funded follow-up fee".
+  - **Insurers with a Neuro or Domiciliary fee beside the standard one** (Bupa: Bup-FU (AA361) and Bup-FU-Neu (AA355)): the standard one, unless the referral type says Neuro or Domiciliary. Bupa referrals had been getting "no single follow-up fee".
+- Core: the Invoices report is asked for with every parameter Halaxy's own form sends. Since Halaxy 127.54, the shorter request got an error page ("Error deleting report"), which stopped Packages' session counts.
+
 ## Booking fee 0.2.2, Packages 0.3.5, 9 Dec 2026 (beta)
 - A patient with a Bupa referral, seen privately before, was getting FU-FU (CH, 9 Dec 2026).
   - **Old referrals:** a referral over 6 months old that hasn't expired and has sessions left now stops the self-funded fee. Nothing is filled in, and the line says "... referral from ... is over 6 months old: choose the fee."

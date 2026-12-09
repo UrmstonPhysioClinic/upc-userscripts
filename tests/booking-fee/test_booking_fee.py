@@ -32,13 +32,18 @@ def ms(y, m, d):
 
 
 FEES = [
-    {'id': 101, 'funder': 'Self-Funded', 'feeNumber': 'IA-IA', 'feeName': 'Initial Physiotherapy Assessment', 'amount': 65, 'duration': 45, 'status': 'current'},
-    {'id': 102, 'funder': 'Self-Funded', 'feeNumber': 'FU-FU', 'feeName': 'Follow-Up Physiotherapy Consultation', 'amount': 55, 'duration': 30, 'status': 'current'},
+    {'id': 101, 'funder': 'Self-Funded', 'feeNumber': 'SF-IA-45', 'feeName': 'Initial Physiotherapy Consultation', 'amount': 65, 'duration': 45, 'status': 'current'},
+    {'id': 106, 'funder': 'Self-Funded', 'feeNumber': 'SF-Dom-IA', 'feeName': 'Domiciliary Physiotherapy Assessment', 'amount': 180, 'duration': 120, 'status': 'current'},
+    {'id': 107, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-60', 'feeName': 'Extended Physiotherapy Follow-Up', 'amount': 114, 'duration': 60, 'status': 'current'},
+    {'id': 108, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-SM-30', 'feeName': '30\' Sports Massage', 'amount': 60, 'duration': 30, 'status': 'current'},
+    {'id': 102, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-30', 'feeName': 'Follow-up Physiotherapy Consultation', 'amount': 55, 'duration': 30, 'status': 'current'},
     {'id': 103, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-Package', 'feeName': 'Package Follow-up Physiotherapy Consultation', 'amount': 0, 'duration': 30, 'status': 'current'},
     {'id': 105, 'funder': 'Self-Funded', 'feeNumber': 'IA-HV', 'feeName': 'Home Visit Assessment', 'amount': 90, 'duration': 60, 'status': 'current'},
     {'id': 104, 'funder': 'Self-Funded', 'feeNumber': 'SF-FU-Package-5', 'feeName': 'Physiotherapy Consultation x 5', 'amount': 270, 'duration': 30, 'status': 'current'},
     {'id': 201, 'funder': 'Bupa', 'feeNumber': 'Bup-IA (AA360)', 'feeName': 'Bupa: Initial Physiotherapy Consultation', 'amount': 50, 'duration': 45, 'status': 'current'},
     {'id': 202, 'funder': 'Bupa', 'feeNumber': 'Bup-FU (AA361)', 'feeName': 'Bupa: Follow-Up Physiotherapy Consultation', 'amount': 40, 'duration': 30, 'status': 'current'},
+    {'id': 203, 'funder': 'Bupa', 'feeNumber': 'Bup-FU-Neu (AA355)', 'feeName': 'Follow-Up Physiotherapy Consultation (Neuro)', 'amount': 61, 'duration': 30, 'status': 'current'},
+    {'id': 204, 'funder': 'Bupa', 'feeNumber': 'Bup-IA-Neu (AA354)', 'feeName': 'Initial Physiotherapy Consultation (Neuro)', 'amount': 75, 'duration': 30, 'status': 'current'},
     {'id': 301, 'funder': 'AXA Health', 'feeNumber': 'AXA-FU', 'feeName': 'AXA Health: Follow-Up', 'amount': 45, 'duration': 30, 'status': 'current'},
 ]
 # Packages' answer per patient: { pkg, refs } (refs as shared: f funder, t type, d date, x expiry, u used, l limit, b booked, a attended).
@@ -152,7 +157,7 @@ async def main():
         r = await book(9005)
         check('referral with no sessions left: nothing filled in, said why', r['fee'] == '' and r['why'] == 'Bupa referral from 01-Sep-2026 has no sessions left: choose the fee.', r)
         r = await book(9006)
-        check('referral over 6 months old but still live (CH, 9 Dec 2026: a Bupa patient was given FU-FU): not self-funded, choose the fee',
+        check('referral over 6 months old but still live (CH, 9 Dec 2026: a Bupa patient was given the self-funded fee): not self-funded, choose the fee',
               r['fee'] == '' and r['why'] == 'Bupa referral from 01-Dec-2025 is over 6 months old: choose the fee.', r)
         r = await book(9008)
         check('an old referral that has expired; seen in the last 3 months: self-funded follow-up', r['fee'] == '102' and r['why'] == 'Seen on 12-Nov-2026: follow-up.', r)
