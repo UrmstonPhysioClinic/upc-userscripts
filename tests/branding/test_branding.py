@@ -42,7 +42,7 @@ PAGE = """<!doctype html><html><head><style>
 .hx-menu a { color: rgb(42, 28, 212); }
 #hxMenu.hx-menu a.hx-link { color: rgb(255, 255, 255); }
 </style>
-<div class='ag-theme-alpine' style='--ag-background-color: rgba(22,15,132,.035)'><div class='ag-popup-child'><div id='aglist' class='ag-select-list' style='background-color: var(--ag-background-color)'>Equals</div></div></div><style>.count_badge { background-color: var(--vs-notification-badge-bg-color); color: rgb(22, 15, 132); }</style><button class='btn'>Actions <span id='cbadge' class='count_badge'>2</span></button><div id='navyfill' class='hx-fill'>Filled</div><div id='navytint' class='hx-tint'>Tinted</div>
+<div class='ag-theme-alpine' style='--ag-background-color: rgba(22,15,132,.035)'><div class='ag-popup-child'><div id='aglist' class='ag-select-list' style='background-color: var(--ag-background-color)'>Equals</div></div></div><style>.dropdown-menu li a span.text { color: rgb(36, 36, 36); }</style><div class='dropdown-menu show'><ul><li class='selected active'><a id='ddact' class='dropdown-item active'><span id='ddtext' class='text'>Can't reach on time</span></a></li></ul></div><style>.count_badge { background-color: var(--vs-notification-badge-bg-color); color: rgb(22, 15, 132); }</style><button class='btn'>Actions <span id='cbadge' class='count_badge'>2</span></button><div id='navyfill' class='hx-fill'>Filled</div><div id='navytint' class='hx-tint'>Tinted</div>
 <div id='hxMenu' class='hx-menu'><a class='hx-link' id='menulink' href='#'>Menu link</a></div>
 </body></html>"""
 
@@ -80,6 +80,7 @@ async def main():
               await cs('#navyfill', 'backgroundColor') == 'rgb(153, 77, 230)' and await cs('#navyfill', 'color') == 'rgb(122, 56, 192)',
               [await cs('#navyfill', 'backgroundColor'), await cs('#navyfill', 'color')])
         check("a report table's filter list: solid, the table doesn't show through", await cs('#aglist', 'backgroundColor') == 'rgb(255, 255, 255)', await cs('#aglist', 'backgroundColor'))
+        check("a select list's highlighted option: white text on purple", await cs('#ddtext', 'color') == 'rgb(255, 255, 255)', [await cs('#ddtext', 'color'), await cs('#ddact', 'backgroundColor')])
         check("Halaxy's count on a button: white bold number", await cs('#cbadge', 'color') == 'rgb(255, 255, 255)' and await cs('#cbadge', 'fontWeight') == '700', [await cs('#cbadge', 'color'), await cs('#cbadge', 'fontWeight')])
         check('a faint navy tint becomes a faint purple one', await cs('#navytint', 'backgroundColor') == 'rgba(153, 77, 230, 0.06)', await cs('#navytint', 'backgroundColor'))
         check('a recoloured rule Halaxy overrides stays overridden', await cs('#menulink', 'color') == 'rgb(255, 255, 255)', await cs('#menulink', 'color'))
