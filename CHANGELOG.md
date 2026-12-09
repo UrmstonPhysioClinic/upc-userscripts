@@ -1,5 +1,8 @@
 # Changelog
 
+## Core 0.1.105, 9 Dec 2026
+- Our pages hide Halaxy's page header with a stylesheet for as long as they are shown: on Patient List, Halaxy drew its header after our page opened, and it covered our title bar (Script settings).
+
 ## Core 0.1.104, 9 Dec 2026 (beta)
 - Follow-up times (CH, 9 Dec 2026): since Halaxy's update of 8 Dec, a follow-up's typed date and time are read in the practice's own time zone, not Sydney's, so a review request for 10:30 UK went on the list for 21:30 UK (Review requests' check caught it). Follow-ups are now typed in the practice's zone. If Halaxy reads them in Sydney's zone again, the check says so and the next follow-up on that PC allows for it. Halaxy's list gives exact times with their offset ("2026-12-09T21:30:00+11:00").
 

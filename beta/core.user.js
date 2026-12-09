@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.104
+// @version      0.1.105
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.104';
+  const VERSION = '0.1.105';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2986,11 +2986,13 @@
       // Halaxy's new look (8 Dec 2026) draws the page's title bar (its title and buttons: "Tasks", "New task") as a
       // sticky bar above everything at layer 1020, so it covered the top of ours, our title and Check Now included.
       // Hidden while ours is shown (still taking its space, so nothing underneath moves).
-      document.querySelectorAll('#toolbar-wrapper, .page-header-sticky').forEach((el) => {
-        const old = el.style.visibility;
-        el.style.visibility = 'hidden';
-        undo.push(() => { el.style.visibility = old; });
-      });
+      // A stylesheet for as long as our page is shown, not a style on the elements found now: some Halaxy pages (Patient
+      // List) draw their page header after our page opens, and it then covered our title bar (CH, 9 Dec 2026).
+      const hideHx = document.createElement('style');
+      hideHx.id = 'upc-page-hides-halaxy-header';
+      hideHx.textContent = '#toolbar-wrapper, .page-header-sticky { visibility: hidden !important; }';
+      (document.head || document.documentElement).appendChild(hideHx);
+      undo.push(() => hideHx.remove());
       const docTitle = document.title;
       undo.push(() => { document.title = docTitle; });
       document.title = title + ' | Halaxy';
