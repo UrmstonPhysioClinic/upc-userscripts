@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Patient forms (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.13
+// @version      0.1.14
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
@@ -42,7 +42,8 @@
  *  Reminders (CH: "include the original form link, so they don't lose their progress"): at 18:00 the day before, the
  *  same email with "Reminder: " before the subject and the original link, sent with Email patient (/email/compose/
  *  patient/:id, the same form with Schedule). Scheduled once the form has gone (campaign or ours) and cancelled when a
- *  PC sees the form filled in. None for a form sent less than 6 hours before. A Monday appointment's form goes on Sunday, so its reminder needs a PC on that afternoon.
+ *  PC sees the form filled in (checked about hourly while a PC is in use, and once from 16:30). Not set up twice: one
+ *  already in the patient's scheduled emails is used. None for a form sent less than 6 hours before. A Monday appointment's form goes on Sunday, so its reminder needs a PC on that afternoon.
  *  Shared note "UPC shared checks: Patient forms": a.<appointment> what happened to the form, r.<appointment> the
  *  reminder. One PC at a time works each appointment (claims). Background: the visible tab, every 10 minutes.
  */
@@ -51,7 +52,7 @@
   if (window.__hxPatientForms) return;
   window.__hxPatientForms = true;
 
-  const VERSION = '0.1.13';
+  const VERSION = '0.1.14';
   // Sending and reminders held (0.1.1): 0.1.0 read the form history as a table, but Halaxy lays it out in divs (live,
   // 17 Nov 2026), so it saw no forms and sent Progress Updates the campaign had already sent. 0.1.2 reads the divs and
   // stops if any sent form can't be read. While held, Check now works out what would happen (reads only).
@@ -283,6 +284,10 @@
     const body = fill(t.body, a, pracName, true).replace(/(<span class="dynamicterm">)?\[Online Form Link\](<\/span>)?/g, '<a href="' + esc(link) + '" style="color:#7a33c7;">Open your form</a>');
     if (!/\/online\/form\//.test(body)) throw new (U().Error)('The "' + TEMPLATE_FOR(h.form) + '" template has no [Online Form Link], so the reminder would have no link.');
     if (dry) return 'would';
+    // Already set up? (CH, 10 Dec 2026: a PC whose run stopped part way had set reminders up without recording it,
+    // and another PC set them up again.) A reminder for that time already in the patient's scheduled emails is used.
+    const have = (await scheduledEmails(a.patient).catch(() => [])).find((m) => m.at === due && /^reminder:/i.test(m.subject) && !/cancel/i.test(m.status));
+    if (have) return 'sched ' + have.id + ' 0';
     const path = '/email/compose/patient/' + encodeURIComponent(a.patient);
     const { doc } = await U().http.popup(path);
     const form = doc.querySelector('form#composeEmailForm');
@@ -390,8 +395,13 @@
             outcomes['r.' + a.id] = failed('r.' + a.id, a.name + ' (reminder)', e);
           }
         }
-        // Filled in since? Checked once in the last 90 minutes before the reminder goes.
-        const toCheck = tomorrow.filter((a) => /^sched \S+ (\d+)$/.test(val('r.' + a.id)) && now >= chaseTime(a.start) - 90 * MIN && Number(val('r.' + a.id).split(' ')[2]) < chaseTime(a.start) - 90 * MIN);
+        // Filled in since? Checked about hourly from when the reminder is set up, and once more in the last 90 minutes
+        // before it goes (CH, 10 Dec 2026: a form filled in at 13:48 still got its 18:00 reminder, as no PC was in use
+        // from 15:20, so the one check, at 16:30 or after, never ran). A few a run.
+        const lastCheck = (a) => Number(val('r.' + a.id).split(' ')[2]) || 0;
+        const toCheck = tomorrow.filter((a) => /^sched \S+ (\d+)$/.test(val('r.' + a.id)) && (now - lastCheck(a) >= 60 * MIN
+          || (now >= chaseTime(a.start) - 90 * MIN && lastCheck(a) < chaseTime(a.start) - 90 * MIN)))
+          .sort((x, y) => lastCheck(x) - lastCheck(y)).slice(0, PER_RUN);
         const mineC = toCheck.length ? await sh.claim(toCheck.map((a) => 'r.' + a.id)) : [];
         for (const a of toCheck.filter((x) => mineC.includes('r.' + x.id))) {
           const entity = val('r.' + a.id).split(' ')[1];
