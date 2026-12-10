@@ -316,11 +316,12 @@ async def main():
         await run(pg, "window.upcPatientForms.run(true)")
         check('second run: nothing sent twice', len(S['posts']) == before, S['posts'][before:])
 
-        # Filled in before 18:00: the reminder is cancelled (checked in the 90 minutes before it goes)
-        S['history'][503] = [('Progress Update', '17-Nov-2026 05:04', '17-Nov-2026 16:40', '')]
-        await ctx.clock.set_system_time((NOW + datetime.timedelta(hours=3)).isoformat())
+        # Filled in early in the afternoon: seen at the next hourly check, long before the 90 minutes before it goes
+        # (10 Dec 2026: no PC in use from 15:20, so a 16:30 check alone never ran)
+        S['history'][503] = [('Progress Update', '17-Nov-2026 05:04', '17-Nov-2026 14:40', '')]
+        await ctx.clock.set_system_time((NOW + datetime.timedelta(minutes=70)).isoformat())
         await run(pg, "window.upcPatientForms.run(true)")
-        check('filled in before it went: reminder cancelled', S['cancelled'] and not S['scheduled'].get(503) and note_values().get('r.9003') == 'done', (S['cancelled'], note_values().get('r.9003')))
+        check('filled in: reminder cancelled at the next hourly check', S['cancelled'] and not S['scheduled'].get(503) and note_values().get('r.9003') == 'done', (S['cancelled'], note_values().get('r.9003')))
 
         # Patients > Patient forms
         await pg.goto('https://eu.halaxy.com/a/pr/555/patient/#upc-patient-forms')
@@ -405,6 +406,17 @@ async def main():
         check('held: no "Don\'t send" where a form has gone', r.get('Patient Three', [''] * 6)[5] == '' and r.get('Patient One', [''] * 6)[5] == "Don't send", rows)
         await ctx.close()
 
+        # A reminder another PC set up without recording it (10 Dec 2026): found in the scheduled emails, not set up again
+        setup()
+        S['events'] = [e for e in S['events'] if e['id'] == 9003]
+        S['scheduled'][503] = [{'entityId': 69001, 'sentDateLocal': '17-Nov-2026 18:00', 'subject': 'Reminder: earlier wording', 'emailStatus': 'Scheduled',
+                                'emailCancelUrl': '/a/pr/555/email/cancel/69001'}]
+        ctx, pg = await only(None)
+        await run(pg, "window.upcPatientForms.run(true)")
+        r = [x for x in S['posts'] if x[0] == 'email']
+        check('reminder already scheduled in Halaxy: used, not set up twice', not r and note_values().get('r.9003', '').startswith('sched 69001 '), (r, note_values().get('r.9003')))
+        await ctx.close()
+
         # Halaxy updating itself (25 Nov 2026): the template page comes back without its form for a while
         LISTEN = ("window.__errs = []; window.__clears = [];"
                   "document.addEventListener('upc-loader-error', (e) => window.__errs.push(JSON.parse(e.detail).message));"
@@ -476,7 +488,7 @@ async def main():
         check('a login with access saves the clinic-wide copy', len(copies) == 1 and re.search(r'#[0-9a-f]+$', copies[0]['comments']) and json.loads(copies[0]['data'])['subject'] == 'Your progress update',
               [(f['title'], f['comments']) for f in S.get('files', [])])
         await ctx.close()
-        S['notes'], S['posts'], S['renders'] = {}, [], []
+        S['notes'], S['posts'], S['renders'], S['scheduled'] = {}, [], [], {}
         S['template_down'], S['render_appt'] = 'settings', ''   # Halaxy's own wording wouldn't do either
         ctx, pg = await only(None, extra=LISTEN)
         await run(pg, "window.upcPatientForms.run(true)")

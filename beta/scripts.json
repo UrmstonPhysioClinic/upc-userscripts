@@ -146,7 +146,7 @@
     {
       "file": "patient-forms.user.js",
       "name": "UPC Patients: Patient forms (beta)",
-      "version": "0.1.13"
+      "version": "0.1.14"
     },
     {
       "file": "patient-statuses.user.js",

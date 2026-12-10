@@ -1,5 +1,9 @@
 # Changelog
 
+## Patient forms 0.1.14, 10 Dec 2026 (beta)
+- Filled-in forms (CH, 10 Dec 2026: a form filled in at 13:48 still got its 18:00 reminder; no PC was in use after 15:20, so the one check, from 16:30, never ran): once a reminder is set up, whether the form has been filled in is checked about hourly while a PC is in use, and once more from 16:30. A few a run.
+- No reminder set up twice (9 Dec 2026: a PC whose run stopped part way had set up two reminders without recording them, and another PC set them up again): before setting one up, a reminder already in the patient's scheduled emails for that time is used.
+
 ## Bank statement 0.3.0, 9 Dec 2026 (beta)
 - Statements Read (CH, 9 Dec 2026): every statement in the register on the Starling Bank profile is listed, newest first, with its period, transactions, insurer payments (and how many are still to do), and who read it and when.
 - **View** shows a statement again as just after reading it: its insurer payments are checked again in Halaxy, with the same buttons. The statement itself is still not stored (CH). Each register entry now also keeps its insurer payments in a form the script can read back (a "data" line), and nothing else from the statement. Entries written before this have no View until the statement is read again.
