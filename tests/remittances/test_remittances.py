@@ -871,8 +871,12 @@ async def main():
             ('D patient 04', rec('D patient 04', [{'n': 'UPC-40009', 'id': '109', 'paid': 2400, 'fix': 3600, 'check': False}], {'UPC-40009': [{'n': 'UPC-30002', 'id': '202'}]})),
             ('E paid 05', rec('E paid 05', [{'n': 'UPC-40008', 'id': '108', 'paid': 6000, 'fix': 0, 'check': False}]))]}
         await run(pg, "UPC.sharedResult('Remittances').push(Object.assign(%s, { at: Date.now() }))" % json.dumps({'v': 1, 'checked': 0, 'items': items}))
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/101')   # a fresh page (only the # would change otherwise)
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
         await until(pg, "document.querySelectorAll('.upc-rem-list tbody tr').length === 5 && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
+        if await pg.evaluate("document.querySelector('.upc-rem-list').innerText.includes('Not checked')"):
+            await pg.click('[data-upc-remittances] [data-act=check]')
+            await until(pg, "!document.querySelector('.upc-rem-list').innerText.includes('Not checked') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
         got = await pg.evaluate("""[...document.querySelectorAll('.upc-rem-list .card')].map(c => [c.querySelector('h2').textContent,
             [...c.querySelectorAll('tbody tr')].map(r => r.cells[2].textContent + '|' + r.cells[5].innerText.replace(/\\s+/g, ' '))])""")
         check('for you: excess to move, deposit ready', got[0][0] == 'For You (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit ready Deposit of £ 120.00 on the profile'], got)

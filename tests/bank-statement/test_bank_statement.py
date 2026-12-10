@@ -209,6 +209,7 @@ PAY_FORM = """<form id="paymentForm" method="post">
 <select name="form[paymentMethod]"><option value="592" selected>Card</option><option value="1">Cash</option><option value="9">Direct Deposit</option>
 <option value="732">Gift Card</option><option value="18">Other</option><option value="332">Debt Written Off</option><option value="3">Cheque</option><option value="99">Discount</option></select>
 <input type="text" name="form[paymentDate]" value="11-Nov-2026">
+<select name="form[practitioner]"><option value="">Select practitioner</option><option value="201" selected>Carl Healy</option><option value="202">Diana Satalova</option></select>
 <input type="radio" name="form[discountType]" value="1" checked><input type="radio" name="form[discountType]" value="2">
 <select name="form[invoiceDiscount]"><option value="" selected></option><option value="32">CLAN10 (10%% OFF)</option></select>
 <input type="text" name="form[invoiceOutstandingAmount]" value="%s"><input type="text" name="form[amount]" value="%s">
@@ -267,7 +268,8 @@ async def halaxy(route):
     deps = S.setdefault('deps', {})
     m = re_.match(r'^/a/pr/555/organisation/(\d+)/balance/data$', p)
     if m:
-        return await js({'data': [{'id': d['id'], 'type': 'Direct Deposit', 'date': d['iso'], 'amount': d['amount'] / 100, 'balance': d['balance'] / 100} for d in deps.get(int(m.group(1)), [])]})
+        return await js({'data': [{'id': d['id'], 'type': 'Direct Deposit', 'date': d['iso'], 'amount': d['amount'] / 100, 'balance': d['balance'] / 100,
+                                   'clinic': '', 'practitioner': {'201': 'Carl Healy', '202': 'Diana Satalova'}.get(d.get('prac', ''), '')} for d in deps.get(int(m.group(1)), [])]})
     m = re_.match(r'^/a/pr/555/invoicefunctions/0/pay/offline/0/(\d+)$', p)
     if m:
         org = int(m.group(1))
@@ -279,14 +281,22 @@ async def halaxy(route):
         import datetime as dt
         iso = dt.datetime.strptime(f['form[paymentDate]'], '%d-%b-%Y').strftime('%Y-%m-%dT00:00:00')
         a = round(float(f['form[amount]']) * 100)
-        d = {'id': 7000 + len(S['added']), 'iso': iso, 'date': f['form[paymentDate]'], 'amount': a, 'balance': a, 'note': f['form[note]'], 'method': f['form[paymentMethod]']}
+        d = {'id': 7000 + len(S['added']), 'iso': iso, 'date': f['form[paymentDate]'], 'amount': a, 'balance': a, 'note': f['form[note]'], 'method': f['form[paymentMethod]'], 'prac': f.get('form[practitioner]', '201')}
         deps.setdefault(org, []).append(d)
         S['added'].append((org, f))
         return await js({'status': 'REFRESH'})
     m = re_.match(r'^/a/pr/555/invoicefunctions/payment/(\d+)/edit$', p)
     if m:
         d = next(d for ds in deps.values() for d in ds if d['id'] == int(m.group(1)))
-        return await js({'status': 'FORM', 'message': "<form id='paymentForm'><input name='form[paymentDate]' value='%s'><input name='form[note]' value='%s'><input name='form[_token]' value='t'></form>" % (d['date'], d['note'])})
+        if req.method == 'POST':
+            f = form()
+            assert f.get('form[_token]') == 't' and f.get('form[note]') == d['note'] and f.get('form[paymentDate]') == d['date'], f
+            d['prac'] = f.get('form[practitioner]', d.get('prac', ''))
+            S.setdefault('unassigned', []).append(d['id'])
+            return await js({'status': 'REFRESH'})
+        return await js({'status': 'FORM', 'message': "<form id='paymentForm'><input name='form[paymentDate]' value='%s'><input name='form[note]' value='%s'>"
+                         "<select name='form[practitioner]'><option value=''>Select practitioner</option><option value='201'%s>Carl Healy</option></select><input name='form[_token]' value='t'></form>"
+                         % (d['date'], d['note'], ' selected' if d.get('prac') == '201' else '')})
     m = re_.match(r'^/a/pr/555/invoicefunctions/payment/(\d+)/allocate$', p)
     if m:
         did = int(m.group(1))
@@ -294,6 +304,8 @@ async def halaxy(route):
             return await js({'status': 'FORM', 'message': "<form id='allocatePaymentForm'><input type='hidden' name='form[_token]' value='tok-alloc'></form>"})
         ids = [int(v) for k, v in pairs() if k == 'form[invoices][]']
         d = next(d for ds in deps.values() for d in ds if d['id'] == did)
+        if d.get('prac'):   # as live: a deposit assigned to a practitioner is offered only for their invoices
+            return await js({'status': 'FORM', 'message': "<form id='allocatePaymentForm'></form>"})
         S['allocs'].append((did, ids))
         for i in ids:
             take = min(S['inv'][i][3], d['balance'])
@@ -526,6 +538,7 @@ async def main():
         check('no page errors', not errors, errors)
 
         # the same statement again: the deposits are found, nothing added twice, the register recognises it
+        S_added_forms = [f for _, f in S['added']]
         S['log'] = []; S['added'] = []; S['allocs'] = []
         await pg.goto(URL)
         await pg.reload()
@@ -536,7 +549,12 @@ async def main():
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
         check('the register says it was read before', 'Read before (11-Nov-2026 by Carl Healy)' in seen, seen[:400])
         written = [x for x in S['log'] if x[0] == 'POST' and '/organisation/78842/' not in x[1]]   # the scripts' own shared notes aside
+        check('deposits are added unassigned (not to whoever is signed in)', S_added_forms and all(f.get('form[practitioner]') == '' for f in S_added_forms), S_added_forms[:2])
         check('nothing written in Halaxy on opening again', not S['added'] and not S['allocs'] and not written, written)
+        # A deposit assigned to a practitioner (live, 10 Dec 2026: Halaxy then offers only their invoices): taken off it first
+        S['deps'].setdefault(502, []).append({'id': 7990, 'iso': '2026-11-30T00:00:00', 'date': '30-Nov-2026', 'amount': 20000, 'balance': 20000, 'note': 'AXA, bank 30-Nov-2026', 'method': '9', 'prac': '201'})
+        ua = await run(pg, "(async () => { try { const d = await UPC.deposits.apply('502', '7990', [], 0); return [d.practitioner, d.balance]; } catch (e) { return e.message; } })()")
+        check('a deposit assigned to a practitioner: unassigned with its Edit pop-up, then applied', ua == ['', 20000] and 7990 in S.get('unassigned', []), (ua, S.get('unassigned')))
         check('the statement read in this tab can be opened', await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] a.upc-bank-pdf[href^=\"blob:\"]')"))
         # The statements read stay listed (CH, 9 Dec 2026), and View shows one again from the register, checked again in
         # Halaxy; the statement itself is not stored, only its insurer payments in the register entry

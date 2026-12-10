@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.78
+// @version      1.1.79
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.78';
+  const VERSION = '1.1.79';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -451,14 +451,14 @@
     try {
       const res = await getJSON('/organisation/' + ORG + '/balance/data?viewMode=ajax');
       const rows = res && res.data;
-      put('data-org-deposits', 'Funder deposits list', ['Bank statement', 'Remittances'], !Array.isArray(rows) ? ['not a list'] : rows.length ? keysMissing(rows, ['id', 'type', 'date', 'amount', 'balance']).map((k) => 'field ' + k) : []);
+      put('data-org-deposits', 'Funder deposits list', ['Bank statement', 'Remittances'], !Array.isArray(rows) ? ['not a list'] : rows.length ? keysMissing(rows, ['id', 'type', 'date', 'amount', 'balance', 'practitioner']).map((k) => 'field ' + k) : []);
     } catch (e) { put('data-org-deposits', 'Funder deposits list', ['Bank statement', 'Remittances'], [e.message]); }
     try {
       const res = await getJSON('/invoicefunctions/0/pay/offline/0/' + ORG);
       const doc = new DOMParser().parseFromString(String((res && res.message) || ''), 'text/html');
       const form = doc.querySelector('form#paymentForm');
       const methods = [...doc.querySelectorAll('select[name="form[paymentMethod]"] option')].map((o) => o.textContent.trim().toLowerCase());
-      const problems = !form ? ['payment form missing'] : ['form[paymentMethod]', 'form[paymentDate]', 'form[amount]', 'form[note]', 'form[_token]']
+      const problems = !form ? ['payment form missing'] : ['form[paymentMethod]', 'form[paymentDate]', 'form[amount]', 'form[note]', 'form[practitioner]', 'form[_token]']
         .filter((n) => !form.querySelector('[name="' + n + '"]')).map((n) => 'field ' + n + ' missing')
         .concat(methods.length && !methods.includes('direct deposit') ? ['no Direct Deposit payment method'] : []);
       put('data-org-deposit-add', 'Add deposit pop-up', ['Bank statement'], problems);

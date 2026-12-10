@@ -1,5 +1,10 @@
 # Changelog
 
+## core 0.1.110, Health check 1.1.79, 10 Dec 2026 (beta)
+- Deposits are added unassigned. Halaxy's Add deposit pop-up now fills in the signed-in practitioner, and a deposit assigned to a practitioner can only pay their invoices. So Apply offered only Carl's old invoices and refused the insurer invoices (live, 10 Dec 2026: 4 deposits).
+- Applying a deposit that is assigned to a practitioner first takes the assignment off with the deposit's own Edit pop-up, and checks it in the list.
+- The health check also watches the deposit list's practitioner field and the Add deposit pop-up's practitioner box.
+
 ## Remittances 0.7.1, core 0.1.109, 10 Dec 2026 (beta)
 - Remittances: **View** carries on where the remittance was left (CH, 10 Dec 2026: "jump back in as if it had been just uploaded"). The rows, results and buttons come back as they were at its last run, with "As at <time> (<who>)", and nothing is asked of Halaxy until a button is pressed. Every action still checks Halaxy before changing anything. Retry checks every invoice again. The PDF is fetched from the profile only when attaching or filing needs it.
 - Remittances: **Open PDF** opens the PDF in one new tab (it opened an empty tab and then another).
