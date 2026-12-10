@@ -165,6 +165,9 @@ async def main():
 
         allbtn = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=due]') || {}).textContent")
         check('nothing ticked: "Set all 4 to Deleted" on Due', allbtn == 'Set all 4 to Deleted', allbtn)
+        badge = await pg.evaluate("(document.querySelector('a.upc-rr8-menu .upc-rr8-badge') || {}).textContent")
+        todo = await pg.evaluate("JSON.parse(localStorage.getItem('upc-todo:record-retention') || 'null')")
+        check('the menu counts the Due records, and To do has its card', badge == '4' and todo and todo['o']['count'] == 4 and len(todo['o']['rows']) == 3, (badge, todo))
         await pg.check("[data-upc-list=due] tr[data-upc-id='101'] input[data-upc-tick]")
         await pg.check("[data-upc-list=due] tr[data-upc-id='104'] input[data-upc-tick]")
         tick = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=due]') || {}).textContent")
@@ -187,6 +190,8 @@ async def main():
 
         allbtn = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=due]') || {}).textContent")
         check('"Set all" now counts only those left', allbtn == 'Set all 2 to Deleted', allbtn)
+        badge = await pg.evaluate("(document.querySelector('a.upc-rr8-menu .upc-rr8-badge') || {}).textContent")
+        check('...and so does the menu', badge == '2', badge)
         await pg.click('[data-a=all][data-list=due]')
         await pg.wait_for_selector('[data-upc-ret-confirm]')
         conf = await pg.evaluate("document.querySelector('[data-upc-ret-confirm]').innerText")

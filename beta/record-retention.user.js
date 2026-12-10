@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Record retention (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.5
+// @version      0.1.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
@@ -31,17 +31,18 @@
  *    over 8 years ago and never seen). Anyone booked ahead, and Deleted and Contact records, are left out.
  *  - Tick, then "Set N to Deleted" (or "Set all N to Deleted" on Due): confirmed once, then sent in batches of 50
  *    (see below). Nothing is changed without that.
- *  - Checked when the page opens (kept on this PC for a day) and with Check now. Nothing runs in the background.
+ *  - Checked about once a week (CH, 10 Dec 2026: no need for more), in the background on a PC in use or when the page
+ *    opens, and with Check now. The result is kept on the PC for the menu's count of Due records and To do's card.
  */
 (() => {
   'use strict';
   if (window.__hxRecordRetention) return;
   window.__hxRecordRetention = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   const ROUTE = 'upc-record-retention';
   const MENU_CLS = 'upc-rr8-menu';
-  const FRESH = 24 * 3600e3;
+  const FRESH = 7 * 24 * 3600e3;
   const BATCH = 50;   // patients per status change
   const YEARS = 8;
   const U = () => window.UPC;
@@ -56,6 +57,8 @@
     document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'record-retention.user.js', message: e.message }) }));
   };
   const CSS = `
+    .upc-rr8-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; font-size: .75em; line-height: 18px;
+      text-align: center; font-weight: 600; color: #fff; background: var(--vs-notification-badge-bg-color, #ec6b65); vertical-align: middle; }
     .upc-ret .card { margin-bottom: 24px; }
     .upc-ret .card-header h2 { margin: 0; }
     .upc-ret td.upc-ret-date, .upc-ret td.upc-ret-act { white-space: nowrap; }
@@ -127,9 +130,32 @@
     out.sort((a, b) => (a.last || a.created || 0) - (b.last || b.created || 0));
     const result = { at: Date.now(), by: VERSION, cut, read: rows.length, rows: out };
     store.set('result', result);
-    const a = document.querySelector('a.' + MENU_CLS), due = out.filter((x) => x.group === 'due');
-    if (a && U().todo) U().todo.publish('record-retention', { title: 'Record retention', cls: MENU_CLS, href: a.getAttribute('href'), count: due.length, rows: due.slice(0, 3).map((x) => x.name + ', last seen ' + label(x.last)) });
+    paintCount();
     return result;
+  }
+
+  // The menu's count and To do's card (CH, 10 Dec 2026): records past the rule (Due), less any set to Deleted since.
+  // The other cards wait for a decision and aren't counted.
+  function paintCount() {
+    const a = document.querySelector('a.' + MENU_CLS);
+    if (!a) return;
+    const r = store.get('result', null);
+    const due = r ? r.rows.filter((x) => x.group === 'due' && done.get(x.id) !== 'ok') : [];
+    if (U().todo) U().todo.publish('record-retention', { title: 'Record retention', cls: MENU_CLS, href: a.getAttribute('href'), count: due.length, rows: due.slice(0, 3).map((x) => x.name + ', last seen ' + label(x.last)) });
+    let b = a.querySelector('.upc-rr8-badge');
+    if (!due.length) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'upc-rr8-badge'; a.appendChild(b); }
+    if (b.textContent !== String(due.length)) b.textContent = String(due.length);
+  }
+
+  // Checked in the background about once a week (the patient list, one read in blocks), on a PC in use with Halaxy in
+  // view, so the count is there without opening the page.
+  async function refreshCount() {
+    if (!allowed() || state.running) return;
+    const r = store.get('result', null);
+    if (r && r.by === VERSION && !U().background.due(r.at, FRESH)) { paintCount(); return; }
+    if (!U().background.ok() || U().http.pausedFor() > 0) { paintCount(); return; }
+    await run();
   }
 
   // ------------------------------------------------------------------ set to Deleted (in batches)
@@ -265,6 +291,7 @@
   }
 
   function render() {
+    paintCount();
     if (!root) return;
     const r = store.get('result', null);
     const btn = '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>';
@@ -331,6 +358,8 @@
       }, MENU_CLS, /^patients?$/i);
       window.addEventListener('hashchange', route);
       route();
+      setTimeout(refreshCount, 20e3);
+      setInterval(refreshCount, 30 * 60e3);
     });
   }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Record retention 0.1.6, 10 Dec 2026 (beta)
+- Count in the menu and a card on To do (CH, 10 Dec 2026): the number of Due records, kept up to date as records are set to Deleted.
+- Checked about once a week (CH: no need for more): in the background on a PC in use, when the page opens if the last check is over a week old, and with Check now. Before this it was only checked when the page was opened.
+
 ## Appointment recorder 0.4.14, 10 Dec 2026 (beta)
 - Heidi's note picked up again (CH, 10 Dec 2026: the Heidi window sat on "Uploading the recording" with the note written). Heidi has changed how it sends the recording, so the step never saw the upload it waited for. It now asks Heidi for the note from 12 seconds after giving it the file, whether or not it saw the upload; an upload seen refused still stops it.
 - The note is asked for at Heidi's newer address (v2-2) and the older (v2) in turn, and its answer is read whether it lists notes or gives one, with the status in any case.

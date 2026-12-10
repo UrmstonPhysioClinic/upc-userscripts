@@ -171,7 +171,7 @@
     {
       "file": "record-retention.user.js",
       "name": "UPC Patients: Record retention (beta)",
-      "version": "0.1.5"
+      "version": "0.1.6"
     },
     {
       "file": "remittances.user.js",
