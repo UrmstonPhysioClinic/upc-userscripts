@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.13
+// @version      0.4.14
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.13';
+  const VERSION = '0.4.14';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -107,16 +107,25 @@
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const q = (s) => document.querySelector(s);
 
+    const originOf = (u) => { try { return new URL(String(u), location.href).origin; } catch (e) { return ''; } };
     // Heidi's requests, watched only (XHR and fetch), from the page's start.
+    // The upload: Heidi's upload-audio, or any upload Heidi's page sends to its API or to cloud storage (CH, 10 Dec 2026:
+    // Heidi took a recording and wrote its note, but the step never saw the upload-audio request; it only tells a refusal
+    // now, as the note is asked for whether or not the upload was seen). The note: consult-note, any API version, read
+    // whether its answer is a list of notes or one.
+    const UPLOAD_HOST = /^https:\/\/([a-z0-9-]+\.)*(heidihealth\.com|amazonaws\.com|googleapis\.com|blob\.core\.windows\.net)\//i;
     const noted = (url, method, status, text) => {
       url = String(url || '');
-      if (/\/ml-scribe\/sessions\/[^/]+\/upload-audio\b/.test(url) && /post/i.test(method)) seen.uploads.push({ at: now(), url, status });
+      if (/^(post|put)$/i.test(String(method)) && UPLOAD_HOST.test(url) && /upload/i.test(url.split('?')[0])) seen.uploads.push({ at: now(), url, status });
       if (/\/ml-scribe\/sessions\/[^/]+\/consult-note\/?(\?|$)/.test(url) && status === 200 && text) {
         try {
           const j = JSON.parse(text);
-          const c = j && Array.isArray(j.consult_notes) ? j.consult_notes[0] : null;
-          if (c && c.status === 'COMPLETED' && c.note) seen.notes.push({ at: now(), url, note: String(c.note) });
-          if (c && /FAIL|ERROR/i.test(String(c.status || ''))) seen.failed.push({ at: now(), url, status: String(c.status) });
+          const list = !j ? [] : Array.isArray(j.consult_notes) ? j.consult_notes : Array.isArray(j) ? j : j.consult_note ? [j.consult_note] : 'status' in j ? [j] : [];
+          const c = list[0] && typeof list[0] === 'object' ? list[0] : null;
+          const st = String((c && c.status) || '');
+          const note = c && (c.note || c.content || c.markdown);
+          if (c && /^complete/i.test(st) && typeof note === 'string' && note.trim()) seen.notes.push({ at: now(), url, note });
+          if (c && /FAIL|ERROR/i.test(st)) seen.failed.push({ at: now(), url, status: st });
         } catch (e) { /* not JSON */ }
       }
     };
@@ -128,7 +137,7 @@
       XMLHttpRequest.prototype.send = function () {
         const x = this, i = x.__upcRec || [];
         // How Heidi's page asks its API (its headers, sign-in), so the step can ask for the note the same way.
-        if (/\/ml-scribe\//.test(String(i[1] || '')) && !x.__upcOwn) seen.api = { headers: Object.assign({}, x.__upcHdr), cred: x.withCredentials, at: now() };
+        if (/\/ml-scribe\//.test(String(i[1] || '')) && !x.__upcOwn) seen.api = { headers: Object.assign({}, x.__upcHdr), cred: x.withCredentials, at: now(), base: originOf(i[1]) };
         x.addEventListener('loadend', () => { let t = ''; try { t = x.responseType === '' || x.responseType === 'text' ? x.responseText : x.responseType === 'json' ? JSON.stringify(x.response) : ''; } catch (e) { /* none */ } noted(i[1], i[0], x.status, t); });
         return XS.apply(this, arguments);
       };
@@ -140,11 +149,11 @@
           try {
             const h = {};
             new Headers((init && init.headers) || (input && input.headers) || {}).forEach((v, k) => { h[k] = v; });
-            seen.api = { headers: h, cred: ((init && init.credentials) || (input && input.credentials)) === 'include', at: now() };
+            seen.api = { headers: h, cred: ((init && init.credentials) || (input && input.credentials)) === 'include', at: now(), base: originOf(url) };
           } catch (e) { /* as before */ }
         }
         const p = F.apply(this, arguments);
-        if (/\/ml-scribe\/sessions\//.test(url)) p.then((r) => { const ct = r.headers.get('content-type') || ''; if (/json/.test(ct)) r.clone().text().then((t) => noted(url, method, r.status, t)).catch(() => {}); else noted(url, method, r.status, ''); }, () => {});
+        p.then((r) => { const ct = r.headers.get('content-type') || ''; if (/\/consult-note/.test(url) && /json/.test(ct)) r.clone().text().then((t) => noted(url, method, r.status, t)).catch(() => {}); else noted(url, method, r.status, ''); }, () => {});
         return p;
       };
     } catch (e) { /* watched by the page instead */ }
@@ -351,25 +360,22 @@
       input.files = dt.files;
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      const up = await waitFor(() => {
-        if (/unsupported file type/i.test((document.body && document.body.innerText) || '')) throw new Error('Heidi refused the recording: "Unsupported file type".');
-        return seen.uploads.find((u) => u.at >= t0);
-      }, 15 * 60e3, 'the upload');
-      if (up.status !== 200) throw new Error('Heidi refused the recording (' + up.status + ').');
-      say('Waiting for Heidi\'s note');
-      // In a narrow window Heidi doesn't show the note, so its page never fetches it (CH, 1 Dec 2026: it was only picked up
-      // once the window was made bigger). So the step asks for it itself, whatever the window's size: first 12 seconds after
-      // the upload (CH, 1 Dec 2026: Heidi takes a few seconds to read the audio and write the note), then every 5.
-      const sid = (/\/sessions\/([^/]+)\/upload-audio/.exec(up.url) || [])[1] || session;
-      const apiBase = new URL(up.url, location.href).origin;
-      let asked = 0;
+      // Heidi takes the file and writes the note by itself. The step asks for the note from 12 seconds after giving the file
+      // (CH, 1 Dec 2026: Heidi takes a few seconds to read the audio and write the note), then every 5, whatever the
+      // window's size (in a narrow window Heidi doesn't show the note, so its page never fetches it). Not waiting to see
+      // the upload first (CH, 10 Dec 2026: Heidi changed how it sends it, and the step sat on "Uploading the recording"
+      // with the note written); an upload seen refused still stops it. Asked the way Heidi's page asks (its headers), from
+      // the newer address and the older in turn.
+      const sid = session || sessionOf();
+      const apiBase = (seen.api && seen.api.base) || 'https://uk.api.heidihealth.com';
+      let asked = 0, turn = 0, waiting = false;
       const askNote = () => {
-        if (now() - t0 < 12e3 || now() - asked < 5e3) return;
+        if (!sid || now() - t0 < 12e3 || now() - asked < 5e3) return;
         asked = now();
         try {
           const x = new XMLHttpRequest();
           x.__upcOwn = true;
-          x.open('GET', apiBase + '/api/v2/ml-scribe/sessions/' + encodeURIComponent(sid) + '/consult-note');
+          x.open('GET', apiBase + '/api/' + (turn++ % 2 ? 'v2' : 'v2-2') + '/ml-scribe/sessions/' + encodeURIComponent(sid) + '/consult-note');
           if (seen.api) {
             x.withCredentials = !!seen.api.cred;
             Object.keys(seen.api.headers || {}).forEach((k) => { if (!/^content-(type|length)$/i.test(k)) x.setRequestHeader(k, seen.api.headers[k]); });
@@ -378,13 +384,18 @@
         } catch (e) { /* asked again in 5 seconds */ }
       };
       const n = await waitFor(() => {
+        const text = (document.body && document.body.innerText) || '';
+        if (/unsupported file type/i.test(text)) throw new Error('Heidi refused the recording: "Unsupported file type".');
+        const up = seen.uploads.find((u) => u.at >= t0);
+        if (up && up.status && (up.status < 200 || up.status >= 300)) throw new Error('Heidi refused the recording (' + up.status + ').');
+        if (!waiting && (up || now() - t0 >= 12e3)) { waiting = true; say('Waiting for Heidi\'s note'); }
         askNote();
         // Heidi writes no note from a recording with too little speech (CH, 26 Nov 2026: "The transcript was too short to
         // create a note"): said at once rather than waiting.
-        if (/transcript was too short/i.test((document.body && document.body.innerText) || '')) throw new Error('Heidi made no note: the recording was too short. Check the microphone and its sound level.');
+        if (/transcript was too short/i.test(text)) throw new Error('Heidi made no note: the recording was too short. Check the microphone and its sound level.');
         const bad = seen.failed.find((x) => x.at >= t0);
         if (bad) throw new Error('Heidi couldn\'t write a note (' + bad.status.toLowerCase() + ').');
-        return seen.notes.find((x) => x.at >= t0 && (!session || x.url.includes(session))) || seen.notes.find((x) => x.at >= t0);
+        return seen.notes.find((x) => x.at >= t0 && (!sid || x.url.includes(sid))) || seen.notes.find((x) => x.at >= t0);
       }, 20 * 60e3, 'Heidi\'s note');
       await sleep(1500);   // Heidi draws the note in its editor
       say('Sending Heidi\'s note to Halaxy');

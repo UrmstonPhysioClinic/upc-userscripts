@@ -132,6 +132,7 @@ let n = 0;
 function topBar() { return "<button data-testid='session-toolbar-cta-main'>New session</button>"; }
 let empty = false;
 let plain = false;
+let newUp = false;   // Heidi's upload sent another way, one the step doesn't recognise (CH, 10 Dec 2026)
 let sheet = false;   // the menu without its test label (found by its name)   // as on Heidi: New session does nothing on a session with nothing recorded
 function bindNew() { app.querySelector('[data-testid=session-toolbar-cta-main]').onclick = () => { if (empty) return; n++; history.pushState(null, '', '/en/scribe/sessions/1234567890123456789012345' + n); session(); }; }
 function today() { const d = new Date(); const h = d.getHours(); return 'Today ' + String(h % 12 || 12).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); }
@@ -167,6 +168,7 @@ function upload(e) {
   x.onload = () => {
     if (x.responseText === 'yes') { document.getElementById('dlg').innerHTML = '<p>Unsupported file type</p>'; return; }
     const fd = new FormData(); fd.append('upload_file', f); fd.append('starttime', 'now');
+    if (newUp) { fetch('https://uk.api.heidihealth.com/api/v3/ml-scribe/sessions/' + sid + '/audio-file', { method: 'POST', body: fd }).then(() => { if (!sheet) poll(sid); }); return; }
     const u = new XMLHttpRequest(); u.open('POST', 'https://uk.api.heidihealth.com/api/v1/ml-scribe/sessions/' + sid + '/upload-audio'); u.onload = () => { if (!sheet) poll(sid); }; u.send(fd);   // narrow: no note panel, so the page doesn't fetch the note
   };
   x.send();
@@ -180,7 +182,7 @@ function poll(sid) {
 // Heidi often opens on a new, empty session of its own (after a moment); the test says which.
 const lx = new XMLHttpRequest();
 lx.open('GET', 'https://uk.api.heidihealth.com/api/test/landing');
-lx.onload = () => { plain = /plain/.test(lx.responseText); sheet = /sheet/.test(lx.responseText); if (/fresh/.test(lx.responseText)) setTimeout(() => { n++; history.replaceState(null, '', '/en/scribe/sessions/1234567890123456789012345' + n); session(); }, 700); };
+lx.onload = () => { plain = /plain/.test(lx.responseText); sheet = /sheet/.test(lx.responseText); newUp = /newupload/.test(lx.responseText); if (/fresh/.test(lx.responseText)) setTimeout(() => { n++; history.replaceState(null, '', '/en/scribe/sessions/1234567890123456789012345' + n); session(); }, 700); };
 lx.send();
 home();
 </script></body></html>"""
@@ -265,7 +267,7 @@ async def heidi_api(route):
         return await route.fulfill(body=S['landing'], headers=cors)
     if path == '/api/test/refuse':
         return await route.fulfill(body='yes' if S['refuse'] else 'no', headers=cors)
-    if path.endswith('/upload-audio'):
+    if path.endswith('/upload-audio') or path.endswith('/audio-file'):
         body = (req.post_data_buffer or b'').decode('latin-1')
         m = re.search(r'filename="([^"]+)"\r\nContent-Type: ([^\r]+)', body)
         S['heidi'].append({'name': m.group(1) if m else None, 'type': m.group(2) if m else None, 'size': len(body), 'sid': path.split('/')[-2]})
@@ -660,7 +662,7 @@ async def main():
         # ---- a session left running: a warning after 75 minutes, finished after two hours (2 and 3 minutes here)
         await pg.goto('https://eu.halaxy.com/a/pr/555/patient/9004/clinical/category/note/id/7004')
         await until(pg, "!!document.querySelector('.upc-rec-strip [data-a=start]')")
-        S['landing'] = 'fresh-sheet'   # a narrow window: Heidi's "Session type" sheet
+        S['landing'] = 'fresh-sheet-newupload'   # a narrow window: Heidi's "Session type" sheet; the upload sent a way the step doesn't know
         await pg.click('.upc-rec-strip [data-a=start]')
         await until(pg, "!!document.querySelector('.upc-rec-strip [data-a=finish]')")
         pop3 = [x for x in ctx.pages if x is not pg and 'heidihealth' not in x.url][0]
@@ -698,6 +700,7 @@ async def main():
         check('an older note: the same with its "Single space" lines (div.single-spacing)', kinds['older'] == want('single-spacing'), kinds['older'])
         check('an editor with neither: a paragraph per section, lines joined by line breaks, headings bold', kinds['other'] == '<p><strong>Subjective</strong><br>- Knee pain<br>- Better on stairs</p><p><strong>Objective:</strong><br>- Squat 90°</p><p><strong>Plan</strong><br>1. Squats</p>' and kinds['fake'] == '', kinds)
         check('in a narrow window Heidi\'s page never fetches the note (no note panel): the step asks for it itself and gets it', True)
+        check('... even with Heidi\'s upload sent a way the step doesn\'t recognise (CH, 10 Dec 2026: it sat on "Uploading the recording" with the note written)', S['heidi'][-1]['name'] is not None)
         await closed(pg, pop3)
         await until_py(pg, lambda: _true(not any('heidihealth' in x.url for x in ctx.pages)), what='its Heidi window closes')
         check('in a narrow window, Heidi\'s "Session type" sheet: Upload file found by its words, and the window closes once the note is in', len(S['heidi']) == 4, len(S['heidi']))
