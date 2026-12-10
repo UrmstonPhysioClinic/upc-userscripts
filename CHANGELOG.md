@@ -1,5 +1,10 @@
 # Changelog
 
+## Appointment recorder 0.4.14, 10 Dec 2026 (beta)
+- Heidi's note picked up again (CH, 10 Dec 2026: the Heidi window sat on "Uploading the recording" with the note written). Heidi has changed how it sends the recording, so the step never saw the upload it waited for. It now asks Heidi for the note from 12 seconds after giving it the file, whether or not it saw the upload; an upload seen refused still stops it.
+- The note is asked for at Heidi's newer address (v2-2) and the older (v2) in turn, and its answer is read whether it lists notes or gives one, with the status in any case.
+- Uploads to Heidi's API or cloud storage by any route are watched (XHR or fetch).
+
 ## To do 0.2.20, 10 Dec 2026
 - Halaxy's bell is only reported as changed if its alerts are still missing 30 seconds after the page opens (tried at once, then at 3, 10 and 30 seconds): on 10 Dec a page where Halaxy set them up late raised a false alarm in the health check.
 
