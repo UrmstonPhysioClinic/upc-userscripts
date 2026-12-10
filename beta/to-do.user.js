@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.19
+// @version      0.2.20
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,7 +38,7 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.19';
+  const VERSION = '0.2.20';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
@@ -265,11 +265,13 @@
     }
     return null;
   }
-  function bell() {
+  // Halaxy can set up its alerts a while after us on a busy page: tried at once, then again at 3, 10 and 30 seconds,
+  // and only reported as changed if still missing at the last try (a false alarm on 10 Dec 2026, CH).
+  function bell(last) {
     const H = window.HkAlert;
     if (!document.getElementById('alertNotifications')) return;
     if (!H || typeof H.setAlertCount !== 'function' || typeof H.getTeaserData !== 'function' || !H.urlGetTeasers) {
-      if (!bellTold) {
+      if (last && !bellTold) {
         bellTold = true;
         document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'to-do.user.js', message: 'Halaxy\'s bell has changed (HkAlert.setAlertCount, getTeaserData or urlGetTeasers not found): tasks show in it again.' }) }));
       }
@@ -811,6 +813,8 @@
     setTimeout(paintBadge, 3000);
     bell();
     setTimeout(bell, 3000);   // in case Halaxy's alerts start after us
+    setTimeout(bell, 10000);
+    setTimeout(() => bell(true), 30000);
     setTimeout(background, 30000);
     setInterval(background, 5 * MIN);
     setInterval(paintBadge, 5000);   // Halaxy redraws its top bar on some pages: put To do back

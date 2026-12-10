@@ -1,5 +1,8 @@
 # Changelog
 
+## To do 0.2.20, 10 Dec 2026
+- Halaxy's bell is only reported as changed if its alerts are still missing 30 seconds after the page opens (tried at once, then at 3, 10 and 30 seconds): on 10 Dec a page where Halaxy set them up late raised a false alarm in the health check.
+
 ## core 0.1.111, 10 Dec 2026 (beta)
 - Deposits are applied from each invoice's own Deposit pop-up, one invoice at a time, as done by hand (CH, 10 Dec 2026). The profile's "Apply deposit as invoice payment" list stops at 20 invoices, oldest first, so recent invoices were never offered there (live: UPC-38239). Each payment is checked against the deposit's balance. If it stops part way, the message says which invoices were paid.
 - Taking a practitioner off a deposit uses the Edit pop-up's own field (Assigned practitioner, `form[linkPrG]`, capture 10 Dec 2026), and only when the invoice's pop-up doesn't offer the deposit.
