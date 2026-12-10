@@ -1,5 +1,9 @@
 # Changelog
 
+## core 0.1.111, 10 Dec 2026 (beta)
+- Deposits are applied from each invoice's own Deposit pop-up, one invoice at a time, as done by hand (CH, 10 Dec 2026). The profile's "Apply deposit as invoice payment" list stops at 20 invoices, oldest first, so recent invoices were never offered there (live: UPC-38239). Each payment is checked against the deposit's balance. If it stops part way, the message says which invoices were paid.
+- Taking a practitioner off a deposit uses the Edit pop-up's own field (Assigned practitioner, `form[linkPrG]`, capture 10 Dec 2026), and only when the invoice's pop-up doesn't offer the deposit.
+
 ## core 0.1.110, Health check 1.1.79, 10 Dec 2026 (beta)
 - Deposits are added unassigned. Halaxy's Add deposit pop-up now fills in the signed-in practitioner, and a deposit assigned to a practitioner can only pay their invoices. So Apply offered only Carl's old invoices and refused the insurer invoices (live, 10 Dec 2026: 4 deposits).
 - Applying a deposit that is assigned to a practitioner first takes the assignment off with the deposit's own Edit pop-up, and checks it in the list.

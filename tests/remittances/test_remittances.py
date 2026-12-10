@@ -299,6 +299,27 @@ async def halaxy(route):
     deps, ofiles = S.setdefault('deps', []), S.setdefault('orgfiles', [])
     if path.endswith('/organisation/601/balance/data'):
         return await js({'data': [{'id': d['id'], 'type': 'Direct Deposit', 'date': d['iso'], 'amount': d['amount'] / 100, 'balance': d['balance'] / 100} for d in deps]})
+    # Paying an invoice from a deposit, from the invoice's own Deposit pop-up (capture 10 Dec 2026)
+    m = re.search(r'/invoicefunctions/(\d+)/pay/deposit/(\d+)$', path)
+    if m:
+        i = int(m.group(1))
+        if req.method == 'GET':
+            opts = ''.join("<option value='%d'>Direct Deposit (%s)</option>" % (d['id'], d['date']) for d in deps if d['balance'] > 0)
+            return await js({'status': 'FORM', 'message': "<form><select name='form[deposit]'><option value=''></option>%s</select><input name='form[paymentDate]' value='10-Dec-2026'>"
+                             "<input name='form[invoiceDiscount]' value=''><input name='form[amount]' value=''><input name='form[note]' value=''><input type='radio' name='form[overPaymentDepositSelect]' value='0' checked>"
+                             "<input type='hidden' name='form[_token]' value='tok-dep'></form>" % opts})
+        g = dict(urllib.parse.parse_qsl(req.post_data or '', keep_blank_values=True))
+        assert g.get('form[_token]') == 'tok-dep', g
+        d = next(d for d in deps if d['id'] == int(g['form[deposit]']))
+        amt = round(float(g['form[amount]']) * 100)
+        allocs = S.setdefault('allocs', [])
+        if allocs and allocs[-1][0] == d['id'] and S.get('alloc_open'):
+            allocs[-1][1].append(i)
+        else:
+            allocs.append((d['id'], [i])); S['alloc_open'] = True
+        paid_ = S.setdefault('paid', {}); paid_[i] = paid_.get(i, 0) + amt
+        d['balance'] -= amt
+        return await js({'status': 'REFRESH'})
     m = re.search(r'/invoicefunctions/payment/(\d+)/(edit|allocate)$', path)
     if m:
         d = next(d for d in deps if d['id'] == int(m.group(1)))
