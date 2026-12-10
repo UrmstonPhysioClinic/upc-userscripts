@@ -69,7 +69,7 @@
     {
       "file": "cards-on-file.user.js",
       "name": "UPC Patients: Cards on file (beta)",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "was": "stored-cards.user.js"
     },
     {

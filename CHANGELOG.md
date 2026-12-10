@@ -3,6 +3,8 @@
 ## Record retention 0.1.6, 10 Dec 2026 (beta)
 - Count in the menu and a card on To do (CH, 10 Dec 2026): the number of Due records, kept up to date as records are set to Deleted.
 - Checked about once a week (CH: no need for more): in the background on a PC in use, when the page opens if the last check is over a week old, and with Check now. Before this it was only checked when the page was opened.
+## Cards on file 0.1.4, 10 Dec 2026 (beta)
+- The same card saved more than once (CH, 10 Dec 2026: "Not changed: ... there are 3 cards ending 3853 on the Funding tab"). Whether cards are due is decided for the patient, so all their cards are, and any card ending the same can go: each row removes one, the Funding tab read afresh each time, so ticking every copy removes every copy.
 
 ## Appointment recorder 0.4.14, 10 Dec 2026 (beta)
 - Heidi's note picked up again (CH, 10 Dec 2026: the Heidi window sat on "Uploading the recording" with the note written). Heidi has changed how it sends the recording, so the step never saw the upload it waited for. It now asks Heidi for the note from 12 seconds after giving it the file, whether or not it saw the upload; an upload seen refused still stops it.

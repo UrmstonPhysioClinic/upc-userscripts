@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Cards on file (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.3
+// @version      0.1.4
 // @upc-was      stored-cards.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/cards-on-file.user.js
@@ -34,7 +34,7 @@
   if (window.__hxStoredCards) return;
   window.__hxStoredCards = true;
 
-  const VERSION = '0.1.3';
+  const VERSION = '0.1.4';
   const ROUTE = 'upc-cards-on-file';
   const MENU_CLS = 'upc-sc-menu';
   const DAY = 864e5;
@@ -133,7 +133,9 @@
     try {
       const on = (await U().patient.cards(j.patientId)).filter((c) => c.last4 === j.last4);
       if (!on.length) throw new (U().Error)('the card is no longer on the Funding tab');
-      if (on.length > 1) throw new (U().Error)('there are ' + on.length + ' cards ending ' + j.last4 + ' on the Funding tab');
+      // Several cards ending the same (CH, 10 Dec 2026: the same card saved two or three times): whether a card is due
+      // is decided for the patient, so all their cards are, and any one of them can go. Each row removes one, the
+      // Funding tab read afresh each time, so ticking every copy removes every copy.
       await U().patient.deleteCard(j.patientId, on[0].id);
       done.set(j.key, 'ok');
     } catch (e) {
