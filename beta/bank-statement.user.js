@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.0
+// @version      0.4.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.4.0';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -543,6 +543,14 @@
       }
     }
     if (!r.deposit) {
+      // Its deposit added meanwhile (on another PC, or opened again with View): found by its note, not added twice.
+      const same = (await U().deposits.list(r.org)).filter((d) => d.amount === r.amount);
+      for (const d of same) {
+        if (d.note === undefined) Object.assign(d, await U().deposits.details(d.id));
+        if (d.note.includes('bank ' + isoLabel(r.date)) && (!r.ref || d.note.includes('ref ' + r.ref))) { r.deposit = d; say('The deposit is on the profile already.'); break; }
+      }
+    }
+    if (!r.deposit) {
       say('Adding the ' + r.insurer + ' deposit of ' + fmt(r.amount) + ' (bank ' + isoLabel(r.date) + ')...');
       r.deposit = await U().deposits.add(r.org, { method: METHOD, date: isoLabel(r.date), amount: r.amount, note: noteFor(r, state.statement) });
       r.added = true;
@@ -558,6 +566,7 @@
     say('Applying it to ' + applyTo.map((i) => i.number).join(', ') + '...');
     try { await U().deposits.apply(r.org, r.deposit.id, applyTo.map((i) => i.id), r.amount); }
     catch (e) {
+      r.state = 'apply';   // Apply again once it is put right
       r.error = 'Deposit ' + (r.added ? 'added' : 'there') + ', not applied: ' + (e.message || e);
       await taskFor(r, r.insurer + ' deposit ' + isoLabel(r.date) + ' ' + fmt(r.amount) + ': applying it stopped, please check',
         ['Applying the deposit from the bank (' + isoLabel(r.date) + ') to ' + applyTo.map((i) => i.number).join(', ') + ' stopped: ' + (e.message || e), 'Check the profile\'s deposits and the invoices.']);
@@ -660,6 +669,7 @@
     return !!sp && sp[0] <= iso(last) && sp[1] >= iso(new Date(last.getTime() - 7 * 86400e3));
   };
   async function checkDue() {
+    try { await keptShared().pull(keptStore(), 0); } catch (e) { /* the count from this PC's copy */ }
     const ym = monthDue(Date.now());
     const spans = (await registerNotes()).map((n) => spanOf(n.title)).filter(Boolean);
     store.set('due', { at: Date.now(), month: ym, missing: !spans.some((sp) => covers(sp, ym)) });
@@ -677,11 +687,18 @@
     if (!a) return;
     const due = store.get('due', null);
     const missingNow = !!(due && due.missing && due.month === monthDue(Date.now()));
-    if (U().todo) U().todo.publish('bank-statement', { title: 'Bank statement', cls: MENU_CLS, href: a.getAttribute('href'), count: missingNow ? 1 : 0, rows: missingNow ? [monthName(due.month) + '\'s statement to read'] : [] });
+    // Payments still to do on the statements read (CH, 10 Dec 2026: pending actions count towards the area).
+    const items = keptNow().items;
+    const pend = Object.keys(items).map((k) => [k, pendingOf(items[k].rows).length]).filter(([, n]) => n);
+    const count = (missingNow ? 1 : 0) + pend.reduce((t, [, n]) => t + n, 0);
+    const span = (k) => k.split('_').map(isoLabel).join(' to ');
+    const rows = (missingNow ? [monthName(due.month) + '\'s statement to read'] : []).concat(pend.map(([k, n]) => n + ' payment' + (n === 1 ? '' : 's') + ' to finish on the statement ' + span(k)));
+    if (U().todo) U().todo.publish('bank-statement', { title: 'Bank statement', cls: MENU_CLS, href: a.getAttribute('href'), count, rows });
     let b = a.querySelector('.upc-bank-badge');
-    if (!due || !due.missing || due.month !== monthDue(Date.now())) { if (b) b.remove(); return; }
-    if (!b) { b = document.createElement('span'); b.className = 'upc-bank-badge'; b.textContent = '1'; a.appendChild(b); }
-    const title = monthName(due.month) + '\'s statement is not in the register yet';
+    if (!count) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'upc-bank-badge'; a.appendChild(b); }
+    if (b.textContent !== String(count)) b.textContent = String(count);
+    const title = rows.join('; ');
     if (b.title !== title) b.title = title;
   }
 
@@ -706,6 +723,33 @@
   function setHtml(r, k) {
     const base = U().base();
     return r.options[k].map((i) => '<a href="' + esc(base + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.number) + '</a> ' + fmt(i.balance)).join(', ');
+  }
+  // Each statement's payments as they stand (CH, 10 Dec 2026: "a persistent workflow ... come back and complete actions
+  // later"), for every PC: the shared list "Bank statements" (core's sharedResult), { v, at, items: { <from>_<to>: { at,
+  // who, rows } } }, the statements in the register only. View carries on from them; what is still to do counts towards
+  // the menu number.
+  const KEPT_V = 1;
+  const keptStore = () => U().storage(KEY + 'kept:');
+  const keptShared = () => U().sharedResult('Bank statements');
+  const keptNow = () => { const r = keptStore().get('result', null); return r && r.v === KEPT_V && r.items ? r : { v: KEPT_V, at: 0, items: {} }; };
+  const keyOf = (st) => st.from + '_' + st.to;
+  const pendingOf = (rows) => (rows || []).filter((r) => actionable(r) || needsTask(r));
+  async function keepRows() {
+    const st = state.statement, rows = state.results;
+    if (!st || !rows || !state.register) return;
+    const at = Date.now();
+    state.asAt = { at, who: U().user.name(ALLOWED()) || '' };
+    try {
+      await keptShared().pull(keptStore(), 0);
+      const all = keptNow();
+      all.items[keyOf(st)] = { at, who: state.asAt.who, rows: JSON.parse(JSON.stringify(rows)) };
+      const listed = new Set((state.list || []).map((n) => n.span && n.span[0] + '_' + n.span[1]).filter(Boolean).concat([keyOf(st)]));
+      if (state.list) Object.keys(all.items).forEach((k) => { if (!listed.has(k)) delete all.items[k]; });
+      all.at = at;
+      await keptShared().push(all);
+      keptStore().set('result', all);
+    } catch (e) { console.warn('[UPC bank statement] keeping the rows', e); }
+    paintBadge();
   }
   const actionable = (r) => ['deposit', 'matched', 'apply'].includes(r.state) || (r.state === 'choose' && r.pick !== null);
   const needsTask = (r) => (r.state === 'check' || r.state === 'noorg') && !r.tasked;
@@ -736,8 +780,11 @@
       const todo = rs.filter(actionable), tasks = rs.filter(needsTask);
       const label = todo.length ? 'Record ' + todo.length + ' payment' + (todo.length === 1 ? '' : 's') + (tasks.length ? ', add ' + tasks.length + ' task' + (tasks.length === 1 ? '' : 's') : '')
         : tasks.length ? 'Add ' + tasks.length + ' task' + (tasks.length === 1 ? '' : 's') : '';
-      h += '<div class="card"><div class="card-header"><h2>Insurer payments (' + rs.length + ')</h2>' +
-        (label ? '<button type="button" class="btn btn-primary" data-a="all"' + (state.busy ? ' disabled' : '') + '>' + label + '</button>' : '') + '</div><div class="card-body p-0">' +
+      // Opened again with View: when the rows were last checked, and a way to check them now.
+      const asAt = state.asAt ? '<span class="text-muted upc-bank-asat">As at ' + esc(U().dayLabel(state.asAt.at) + ' ' + new Date(state.asAt.at).toTimeString().slice(0, 5)) + (state.asAt.who ? ' (' + esc(state.asAt.who) + ')' : '') + '.</span> ' +
+        '<button type="button" class="btn btn-outline-primary" data-a="recheck"' + (state.busy ? ' disabled' : '') + '>Check now</button> ' : '';
+      h += '<div class="card"><div class="card-header"><h2>Insurer payments (' + rs.length + ')</h2><span>' + asAt +
+        (label ? '<button type="button" class="btn btn-primary" data-a="all"' + (state.busy ? ' disabled' : '') + '>' + label + '</button>' : '') + '</span></div><div class="card-body p-0">' +
         (rs.length ? '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th>Bank Date</th><th>Insurer</th><th>Reference</th><th class="number">Amount</th><th>Invoices</th><th></th></tr></thead><tbody>' +
           rs.map((r, k) => {
             let inv = '', act = '';
@@ -772,6 +819,7 @@
   // The statements read (CH, 9 Dec 2026), from the register on the Starling Bank profile, newest first; View shows one
   // again as after reading it, from the insurer payments its entry keeps.
   async function loadList() {
+    try { await keptShared().pull(keptStore(), 5 * 60e3); } catch (e) { /* the register's own words below */ }
     try { state.list = (await registerNotes()).map((n) => Object.assign(n, { span: spanOf(n.title), data: dataOf(n.text) })).filter((n) => n.span).sort((a, b) => b.span[0].localeCompare(a.span[0])); state.listError = ''; }
     catch (e) { state.listError = 'Could not read the statement register (' + (e.message || e) + ').'; }
     if (root && !state.busy) render();
@@ -783,7 +831,8 @@
     const rows = state.list.map((n) => {
       const lines = n.text.split('\n');
       const pays = lines.slice(lines.findIndex((l) => /^Insurer payments/.test(l)) + 1).filter((l) => /^\d\d-[A-Za-z]{3}-\d{4} /.test(l));
-      const open = pays.filter((l) => todo.test(l.slice(l.lastIndexOf(': ') + 2))).length;
+      const kept = keptNow().items[n.span[0] + '_' + n.span[1]];
+      const open = kept ? pendingOf(kept.rows).length : pays.filter((l) => todo.test(l.slice(l.lastIndexOf(': ') + 2))).length;
       const tx = (lines.find((l) => / transactions; /.test(l)) || '').split(' transactions')[0];
       const first = firstRead(n.text) || '';
       const last = ((n.text.match(/^Last run (.+?)(?: \(Bank statement .*\))?$/m) || [])[1]) || '';
@@ -799,9 +848,22 @@
     if (state.busy || !n || !n.data) return;
     window.scrollTo(0, 0);
     const d = n.data;
-    Object.assign(state, { busy: true, error: '', warn: '', results: null, file: null, regError: false,
+    Object.assign(state, { busy: true, error: '', warn: '', results: null, file: null, regError: false, asAt: null,
       statement: { rows: d.rows, from: d.from, to: d.to, checked: d.checked, bad: d.bad, opening: d.opening, closing: d.closing, fp: d.fp, credits: d.credits, list: null },
       register: n, seen: 'Read before' + (firstRead(n.text) ? ' (' + firstRead(n.text) + ')' : '') + '.' });
+    try { await keptShared().pull(keptStore(), 0); } catch (e) { /* this PC's copy, or matched again below */ }
+    const kept = keptNow().items[keyOf(state.statement)];
+    if (kept && Array.isArray(kept.rows)) {
+      Object.assign(state, { busy: false, results: kept.rows, asAt: { at: kept.at, who: kept.who || '' }, run: null });
+      render();
+      return;
+    }
+    await recheck();
+  }
+  // Check now on a statement opened with View: its insurer payments matched again in Halaxy.
+  async function recheck() {
+    if (!state.statement) return;
+    state.busy = true;
     const run = state.run = U().ui.run.start(0);
     U().ui.run.step(run, 'Checking the insurer payments in Halaxy...');
     render();
@@ -843,9 +905,11 @@
   }
   // Each insurer payment matched in Halaxy (after reading, and for View).
   async function matchNow(run) {
+    state.asAt = null;
     try {
       state.results = await match(state.statement, (t) => { U().ui.run.step(run, t); render(); });
       U().ui.run.end(run);
+      if (state.register) await keepRows();
     } catch (e) {
       U().ui.run.end(run);
       state.error = 'Could not check the payments: ' + (e.message || e);
@@ -887,7 +951,7 @@
     const run = state.run = U().ui.run.start(1);
     U().ui.run.step(run, 'Saving the statement register...');
     render();
-    try { await writeRegister(state.statement, state.results); U().ui.run.tick(run); U().ui.run.end(run, 'Saved to the register.'); }
+    try { await writeRegister(state.statement, state.results); U().ui.run.tick(run); U().ui.run.end(run, 'Saved to the register.'); await keepRows(); }
     catch (e) { U().ui.run.step(run, 'The statement register could not be saved (' + (e.message || e) + ').', true); U().ui.run.end(run, 'Not saved.'); }
     state.busy = false;
     render();
@@ -931,6 +995,7 @@
     catch (e) { U().ui.run.step(run, 'The statement register on the Starling Bank profile could not be updated (' + (e.message || e) + ').', true); }
     const bad = list.filter((r) => r.error).length;
     U().ui.run.end(run, 'Finished: ' + (list.length - bad) + ' of ' + list.length + ' done' + (bad ? ', ' + bad + ' to check' : '') + '.');
+    await keepRows();
     state.busy = false;
     render();
   }
@@ -945,6 +1010,7 @@
     root.addEventListener('click', (e) => {
       if (e.target.closest('[data-a=choose]') && e.target.type !== 'file') pickFile();
       if (e.target.closest('[data-a=register]')) saveRegister();
+      if (e.target.closest('[data-a=recheck]') && !state.busy) recheck();
       const v = e.target.closest('[data-view]');
       if (v) view(v.dataset.view);
       if (e.target.closest('[data-a=all]') && state.results) recordSome(state.results.filter((r) => actionable(r) || needsTask(r)));
@@ -994,5 +1060,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', begin, { once: true });
   else begin();
 
-  window.upcBankStatement = { version: VERSION, parseStarling, statementFrom, subsets, remitKeys, match, allowed, monthDue, covers, checkDue };
+  window.upcBankStatement = { version: VERSION, parseStarling, statementFrom, subsets, remitKeys, match, allowed, monthDue, covers, checkDue, paintBadge };
 })();

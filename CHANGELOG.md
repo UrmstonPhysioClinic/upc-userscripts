@@ -1,5 +1,11 @@
 # Changelog
 
+## Bank statement 0.4.0, 10 Dec 2026 (beta)
+- Each statement's payments are kept as they stand, for every PC, in the Admin Note "UPC shared list: Bank statements" (CH, 10 Dec 2026: "a persistent workflow ... come back and complete actions later"). **View** carries on from there at once, with its buttons and "As at <time> (<who>)". **Check now** matches the payments again in Halaxy.
+- Payments still to do (to record, apply, choose or add a task for) count towards the Bank Statements menu number, along with a statement that is due. The list shows each statement's count.
+- Recording never adds a deposit twice: one already on the profile for that bank line (found by its note) is used.
+- A deposit Halaxy refused to apply keeps its **Apply** button, and counts as still to do.
+
 ## Patient forms 0.1.14, 10 Dec 2026 (beta)
 - Filled-in forms (CH, 10 Dec 2026: a form filled in at 13:48 still got its 18:00 reminder; no PC was in use after 15:20, so the one check, from 16:30, never ran): once a reminder is set up, whether the form has been filled in is checked about hourly while a PC is in use, and once more from 16:30. A few a run.
 - No reminder set up twice (9 Dec 2026: a PC whose run stopped part way had set up two reminders without recording them, and another PC set them up again): before setting one up, a reminder already in the patient's scheduled emails for that time is used.

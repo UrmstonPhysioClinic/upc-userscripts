@@ -535,7 +535,8 @@ async def main():
               and not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] [data-a=all]')"), acts)
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
         check('the register says it was read before', 'Read before (11-Nov-2026 by Carl Healy)' in seen, seen[:400])
-        check('nothing written on opening again', not S['added'] and not S['allocs'] and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
+        written = [x for x in S['log'] if x[0] == 'POST' and '/organisation/78842/' not in x[1]]   # the scripts' own shared notes aside
+        check('nothing written in Halaxy on opening again', not S['added'] and not S['allocs'] and not written, written)
         check('the statement read in this tab can be opened', await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] a.upc-bank-pdf[href^=\"blob:\"]')"))
         # The statements read stay listed (CH, 9 Dec 2026), and View shows one again from the register, checked again in
         # Halaxy; the statement itself is not stored, only its insurer payments in the register entry
@@ -554,6 +555,12 @@ async def main():
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
         check('View: the payments as after reading, checked again in Halaxy', acts.count('Deposit applied') == 3 and acts.count('Deposit added') == 6 and 'Read before (11-Nov-2026 by Carl Healy)' in seen
               and 'Save to register' not in seen, (acts, seen[seen.find('Read'):][:200]))
+        vw = await pg.evaluate("[(document.querySelector('[data-upc-bank-statement] .upc-bank-asat') || {}).textContent || '', !!document.querySelector('[data-upc-bank-statement] [data-a=recheck]')]")
+        asked = [x for x in S['log'] if 'communication-log' not in x[1]]
+        check('View: the payments as they were left, with when, and Check now; nothing asked of Halaxy but the kept rows', vw[0].startswith('As at ') and vw[1] and not asked, (vw, asked[:5]))
+        # A payment still to do counts towards the menu number (CH, 10 Dec 2026)
+        cnt = await pg.evaluate("(() => { const st = UPC.storage('upc-bank:kept:'); const r = st.get('result'); Object.values(r.items)[0].rows[0].state = 'matched'; st.set('result', r); window.upcBankStatement.paintBadge(); const b = document.querySelector('a.upc-bank-menu .upc-bank-badge'); return b ? [b.textContent, b.title] : null; })()")
+        check('a payment still to do: counted on the menu, with a statement due', cnt and cnt[0] == '2' and '1 payment to finish on the statement 01-Oct-2026 to 30-Oct-2026' in cnt[1], cnt)
         check('View: no PDF to open (statements are not stored), nothing written', not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] .upc-bank-pdf')")
               and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
         # 10 days on, deposits still waiting get a task on their profile (once a day)
@@ -735,7 +742,7 @@ async def main():
         badge = "(() => { const b = document.querySelector('a.upc-bank-menu .upc-bank-badge'); return b ? [b.textContent, b.title] : null; })()"
         await pg.evaluate("window.upcBankStatement.checkDue()")
         await until(pg, "!!document.querySelector('a.upc-bank-menu .upc-bank-badge')", timeout=20)
-        check('no register for September (today 11 Nov): the blob shows, saying which month', await pg.evaluate(badge) == ['1', "September 2026's statement is not in the register yet"], await pg.evaluate(badge))
+        check('no register for September (today 11 Nov): the blob shows, saying which month', await pg.evaluate(badge) == ['1', "September 2026's statement to read"], await pg.evaluate(badge))
         S['notes'][78812] = [{'id': 8100, 'date': '2026-10-05 10:00:00', 'creator': 'Carl Healy', 'html': '<p>Starling statement 2026-09-01 to 2026-09-30</p><p>Fingerprint x</p>'}]
         await pg.evaluate("window.upcBankStatement.checkDue()")
         await until(pg, "!document.querySelector('a.upc-bank-menu .upc-bank-badge')", timeout=20)
