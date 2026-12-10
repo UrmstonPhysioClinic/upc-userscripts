@@ -37,6 +37,7 @@ PEOPLE = [
     (205, 'Mr Eve Recent', 'P-000205', 'Eve', 'Recent', '10/11/2026 10:00', '', [(906, '6666', 'Visa', 'Jul 2028')]),
     (206, 'Mr Finn Never', 'P-000206', 'Finn', 'Never', '', '', [(907, '7777', 'Visa', 'Aug 2028')]),
     (207, 'Mrs Gail Gone', 'P-000207', 'Gail', 'Gone', '01/01/2025 10:00', '', [(908, '8888', 'Amex', 'Feb 2027')]),
+    (208, 'Mr Ian Twice', 'P-000208', 'Ian', 'Twice', '01/03/2025 10:00', '', [(910, '1234', 'Visa', 'Mar 2029'), (911, '1234', 'Visa', 'Mar 2029')]),   # the same card saved twice
 ]
 NOT_LISTED = (299, 'Mr Hidden Patient', [(909, '9999', 'Visa', 'Jan 2030')])
 
@@ -146,13 +147,13 @@ async def main():
         head = await pg.evaluate("document.querySelector('[data-upc-stored-cards] .card h2').textContent")
         check('read: the card report (every expiry), the patient list, the Unpaid Invoices report', S['reports'] == ['26', '5'] and S['expiry'] == ('01-2000', '12-2060') and S['lists'] == 2, (S['reports'], S.get('expiry'), S['lists']))
         check('no longer needed: last seen over 28 days ago, nothing booked or owed (oldest first; both of a patient\'s cards)',
-              head == 'No Longer Needed (3)' and [r[1] for r in rows] == ['Mrs Gail Gone', 'Mrs Alice (Ali) Done', 'Mrs Alice (Ali) Done'], (head, rows))
+              head == 'No Longer Needed (5)' and [r[1] for r in rows] == ['Mrs Gail Gone', 'Mr Ian Twice', 'Mr Ian Twice', 'Mrs Alice (Ali) Done', 'Mrs Alice (Ali) Done'], (head, rows))
         check('a row: status, card, expiry, last appointment', rows[0][2:6] == ['Current', 'Amex ending 8888', 'Feb 2027', '01-Jan-2025'], rows[:1])
         text = json.dumps(rows)
         check('kept: booked, owing on their own invoice, an unpaid insurer invoice in their name (title and preferred name ignored), seen recently, never seen, not in the patient list',
               not any(n in text for n in ['Bob Booked', 'Cara Owes', 'Dan', 'Eve Recent', 'Finn Never', 'Hidden']), text)
         line = await pg.evaluate("[...document.querySelectorAll('[data-upc-stored-cards] p.text-muted')].pop().textContent")
-        check('the line under the list: the rule and the counts', line == 'Nothing booked or owed, last appointment before 25-Oct-2026. 5 of 9 cards kept; 1 for patients not in the patient list left out.', line)
+        check('the line under the list: the rule and the counts', line == 'Nothing booked or owed, last appointment before 25-Oct-2026. 5 of 11 cards kept; 1 for patients not in the patient list left out.', line)
         check('nothing removed without asking', not S['deleted'] and not S['fundings'])
 
         S['vanished'].append(902)   # removed by hand meanwhile
@@ -162,15 +163,15 @@ async def main():
         await pg.click('[data-a=bulk]')
         await pg.wait_for_selector('[data-upc-sc-confirm]')
         conf = await pg.evaluate("document.querySelector('[data-upc-sc-confirm]').innerText")
-        check('asks once: how many cards, how many patients, whose', "Remove 3 cards from 2 patients?" in conf and 'Mrs Gail Gone (8888)' in conf, conf)
+        check('asks once: how many cards, how many patients, whose', "Remove 5 cards from 3 patients?" in conf and 'Mrs Gail Gone (8888)' in conf, conf)
         await pg.click('[data-upc-sc-confirm] [data-c=yes]')
-        await pg.wait_for_function("[...document.querySelectorAll('[data-upc-list=due] tbody tr')].filter((tr) => /Removed|Not changed/.test(tr.textContent)).length === 3", timeout=30000)
-        check('removed through the Delete credit card pop-up, one at a time, the Funding tab read before and after', sorted(S['deleted']) == [901, 908] and S['fundings'].count(207) == 2, (S['deleted'], S['fundings']))
+        await pg.wait_for_function("[...document.querySelectorAll('[data-upc-list=due] tbody tr')].filter((tr) => /Removed|Not changed/.test(tr.textContent)).length === 5", timeout=30000)
+        check('removed through the Delete credit card pop-up, one at a time, the Funding tab read before and after; a card saved twice: both copies', sorted(S['deleted']) == [901, 908, 910, 911] and S['fundings'].count(207) == 2, (S['deleted'], S['fundings']))
         errs = await pg.evaluate("[...document.querySelectorAll('[data-upc-stored-cards] .alert-danger')].map((x) => x.textContent)")
         check('a card no longer on the Funding tab: said, nothing guessed', errs == ['Not changed: Mrs Alice (Ali) Done, card ending 2222 (the card is no longer on the Funding tab)'], errs)
         await pg.wait_for_function("document.querySelector('.upc-toast')", timeout=10000)
         msg = await pg.evaluate("document.querySelector('.upc-toast').textContent")
-        check('a toast when the batch is over', msg == '2 removed. 1 not changed.', msg)
+        check('a toast when the batch is over', msg == '4 removed. 1 not changed.', msg)
         look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-stored-cards]'); return r.classList.contains('upc-native') && !r.shadowRoot && r.querySelector('table').className.startsWith('table table-striped table-bordered'); })()")
         check('Halaxy look', look)
         check('no page errors', not errors, errors)
