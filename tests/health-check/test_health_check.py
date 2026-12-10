@@ -103,7 +103,7 @@ async def halaxy(route):
     if p.endswith('/communication-log/organisation/78812/new'):
         return await j({'status': 'FORM', 'message': "<form id='adminNoteForm'><input name='form[_token]'><input name='form[communicationDateTime][date]'><textarea name='form[logContent]'></textarea></form>"})
     if p.endswith('/organisation/78812/balance/data'):
-        return await j({'data': [{'id': 1, 'type': 'Direct Deposit', 'date': '2026-10-05T00:00:00', 'amount': 120, 'balance': 0}]})
+        return await j({'data': [{'id': 1, 'type': 'Direct Deposit', 'date': '2026-10-05T00:00:00', 'amount': 120, 'balance': 0, 'clinic': '', 'practitioner': ''}]})
     if p.endswith('/organisation/78972'):   # the recordings organisation: a card with its title and comments
         return await route.fulfill(body="<html><body><div class='card attachment-file-card' data-href='/a/file/get/r.ogg'><h6>Recording 25-Nov-2026 10:00, Patient 01, Practitioner One, note 7001</h6>"
                                    "<div>25-Nov-2026</div><div>Appointment recorder; note 7001; patient 9001; 03:00, 10:00 to 10:03</div></div><a data-modal-href='/a/pr/555/file/edit/6'>Edit</a></body></html>", content_type='text/html')
@@ -114,7 +114,7 @@ async def halaxy(route):
         STATE.setdefault('payReads', []).append(route.request.method)
         dd = '' if 'payform' in STATE['break'] else "<option value='9'>Direct Deposit</option>"
         return await j({'status': 'FORM', 'message': "<form id='paymentForm'><select name='form[paymentMethod]'><option value='592'>Card</option>%s</select>"
-                        "<input name='form[paymentDate]'><input name='form[amount]'><input name='form[note]'><input type='hidden' name='form[_token]' value='t'></form>" % dd})
+                        "<input name='form[paymentDate]'><input name='form[amount]'><input name='form[note]'><select name='form[practitioner]'><option value=''>-</option></select><input type='hidden' name='form[_token]' value='t'></form>" % dd})
     if p.endswith('/calendar/json'):
         return await j({'status': 'OK', 'payload': {'events': events()}})
     if '/patient/invoice/' in p and p.endswith('/list-data'):

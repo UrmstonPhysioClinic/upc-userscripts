@@ -1,5 +1,10 @@
 # Changelog
 
+## core 0.1.110, Health check 1.1.79, 10 Dec 2026 (beta)
+- Deposits are added unassigned. Halaxy's Add deposit pop-up now fills in the signed-in practitioner, and a deposit assigned to a practitioner can only pay their invoices. So Apply offered only Carl's old invoices and refused the insurer invoices (live, 10 Dec 2026: 4 deposits).
+- Applying a deposit that is assigned to a practitioner first takes the assignment off with the deposit's own Edit pop-up, and checks it in the list.
+- The health check also watches the deposit list's practitioner field and the Add deposit pop-up's practitioner box.
+
 ## Bank statement 0.4.0, 10 Dec 2026 (beta)
 - Each statement's payments are kept as they stand, for every PC, in the Admin Note "UPC shared list: Bank statements" (CH, 10 Dec 2026: "a persistent workflow ... come back and complete actions later"). **View** carries on from there at once, with its buttons and "As at <time> (<who>)". **Check now** matches the payments again in Halaxy.
 - Payments still to do (to record, apply, choose or add a task for) count towards the Bank Statements menu number, along with a statement that is due. The list shows each statement's count.
