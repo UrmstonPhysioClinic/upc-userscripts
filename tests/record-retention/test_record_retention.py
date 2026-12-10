@@ -8,7 +8,9 @@ read whichever way Halaxy writes them; ticking and "Set 2 to Deleted" asks once,
 once and both go to Halaxy in one Update patient status (with every practitioner pairing), then the Deleted patients
 are read back; "Set all N to Deleted" on Due does the rest: a patient not in the Case Load report is changed on their
 Edit page (every other field as Halaxy filled it), and one Halaxy didn't change shows Not changed; the batch bar and a
-toast; only CH sees the page; Halaxy look.
+toast; only CH sees the page; Halaxy look. The time of the check and the Due count go in the shared Admin Note
+(updated after records are set to Deleted); another PC shows that count and doesn't read the list in the background
+while the check is under a week old, and does once it is older.
 
 Run:  python3 tests/record-retention/test_record_retention.py
 """
@@ -75,9 +77,36 @@ def page_html(user):
             "<script>window.HkUser = { linkPrG: 11, pracID: 11, pracName: %s };</script></body></html>") % json.dumps(user)
 
 
+def note_lines():
+    ns = S['notes']
+    text = [re.sub(r'<[^>]+>', '', x) for x in re.split(r'</p>', ns[-1]['html']) if x.strip()] if ns else []
+    return {l.split(' | ')[0]: l.split(' | ')[1:] for l in text[2:]}
+
+
+def stamp(days_ago):
+    return (NOW - datetime.timedelta(days=days_ago)).strftime('%Y-%m-%d %H:%M')
+
+
 async def halaxy(route):
     req = route.request
     p = urllib.parse.urlparse(req.url).path
+    js = lambda o: route.fulfill(body=json.dumps(o), content_type='application/json')
+    # The shared Admin Note on organisation 78842 (list-data with the whole text, Add and Edit pop-ups).
+    if re.match(r'^/a/pr/555/communication-log/organisation/78842/list-data$', p):
+        return await js({'data': [{'id': n['id'], 'date': '2026-11-15 10:00:00', 'privacy': 'All', 'creator': 'Carl Healy', 'isImportant': False,
+                                   'content': '\n<p class="font-weight-bold">Log Notes</p>\n' + n['html'] + '\n<div class="form-row mt-4">\n    </div>\n'} for n in reversed(S['notes'])]})
+    m = re.match(r'^/a/pr/555/communication-log/organisation/78842/(new|(\d+)/edit)$', p)
+    if m:
+        if req.method == 'GET':
+            old = next((n for n in S['notes'] if str(n['id']) == m.group(2)), None)
+            return await js({'status': 'FORM', 'title': 'Add Admin Note', 'message': "<form id='adminNoteForm'><input type='hidden' name='form[_token]' value='tn'>"
+                             "<select name='form[privacy]'><option value='3' selected>All</option></select><textarea name='form[logContent]'>%s</textarea></form>" % (old['html'] if old else '')})
+        html = dict(urllib.parse.parse_qsl(req.post_data or '', keep_blank_values=True))['form[logContent]']
+        if m.group(2):
+            next(n for n in S['notes'] if str(n['id']) == m.group(2))['html'] = html
+        else:
+            S['notes'].append({'id': 33001 + len(S['notes']), 'html': html})
+        return await js({'status': 'CLOSE', 'url': '/a/pr/555/communication-log'})
     if p.endswith('/patient/list-data') and req.method == 'POST':
         b = json.loads(req.post_data or '{}')
         S['lists'].append((b['startRow'], b['endRow']))
@@ -131,7 +160,7 @@ async def halaxy(route):
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        S.update({'lists': [], 'posts': [], 'status': {}, 'bulk': [], 'caseloads': 0, 'filtered': 0, 'deletedReads': [], 'user': 'Carl Healy'})
+        S.update({'lists': [], 'posts': [], 'status': {}, 'bulk': [], 'caseloads': 0, 'filtered': 0, 'deletedReads': [], 'user': 'Carl Healy', 'notes': []})
         ctx = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
         await ctx.clock.install(time=NOW.isoformat())
         await ctx.route('https://eu.halaxy.com/**', halaxy)
@@ -168,6 +197,13 @@ async def main():
         badge = await pg.evaluate("(document.querySelector('a.upc-rr8-menu .upc-rr8-badge') || {}).textContent")
         todo = await pg.evaluate("JSON.parse(localStorage.getItem('upc-todo:record-retention') || 'null')")
         check('the menu counts the Due records, and To do has its card', badge == '4' and todo and todo['o']['count'] == 4 and len(todo['o']['rows']) == 3, (badge, todo))
+        for _ in range(50):
+            if note_lines().get('due'):
+                break
+            await asyncio.sleep(0.1)
+        nl = note_lines()
+        check('the shared note: when checked and the count, no names', nl.get('checked', [None])[1:] == ['ok'] and nl.get('due', [None])[1:] == ['4']
+              and 'Test' not in json.dumps(S['notes']), (nl, S['notes']))
         await pg.check("[data-upc-list=due] tr[data-upc-id='101'] input[data-upc-tick]")
         await pg.check("[data-upc-list=due] tr[data-upc-id='104'] input[data-upc-tick]")
         tick = await pg.evaluate("(document.querySelector('[data-upc-bulk-for=due]') || {}).textContent")
@@ -206,12 +242,54 @@ async def main():
         await pg.wait_for_function("document.querySelector('.upc-toast')", timeout=10000)
         msg = await pg.evaluate("document.querySelector('.upc-toast').textContent")
         check('the toast says how it went', msg == '1 set to Deleted. 1 not changed.', msg)
+        for _ in range(50):
+            if note_lines().get('due', [None])[1:] == ['1']:
+                break
+            await asyncio.sleep(0.1)
+        badge = await pg.evaluate("(document.querySelector('a.upc-rr8-menu .upc-rr8-badge') || {}).textContent")
+        check('after the deletions: the menu and the shared note count the one left', badge == '1' and note_lines().get('due', [None])[1:] == ['1'], (badge, note_lines()))
         check('the Edit page change: other fields as Halaxy filled them', all(x[1].get('patientdetailmain[linkPaG][customStatus]') == 'deleted' and x[1].get('patientdetailmain[_token]') == 'T'
                                                                                 and x[1].get('patientdetailmain[contactEmail]') == 'a@example.com' for x in S['posts']), S['posts'])
         look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-record-retention]'); return r.classList.contains('upc-native') && !r.shadowRoot && r.querySelector('table').className.startsWith('table table-striped table-bordered'); })()")
         check('Halaxy look', look)
         check('no page errors', not errors, errors)
         await ctx.close()
+
+        # Another PC: the clinic's list was read 2 days ago, so it shows the shared count and reads nothing in the background.
+        async def other_pc(days_ago):
+            S['notes'][:] = [{'id': 33001, 'html': '<p>UPC shared checks: Record retention</p><p>Kept by UPC scripts. Please do not edit: a line that is changed is dropped and checked again.</p>'
+                              '<p>checked | %s | ok</p><p>due | %s | 7</p>' % (stamp(days_ago), stamp(days_ago))}]
+            S['lists'] = []
+            c = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
+            await c.clock.install(time=NOW.isoformat())
+            await c.route('https://eu.halaxy.com/**', halaxy)
+            await c.add_init_script(CORE)
+            await c.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + SCRIPT + "\n});")
+            q = await c.new_page()
+            await q.goto('https://eu.halaxy.com/a/pr/555/patient/')
+            await q.wait_for_selector('a.upc-rr8-menu', timeout=20000)
+            await q.mouse.move(400, 300)
+            await q.mouse.move(420, 320)
+            await q.clock.run_for(25000)
+            for _ in range(80):
+                if S['lists'] or await q.evaluate("!!document.querySelector('a.upc-rr8-menu .upc-rr8-badge')"):
+                    break
+                await asyncio.sleep(0.1)
+            return c, q
+        c, q = await other_pc(2)
+        badge = await q.evaluate("(document.querySelector('a.upc-rr8-menu .upc-rr8-badge') || {}).textContent")
+        todo = await q.evaluate("JSON.parse(localStorage.getItem('upc-todo:record-retention') || 'null')")
+        check('another PC, checked 2 days ago: the shared count in the menu and To do, the list not read', badge == '7' and todo and todo['o']['count'] == 7 and todo['o']['rows'] == [] and not S['lists'],
+              (badge, todo, S['lists']))
+        await c.close()
+        c, q = await other_pc(8)
+        for _ in range(100):
+            if note_lines().get('due', [None])[1:] == ['1']:
+                break
+            await asyncio.sleep(0.1)
+        check('checked 8 days ago: this PC reads the list in the background and shares what it found (the one still due)',
+              S['lists'] == [(0, 100), (100, 200)] and note_lines().get('due') == [stamp(0), '1'] and note_lines().get('checked') == [stamp(0), 'ok'], (S['lists'], note_lines()))
+        await c.close()
 
         S.update({'lists': [], 'user': 'Physio One'})
         ctx = await browser.new_context(timezone_id='Europe/London')
