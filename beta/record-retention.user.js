@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Record retention (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.5
+// @version      0.1.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
@@ -31,17 +31,22 @@
  *    over 8 years ago and never seen). Anyone booked ahead, and Deleted and Contact records, are left out.
  *  - Tick, then "Set N to Deleted" (or "Set all N to Deleted" on Due): confirmed once, then sent in batches of 50
  *    (see below). Nothing is changed without that.
- *  - Checked when the page opens (kept on this PC for a day) and with Check now. Nothing runs in the background.
+ *  - Checked about once a week (CH, 10 Dec 2026: no need for more), in the background on a PC in use or when the page
+ *    opens, and with Check now. The result is kept on the PC for the menu's count of Due records and To do's card.
+ *    The time of the last check and the count are shared through the scripts' Admin Note (ids and numbers only, never
+ *    names), so only one PC in the clinic checks in the background; the others show that count, and read the list
+ *    themselves only when the page is opened.
  */
 (() => {
   'use strict';
   if (window.__hxRecordRetention) return;
   window.__hxRecordRetention = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   const ROUTE = 'upc-record-retention';
   const MENU_CLS = 'upc-rr8-menu';
-  const FRESH = 24 * 3600e3;
+  const FRESH = 7 * 24 * 3600e3;
+  const NOTE_EVERY = 6 * 3600e3;   // how often a PC reads the shared note in the background
   const BATCH = 50;   // patients per status change
   const YEARS = 8;
   const U = () => window.UPC;
@@ -56,6 +61,8 @@
     document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'record-retention.user.js', message: e.message }) }));
   };
   const CSS = `
+    .upc-rr8-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; font-size: .75em; line-height: 18px;
+      text-align: center; font-weight: 600; color: #fff; background: var(--vs-notification-badge-bg-color, #ec6b65); vertical-align: middle; }
     .upc-ret .card { margin-bottom: 24px; }
     .upc-ret .card-header h2 { margin: 0; }
     .upc-ret td.upc-ret-date, .upc-ret td.upc-ret-act { white-space: nowrap; }
@@ -127,9 +134,76 @@
     out.sort((a, b) => (a.last || a.created || 0) - (b.last || b.created || 0));
     const result = { at: Date.now(), by: VERSION, cut, read: rows.length, rows: out };
     store.set('result', result);
-    const a = document.querySelector('a.' + MENU_CLS), due = out.filter((x) => x.group === 'due');
-    if (a && U().todo) U().todo.publish('record-retention', { title: 'Record retention', cls: MENU_CLS, href: a.getAttribute('href'), count: due.length, rows: due.slice(0, 3).map((x) => x.name + ', last seen ' + label(x.last)) });
+    paintCount();
+    shareCount(true);
     return result;
+  }
+
+  // The menu's count and To do's card (CH, 10 Dec 2026): records past the rule (Due), less any set to Deleted since.
+  // The other cards wait for a decision and aren't counted.
+  // Shared with the other PCs (CH, 10 Dec 2026): "checked" (when the list was last read) and "due" (the count, as of its
+  // time: written after a check and after records are set to Deleted). Ids and numbers only, never names.
+  const shared = () => (U().shared ? U().shared('Record retention', { keep: 30 * 864e5, file: 'record-retention.user.js' }) : null);
+  const sharedRecs = () => { try { const sh = shared(); return sh ? sh.cached() : {}; } catch (e) { return {}; } };
+  const dueRows = (r) => (r ? r.rows.filter((x) => x.group === 'due' && done.get(x.id) !== 'ok' && !(r.gone || []).includes(x.id)) : []);
+  // The shared count, when it is newer than this PC's own list (another PC checked, or set records to Deleted, since).
+  function sharedDue(r) {
+    const s = sharedRecs().due;
+    if (!s || s.at === null || !/^\d+$/.test(s.value || '')) return null;
+    return !r || s.at > (r.changed || r.at) + 60e3 ? Number(s.value) : null;
+  }
+  async function shareCount(checked) {
+    const sh = shared();
+    if (!sh) return;
+    const out = { due: String(dueRows(store.get('result', null)).length) };
+    if (checked) out.checked = 'ok';
+    try { await sh.write(out); } catch (e) { console.warn('[UPC record retention] shared note', e); }
+  }
+
+  function paintCount() {
+    const a = document.querySelector('a.' + MENU_CLS);
+    if (!a) return;
+    const r = store.get('result', null);
+    const due = dueRows(r), other = sharedDue(r);
+    const count = other !== null ? other : due.length;
+    if (U().todo) U().todo.publish('record-retention', { title: 'Record retention', cls: MENU_CLS, href: a.getAttribute('href'), count,
+      rows: other !== null ? [] : due.slice(0, 3).map((x) => x.name + ', last seen ' + label(x.last)) });
+    let b = a.querySelector('.upc-rr8-badge');
+    if (!count) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'upc-rr8-badge'; a.appendChild(b); }
+    if (b.textContent !== String(count)) b.textContent = String(count);
+  }
+
+  // Checked in the background about once a week (the patient list, one read in blocks), on a PC in use with Halaxy in
+  // view, so the count is there without opening the page. One PC in the clinic does it: the shared note says when the
+  // list was last read, and a claim stops two PCs reading it at once.
+  async function refreshCount() {
+    if (!allowed() || state.running) return;
+    const sh = shared();
+    if (sh && U().background.ok()) { try { await sh.read(NOTE_EVERY); } catch (e) { /* this PC's own list still applies */ } }
+    const r = store.get('result', null), s = sharedRecs().checked;
+    const last = Math.max(r && r.by === VERSION ? r.at : 0, s && s.at ? s.at : 0);
+    if (!U().background.due(last, FRESH) || !U().background.ok() || U().http.pausedFor() > 0) { paintCount(); return; }
+    if (sh) {
+      let mine = [];
+      try { mine = await sh.claim(['checked']); } catch (e) { /* not claimed: left for now */ }
+      if (!mine.length) { paintCount(); return; }
+    }
+    await run();
+  }
+
+  // Records set to Deleted are taken off this PC's list (kept as "gone", so the count holds after a reload) and the new
+  // count is shared.
+  function settled() {
+    const r = store.get('result', null);
+    if (!r) return;
+    const ids = r.rows.filter((x) => done.get(x.id) === 'ok' && !(r.gone || []).includes(x.id)).map((x) => x.id);
+    if (!ids.length) return;
+    r.gone = (r.gone || []).concat(ids);
+    r.changed = Date.now();
+    store.set('result', r);
+    paintCount();
+    shareCount(false);
   }
 
   // ------------------------------------------------------------------ set to Deleted (in batches)
@@ -151,7 +225,7 @@
 
   async function pump() {
     if (busy || checking) return;
-    if (!jobs.length) { if (sent.size) verify(); return; }
+    if (!jobs.length) { if (sent.size) verify(); else settled(); return; }
     const batch = jobs.splice(0, BATCH);
     busy = new Set(batch.map((j) => j.id));
     render();
@@ -265,6 +339,7 @@
   }
 
   function render() {
+    paintCount();
     if (!root) return;
     const r = store.get('result', null);
     const btn = '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>';
@@ -308,10 +383,12 @@
       const k = e.target.closest('[data-a=bulk], [data-a=all]');
       if (k) deleteRows(k.dataset.list, k.dataset.a === 'all');
     });
+    const r = store.get('result', null);
+    ((r && r.gone) || []).forEach((id) => { if (!done.has(id)) done.set(id, 'ok'); });
     state.unmount = U().ui.mountPage('Record retention', root, MENU_CLS);
     render();
-    const r = store.get('result', null);
-    if (!r || Date.now() - r.at > FRESH || r.by !== VERSION) run();
+    // Read again when this PC's list is over a week old, or another PC has checked or set records to Deleted since.
+    if (!r || Date.now() - r.at > FRESH || r.by !== VERSION || sharedDue(r) !== null) run();
   }
   function unmount() {
     if (!state.unmount) return;
@@ -331,6 +408,8 @@
       }, MENU_CLS, /^patients?$/i);
       window.addEventListener('hashchange', route);
       route();
+      setTimeout(refreshCount, 20e3);
+      setInterval(refreshCount, 30 * 60e3);
     });
   }
 
