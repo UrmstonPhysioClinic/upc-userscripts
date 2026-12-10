@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.7.0
+// @version      0.7.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.7.0';
+  const VERSION = '0.7.1';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -624,6 +624,19 @@
   // Each line's result as a pill, as To do shows its rows' results (CH, 24 Nov 2026): done in green, something
   // to apply in blue, part done or needing a person in amber, a problem in red.
   const PILL = { ok: 'ok', done: 'ok', fix: 'info', resume: 'warn', manual: 'warn', check: 'err', failed: 'err' };
+  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Paid in full', fix: 'Excess', resume: 'Finish', manual: 'By hand', check: 'Check', done: 'Done', failed: 'Failed' }[x.status]);
+  // A row as it stood, kept with the reading so View can carry on from it (CH, 10 Dec 2026: "jump back in as if it had
+  // been just uploaded"): everything the page and its actions use, without the insurer invoice's own lines. Every action
+  // checks Halaxy again before changing anything (a fee already moved is no longer there to move, and is refused).
+  const ROW_KEYS = ['status', 'invoiceId', 'halaxyTotal', 'shortfall', 'message', 'error', 'changes', 'selected', 'already', 'patientIds', 'movedTo', 'resume'];
+  const snapRow = (x, i) => {
+    const y = { i: state.remit.items.indexOf(x.item) };
+    if (y.i < 0) y.item = x.item;
+    ROW_KEYS.forEach((k) => { if (x[k] !== undefined) y[k] = x[k]; });
+    if (x.funder) y.funder = { isFunder: !!x.funder.isFunder, billToOrgId: x.funder.billToOrgId || null, number: x.funder.number || '' };
+    return y;
+  };
+  const unsnapRow = (y, remit) => Object.assign({ changes: [], message: '' }, y, { item: y.item || remit.items[y.i] });
 
   // Halaxy's own classes (cards, tables, buttons, form controls) style the page; these rules only
   // cover what Halaxy has no class for, scoped to our page and using Halaxy's colour variables.
@@ -651,6 +664,7 @@
     .upc-rem .upc-rem-run { margin-top: 8px; }
     .upc-rem .upc-rem-runlog { padding-left: 20px; margin: 0; font-size: .9em; }
     .upc-rem .upc-rem-pdf { margin-left: 8px; }
+    .upc-rem .upc-rem-acts .btn { margin: 0 6px 6px 0; }
   `;
 
   const $ = (s) => sh.querySelector(s);
@@ -678,7 +692,8 @@
         : totalNow !== null ? ', total paid ' + fmt(totalNow) : '';
       html += '<div class="upc-gap"><b>' + esc(r.insurer || 'Unknown insurer') + '</b>' + (r.date ? ' remittance dated ' + esc(r.date) : '') + (r.reference ? ', reference ' + esc(r.reference) : '') +
         '. ' + r.items.length + ' invoice' + (r.items.length === 1 ? '' : 's') + ' read' + totalPart + (editTotal ? '' : '.') +
-        (state.file ? ' <a class="btn btn-outline-primary-light upc-rem-pdf" href="' + esc(pdfUrl()) + '" target="_blank" rel="noopener">Open PDF</a>' : '') + '</div>';
+        (state.file ? ' <a class="btn btn-outline-primary-light upc-rem-pdf" href="' + esc(pdfUrl()) + '" target="_blank" rel="noopener">Open PDF</a>'
+          : state.snap && listed.items[state.snap.key] && listed.items[state.snap.key].file ? ' <button type="button" class="btn btn-outline-primary-light upc-rem-pdf" data-act="pdf" data-key="' + esc(state.snap.key) + '">Open PDF</button>' : '') + '</div>';
       const earlier = (state.runs || []).filter((y) => !state.run || y.id !== state.run.uid);
       if (earlier.length) {
         html += '<details class="upc-rem-runs upc-gap"><summary>Earlier runs (' + earlier.length + ')</summary>' + earlier.slice().reverse().map((y) =>
@@ -707,7 +722,7 @@
         '<table class="table table-striped table-bordered w-100 m-0 upc-rem-results"><thead><tr><th></th><th>Invoice</th><th class="number">Halaxy</th><th class="number">Insurer Paid</th><th class="number">Difference</th><th>Result</th></tr></thead><tbody>';
       state.results.forEach((x, i) => {
         const it = x.item;
-        const label = x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Paid in full', fix: 'Excess', resume: 'Finish', manual: 'By hand', check: 'Check', done: 'Done', failed: 'Failed' }[x.status];
+        const label = rowLabel(x);
         let link = x.invoiceId ? '<a href="' + esc(UPC.base() + '/invoice/' + x.invoiceId) + '" target="_blank" rel="noopener">' + esc(it.invoice) + '</a>' : esc(it.invoice);
         const paidShown = fmt(it.insurerTotal !== undefined && it.insurerTotal !== null ? it.insurerTotal : it.paid);
         let paidCell = paidShown;
@@ -737,7 +752,9 @@
         : !state.attached && toAttach ? 'Attach remittance to ' + toAttach + ' invoice' + (toAttach === 1 ? '' : 's') : !waitingFix && toAttach && canApply() ? 'Apply payment' : '';
       const can = !state.busy && !state.applied;
       const again = !state.busy ? '<button type="button" class="btn btn-outline-primary" data-act="retry">Retry</button>' : '';
-      if ((label && !state.applied) || again) html += '<div class="upc-rem-apply">' + (label && !state.applied ? '<button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button> ' : '') + again + '</div>';
+      // Opened again with View: when the rows were last checked, and by whom.
+      const asAt = state.snap && state.snap.at ? ' <span class="text-muted">As at ' + esc(UPC.dayLabel(state.snap.at) + ' ' + new Date(state.snap.at).toTimeString().slice(0, 5)) + (state.snap.who ? ' (' + esc(state.snap.who) + ')' : '') + '.</span>' : '';
+      if ((label && !state.applied) || again) html += '<div class="upc-rem-apply">' + (label && !state.applied ? '<button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button> ' : '') + again + asAt + '</div>';
       html += '</div></div>';
     }
     html += listHtml(listed) + '</div>';
@@ -761,6 +778,7 @@
     state.hist = [];
     state.runs = [];
     state.key = null;
+    state.snap = null;
     const run = state.run = UPC.ui.run.start(0);
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
@@ -1052,6 +1070,8 @@
   const filedName = () => identity() + '|' + masterComment();
   const fileDue = () => !state.filed || state.filedAs !== filedName();
   async function fileMaster(orgId, say) {
+    await ensureFile(say);
+    if (!state.file) throw new Error('no PDF to file');
     const ref = state.remit.reference, named = identity(), comments = masterComment();
     const filed = (id) => { state.org = String(orgId); state.fileId = id ? String(id) : null; state.filed = true; state.filedAs = filedName(); };
     // Filed before under another name (read before its details were corrected): that copy, found by its id.
@@ -1211,7 +1231,13 @@
 
   // Attaches the remittance to every matched invoice (the ones it is already on are left as they are) and returns the
   // profiles the invoices are billed to (one, normally: the insurer's).
+  // A remittance opened again with View has no PDF loaded: the copy on the profile, fetched when it is needed.
+  async function ensureFile(say) {
+    if (state.file || !state.fileId) return;
+    try { state.file = await filedPdf({ file: state.fileId, key: identity() }); } catch (e) { say('Could not open the PDF on the profile (' + (e.message || e) + ').', true); }
+  }
   async function attachAll(say, run) {
+    await ensureFile(say);
     const orgs = new Set();
     {
       const title = oldTitle(), named = identity();
@@ -1692,8 +1718,21 @@
       try { await handleFile(await filedPdf(x)); } catch (e) { status('Could not open the remittance (' + (e.message || e) + '). Open it from the ' + x.insurer + ' profile instead.'); }
       return;
     }
-    Object.assign(state, { busy: true, file: null, remit: saved.remit, results: [], applied: false, attached: !x.unfiled, filed: !!x.file, org: x.org || null,
-      fileId: x.file || null, filedAs: x.file ? null : '', hist: [], runs: saved.runs || [], key, oldKey: null });
+    // Where it was left (CH, 10 Dec 2026: "why can we not just see where we are up to"): its rows as at its last run,
+    // and the runs' steps, with nothing asked of Halaxy. Check now checks it again, with the buttons for what's left.
+    const rows = Array.isArray(saved.rows) && saved.rows.every((y) => y && y.status) ? saved.rows.map((y) => unsnapRow(y, saved.remit)).filter((y) => y.item) : null;
+    Object.assign(state, { file: null, remit: saved.remit, results: rows || [], applied: false, attached: !x.unfiled, filed: !!x.file, org: x.org || null,
+      fileId: x.file || null, filedAs: x.file ? null : '', hist: [], runs: saved.runs || [], key, oldKey: null, run: null,
+      snap: { key, at: rows ? saved.rowsAt || null : null, who: saved.rowsBy || '' } });
+    status('');
+    render();
+    if (!rows) recheckSaved(key);   // kept before rows were: checked again, as before
+  }
+  // Retry on a remittance being viewed, or one kept without its rows: each invoice checked again in Halaxy.
+  async function recheckSaved(key) {
+    const x = cachedReg().items[key];
+    if (!x || state.busy) return;
+    Object.assign(state, { busy: true, snap: null, results: [] });
     const run = state.run = UPC.ui.run.start(0);
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
@@ -1713,15 +1752,17 @@
     }
     await saveReading();
   }
-  // Open PDF: the copy filed on the profile, in a new tab (opened first, so the browser doesn't block it).
+  // Open PDF: the copy filed on the profile, shown in one new tab. The tab is opened first (so the browser doesn't block
+  // it) and then shown the PDF itself: Halaxy's own address for the file downloads it into another tab (CH, 10 Dec 2026).
   async function openPdf(key) {
     const x = cachedReg().items[key];
     if (!x || !x.file) return;
     const w = window.open('', '_blank');
     try {
-      const d = await UPC.orgFiles.details(x.file);
-      if (!d.fileUrl) throw new Error('the profile does not show its file');
-      if (w) w.location.href = d.fileUrl; else window.open(d.fileUrl, '_blank');
+      const f = await filedPdf(x);
+      const url = URL.createObjectURL(new Blob([f], { type: 'application/pdf' }));
+      if (w) w.location.href = url; else window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60e3);
     } catch (e) {
       if (w) w.close();
       status('Could not open the PDF (' + (e.message || e) + '). Open it from the ' + x.insurer + ' profile instead.');
@@ -1741,6 +1782,8 @@
     // What to keep is taken now: another remittance can be read while this is saved.
     const key = state.key, remit = state.remit, oldKey = state.oldKey;
     if (!key || !remit) return;
+    const rows = state.results.length ? state.results.map(snapRow) : null;
+    if (state.snap) state.snap.at = Date.now();
     const runs = (state.runs || []).slice();
     const run = state.run;
     if (run && run.lines.length) {
@@ -1754,7 +1797,8 @@
       await readings().pull(readStore(), 0);
       const all = cachedReadings();
       if (oldKey && oldKey !== key) delete all.items[oldKey];
-      all.items[key] = { at: Date.now(), remit, runs: kept };
+      const before = all.items[key] || (oldKey && all.items[oldKey]) || {};
+      all.items[key] = Object.assign({ at: Date.now(), remit, runs: kept }, rows ? { rows, rowsAt: Date.now(), rowsBy: me() } : { rows: before.rows, rowsAt: before.rowsAt, rowsBy: before.rowsBy });
       const listed = cachedReg().items;
       Object.keys(all.items).forEach((k) => { if (k !== key && !listed[k]) delete all.items[k]; });
       const order = Object.keys(all.items).filter((k) => k !== key)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Remittances 0.7.1, core 0.1.109, 10 Dec 2026 (beta)
+- Remittances: **View** carries on where the remittance was left (CH, 10 Dec 2026: "jump back in as if it had been just uploaded"). The rows, results and buttons come back as they were at its last run, with "As at <time> (<who>)", and nothing is asked of Halaxy until a button is pressed. Every action still checks Halaxy before changing anything. Retry checks every invoice again. The PDF is fetched from the profile only when attaching or filing needs it.
+- Remittances: **Open PDF** opens the PDF in one new tab (it opened an empty tab and then another).
+- Remittances: space between the buttons in a row.
+- Core: while a script waits for Halaxy (pacing, Halaxy busy, spacing between changes), a progress bar shows the moving "working" bar with the countdown, and goes back to showing how far along once the wait is over (CH, 10 Dec 2026).
+
 ## Patient forms 0.1.14, 10 Dec 2026 (beta)
 - Filled-in forms (CH, 10 Dec 2026: a form filled in at 13:48 still got its 18:00 reminder; no PC was in use after 15:20, so the one check, from 16:30, never ran): once a reminder is set up, whether the form has been filled in is checked about hourly while a PC is in use, and once more from 16:30. A few a run.
 - No reminder set up twice (9 Dec 2026: a PC whose run stopped part way had set up two reminders without recording them, and another PC set them up again): before setting one up, a reminder already in the patient's scheduled emails for that time is used.
