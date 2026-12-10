@@ -805,8 +805,18 @@ async def main():
         check('a scanned remittance not attached yet stays in the list, with View', lr['view'] and 'AXA' in lr['text'], lr)
         readnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittance readings' in n['html']), '')
         check('the readings are shared in an Admin Note, each with what was read', 'UPC-40001' in readnote and 'AXA' in readnote and '&quot;remit&quot;:null' not in readnote, readnote[:300])
+        # View: carries on where it was left, from the reading kept, asking Halaxy nothing (CH, 10 Dec 2026: "as if it had
+        # been just uploaded"); Retry checks it again
+        S['log'] = []
         await pg.evaluate("(%s).querySelector('[data-act=view]').click()" % axa_row)
-        await until(pg, "!!document.querySelector('[data-upc-remittances] .upc-rem-runs') && document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr').length === 3 && !!document.querySelector('[data-upc-remittances] [data-act=retry]')", timeout=120)
+        await until(pg, "document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr').length === 3 && !!document.querySelector('[data-upc-remittances] [data-act=retry]')", timeout=60)
+        snap = await pg.evaluate("""({ rows: [...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')),
+            text: document.querySelector('[data-upc-remittances] .upc-rem-apply').innerText.replace(/\\s+/g, ' '),
+            fix: !!document.querySelector('[data-upc-remittances] [data-act=recheck]') })""")
+        asked = [x for x in S['log'] if '/invoice/' in x[2] and 'communication-log' not in x[2]]
+        check('View: the rows as they were left, ready to act on, with when; no invoice asked of Halaxy', 'UPC-40001' in snap['rows'][2] and 'As at ' in snap['text'] and snap['fix'] and not asked, (snap, asked[:5]))
+        await pg.click('[data-upc-remittances] [data-act=retry]')
+        await until(pg, "!!document.querySelector('[data-upc-remittances] .upc-rem-runs') && document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr').length === 3 && !!document.querySelector('[data-upc-remittances] [data-act=retry]') && !document.querySelector('[data-upc-remittances] .upc-run .progress')", timeout=120)
         got = await pg.evaluate("""({ rows: [...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')),
             head: document.querySelector('[data-upc-remittances] .upc-gap').textContent,
             runs: (document.querySelector('[data-upc-remittances] .upc-rem-runs summary') || {}).textContent || '',

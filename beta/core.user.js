@@ -232,11 +232,24 @@
     if (w.why === 'pace') return 'Waiting ' + t + ' to keep requests to Halaxy at a steady pace.';
     return 'Next step in ' + t + '.';
   }
+  // While waiting, a progress bar shows Halaxy's moving "working" bar instead of how far along it is (CH, 10 Dec 2026).
+  const WAIT_BAR = '<div class="progress-bar progress-bar-striped progress-bar-animated upc-wait-bar" style="width:100%"></div>';
+  function waitBars(rootEl, on) {
+    (rootEl || document).querySelectorAll('.upc-run .progress, .upc-run-inline .progress').forEach((p) => {
+      if (!p.querySelector('.upc-bar')) return;   // already the moving bar
+      p.classList.toggle('upc-waiting', on);
+      p.querySelectorAll('.upc-bar').forEach((b) => { b.style.display = on ? 'none' : 'block'; });
+      const w = p.querySelector('.upc-wait-bar');
+      if (on && !w) p.insertAdjacentHTML('beforeend', WAIT_BAR);
+      if (!on && w) w.remove();
+    });
+  }
   setInterval(() => {
     const els = document.querySelectorAll('.upc-pace-wait');
     if (!els.length) return;
     const t = waitText();
     els.forEach((el) => { if (el.textContent !== t) el.textContent = t; el.hidden = !t; });
+    waitBars(document, !!t);
   }, 500);
 
   // ------------------------------------------------------------------ invoices
@@ -2461,6 +2474,7 @@
       .upc-native input[type=range], .upc-dialog input[type=range], .upc-native progress, .upc-dialog progress { accent-color: #994DE6; }
     .upc-native .upc-run-now { margin-top: 4px; }
     .upc-native .upc-run-inline { display: inline-flex; align-items: center; gap: 8px; }
+    .upc-native .progress.upc-waiting > .upc-bar { display: none !important; }
     .upc-native .upc-run-inline .progress { display: inline-block; width: 120px; height: 8px; background: var(--vs-card-header-bg-color, #e9ecef); border-radius: 4px; overflow: hidden; }
     .upc-native .upc-run-inline .progress-bar { display: block; height: 100%; background-color: var(--vs-btn-primary-bg-color, var(--primary, #7c3fe4)); }
     .upc-native .upc-run-log > summary { display: inline-block; list-style: none; margin-top: 8px; }

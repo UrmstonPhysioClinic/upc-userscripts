@@ -5,6 +5,12 @@
 - Applying a deposit that is assigned to a practitioner first takes the assignment off with the deposit's own Edit pop-up, and checks it in the list.
 - The health check also watches the deposit list's practitioner field and the Add deposit pop-up's practitioner box.
 
+## Remittances 0.7.1, core 0.1.109, 10 Dec 2026 (beta)
+- Remittances: **View** carries on where the remittance was left (CH, 10 Dec 2026: "jump back in as if it had been just uploaded"). The rows, results and buttons come back as they were at its last run, with "As at <time> (<who>)", and nothing is asked of Halaxy until a button is pressed. Every action still checks Halaxy before changing anything. Retry checks every invoice again. The PDF is fetched from the profile only when attaching or filing needs it.
+- Remittances: **Open PDF** opens the PDF in one new tab (it opened an empty tab and then another).
+- Remittances: space between the buttons in a row.
+- Core: while a script waits for Halaxy (pacing, Halaxy busy, spacing between changes), a progress bar shows the moving "working" bar with the countdown, and goes back to showing how far along once the wait is over (CH, 10 Dec 2026).
+
 ## Bank statement 0.4.0, 10 Dec 2026 (beta)
 - Each statement's payments are kept as they stand, for every PC, in the Admin Note "UPC shared list: Bank statements" (CH, 10 Dec 2026: "a persistent workflow ... come back and complete actions later"). **View** carries on from there at once, with its buttons and "As at <time> (<who>)". **Check now** matches the payments again in Halaxy.
 - Payments still to do (to record, apply, choose or add a task for) count towards the Bank Statements menu number, along with a statement that is due. The list shows each statement's count.
