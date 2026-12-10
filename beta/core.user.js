@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.110
+// @version      0.1.111
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.110';
+  const VERSION = '0.1.111';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -1040,7 +1040,7 @@
       const path = '/invoicefunctions/payment/' + encodeURIComponent(depositId) + '/edit';
       const { doc } = await http.popup(path);
       const form = doc.querySelector('form');
-      const fields = ['form[practitioner]', 'form[clinic]', 'form[location]'].filter((n) => form && form.querySelector('[name="' + n + '"]'));
+      const fields = ['form[linkPrG]', 'form[practitioner]', 'form[clinic]', 'form[location]'].filter((n) => form && form.querySelector('[name="' + n + '"]'));
       if (!form || !fields.length) throw new UPCError('The deposit is assigned to a practitioner and its Edit pop-up has changed: clear Assigned practitioner by hand, then apply it.');
       const pairs = serialize(form).map(([k, v]) => [k, fields.includes(k) ? '' : v]);
       const res = await http.postForm(path, pairs);
@@ -1079,17 +1079,49 @@
       return added[0];
     },
     // Applies a deposit to whole invoices (their full balances). Checks the deposit's balance fell by `total` (pence).
+    // Applies a deposit to whole invoices (their full balances), one invoice at a time from the invoice's own "Deposit"
+    // pop-up, as a person does (CH, 10 Dec 2026). The profile's "Apply deposit as invoice payment" list stops at 20
+    // invoices, oldest first, so recent ones were never offered there (live, 10 Dec 2026: UPC-38239). Each payment is
+    // checked against the invoice and the deposit's balance. Stopping part way says which invoices were paid.
     async apply(orgId, depositId, invoiceIds, total) {
       let before = (await deposits.list(orgId)).find((d) => d.id === String(depositId));
       if (!before) throw new UPCError('The deposit is no longer on the profile, so nothing was applied.');
-      if (before.practitioner || before.clinic) before = await deposits.unassign(orgId, depositId);
       if (before.balance < total) throw new UPCError('The deposit has ' + money.fmt(before.balance) + ' left, less than ' + money.fmt(total) + ', so nothing was applied.');
-      const path = '/invoicefunctions/payment/' + encodeURIComponent(depositId) + '/allocate';
-      const { doc } = await http.popup(path);
-      const token = doc.querySelector('form#allocatePaymentForm [name="form[_token]"]');
-      if (!token) throw new UPCError('Halaxy\'s apply deposit pop-up has changed, so nothing was applied.');
-      const res = await http.postForm(path, invoiceIds.map((id) => ['form[invoices][]', String(id)]).concat([['form[_token]', token.value]]));
-      if (res && res.status === 'FORM') throw new UPCError('Halaxy did not apply the deposit' + (Array.isArray(res.errors) && res.errors.length ? ': ' + res.errors.join(' ') : '.'));
+      let left = before.balance, unassigned = false;
+      const paid = [];
+      for (const id of invoiceIds) {
+        try {
+          const inv = await invoice.fetch(id);
+          const owed = inv.outstanding || 0;
+          if (owed <= 0) throw new UPCError(inv.number + ' shows nothing outstanding');
+          if (owed > left) throw new UPCError(inv.number + ' owes ' + money.fmt(owed) + ', more than the ' + money.fmt(left) + ' left on the deposit');
+          const path = '/invoicefunctions/' + encodeURIComponent(id) + '/pay/deposit/' + encodeURIComponent(depositId);
+          let { doc } = await http.popup(path);
+          const offered = (d) => [...d.querySelectorAll('select[name="form[deposit]"] option')].some((o) => o.value === String(depositId));
+          // Not offered for this invoice: a deposit assigned to another practitioner pays only theirs.
+          if (!offered(doc) && !unassigned && (before.practitioner || before.clinic)) { await deposits.unassign(orgId, depositId); unassigned = true; ({ doc } = await http.popup(path)); }
+          const form = doc.querySelector('form');
+          if (!form || !form.querySelector('[name="form[amount]"]') || !form.querySelector('select[name="form[deposit]"]')) throw new UPCError('Halaxy\'s deposit pop-up on ' + inv.number + ' has changed');
+          if (!offered(doc)) throw new UPCError('Halaxy does not offer the deposit on ' + inv.number);
+          const set = { 'form[deposit]': String(depositId), 'form[amount]': (owed / 100).toFixed(2) };
+          const dateEl = form.querySelector('[name="form[paymentDate]"]');
+          if (dateEl && !clean(dateEl.value)) set['form[paymentDate]'] = dayLabel(Date.now());
+          const pairs = serialize(form).filter(([k]) => !(k in set));
+          Object.keys(set).forEach((k) => pairs.push([k, set[k]]));
+          const res = await http.postForm(path, pairs);
+          if (res && res.status === 'FORM') throw new UPCError('Halaxy did not take the deposit on ' + inv.number + (Array.isArray(res.errors) && res.errors.length ? ': ' + res.errors.join(' ') : ''));
+          const now = (await deposits.list(orgId)).find((d) => d.id === String(depositId));
+          if (!now || now.balance !== left - owed) throw new UPCError('Halaxy took the deposit on ' + inv.number + ', but the deposit now has ' + (now ? money.fmt(now.balance) : 'nothing') + ' left, not ' + money.fmt(left - owed));
+          left = now.balance;
+          paid.push(inv.number);
+        } catch (e) {
+          const msg = (e && e.message) || String(e);
+          const err = new UPCError(paid.length ? msg + '. Applied to ' + paid.join(', ') + ' already; apply the rest by hand.' : msg + ', so nothing was applied.');
+          err.undone = !paid.length;
+          err.paid = paid;
+          throw err;
+        }
+      }
       const after = (await deposits.list(orgId)).find((d) => d.id === String(depositId));
       if (!after || after.balance !== before.balance - total) throw new UPCError('Halaxy applied the deposit, but it now has ' + (after ? money.fmt(after.balance) : 'nothing') + ' left, not ' + money.fmt(before.balance - total) + '. Check the profile and the invoices.');
       return after;
