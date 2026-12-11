@@ -1,5 +1,16 @@
 # Changelog
 
+## Remittances 0.9.0, Bank statement 0.6.0, core 0.1.113, 11 Dec 2026 (beta)
+- Remittances and Bank statement laid out so it's clear what you're looking at (CH, 11 Dec 2026):
+  - View opens a remittance or statement under its own row in the list, with Hide to close it. It no longer opens at the top of the page.
+  - "Upload remittance" and "Upload statement": a purple button at the top right that opens an upload pop-up. The "Read a Remittance" and "Read a Bank Statement" cards are gone.
+  - A new upload shows in a "New Remittance" or "New Statement" card at the top until it's in the list, then opens under its row.
+  - Delete, after asking:
+    - Remittances: takes a remittance off the list. Its PDF on the insurer's profile and invoices, and any excess moved, stay.
+    - Bank statement: takes a statement off the list and deletes its register entry on the Starling Bank profile. Deposits and payments recorded from it stay.
+    - Uploading it again brings it back.
+- Core: a list can have a details row under a row (`tr data-upc-detail="<id>"`). It stays under its row through sorting, search and paging, and is not counted.
+
 ## Remittances 0.8.0, Bank statement 0.5.0, core 0.1.112, 11 Dec 2026 (beta)
 - No more tasks for money that hasn't come (CH, 11 Dec 2026: tasks are for when something goes wrong and for one-off issues; too many and nothing gets done). These are now shown and counted where the work is done:
   - Remittances: a remittance whose money isn't in the bank 10 days after its payment date shows "Not in the bank yet" under For You. It counts on the menu for whoever applies deposits.
