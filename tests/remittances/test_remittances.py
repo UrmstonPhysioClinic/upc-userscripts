@@ -459,10 +459,12 @@ async def main():
         # Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026), and listed until settled
         check('attached to every matched invoice on reading, before anything is applied', sorted(S['attachments']) == [101, 102, 103] and all(len(v) == 1 for v in S['attachments'].values()), S['attachments'])
         check('filed on the insurer\'s profile on reading', len(S.get('orgfiles', [])) == 1, S.get('orgfiles'))
-        listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] > tbody > tr:not([data-upc-detail])')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         check('listed with its insurer, date, total, invoices and history', len(listed) == 1 and 'WPA' in listed[0] and '08-Oct-2026' in listed[0] and '£ 254.00' in listed[0] and 'UPC-40002' in listed[0] and 'Read' in listed[0], listed)
-        acts = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] tbody tr [data-act]')].map(b => b.textContent)")
-        check('each row: View, and Open PDF for the copy filed on the profile', acts[:2] == ['View', 'Open PDF'], acts)
+        acts = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] > tbody > tr:not([data-upc-detail]) > td [data-act]')].map(b => b.textContent)")
+        check('each row: View (Hide on the one open), and Open PDF for the copy filed on the profile', acts[:2] == ['Hide', 'Open PDF'], acts)
+        det = await pg.evaluate("[!!document.querySelector('[data-upc-remittances] tr[data-upc-detail] .upc-rem-results'), !document.querySelector('[data-upc-remittances] .upc-rem-new'), !!document.querySelector('[data-upc-remittances] .upc-rem-detail [data-act=delete]')]")
+        check('the remittance read opens under its own row in the list, with Delete and Close (CH, 11 Dec 2026)', det == [True, True, True], det)
         check('the reading\'s PDF can be opened from the page', await pg.evaluate("!!document.querySelector('[data-upc-remittances] a.upc-rem-pdf[href^=\"blob:\"]')"))
         regnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html']), '')
         check('the list is shared in an Admin Note', '"WPA remittance 2026-10-08' in regnote.replace('&quot;', '"'), regnote[:300])
@@ -820,7 +822,7 @@ async def main():
             await idle(pg, 500)
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/101')
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
-        axa_row = "[...document.querySelectorAll('.upc-rem-list tbody tr')].find(r => r.innerText.includes('AXA'))"
+        axa_row = "[...document.querySelectorAll('.upc-rem-list table[data-upc-list] > tbody > tr:not([data-upc-detail])')].find(r => r.innerText.includes('AXA'))"
         await until(pg, "!!document.querySelector('[data-upc-remittances] [data-act=check]') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
         await pg.click('[data-upc-remittances] [data-act=check]')
         await until(pg, "!!(%s)" % axa_row, timeout=60)
@@ -877,12 +879,12 @@ async def main():
         await run(pg, "UPC.sharedResult('Remittances').push(Object.assign(%s, { at: Date.now() }))" % json.dumps({'v': 1, 'checked': 0, 'items': items}))
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/101')   # a fresh page (only the # would change otherwise)
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
-        await until(pg, "document.querySelectorAll('.upc-rem-list tbody tr').length === 5 && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
+        await until(pg, "document.querySelectorAll('.upc-rem-list table[data-upc-list] > tbody > tr:not([data-upc-detail])').length === 5 && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
         if await pg.evaluate("document.querySelector('.upc-rem-list').innerText.includes('Not checked')"):
             await pg.click('[data-upc-remittances] [data-act=check]')
             await until(pg, "!document.querySelector('.upc-rem-list').innerText.includes('Not checked') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
         got = await pg.evaluate("""[...document.querySelectorAll('.upc-rem-list .card')].map(c => [c.querySelector('h2').textContent,
-            [...c.querySelectorAll('tbody tr')].map(r => r.cells[2].textContent + '|' + r.cells[5].innerText.replace(/\\s+/g, ' '))])""")
+            [...c.querySelectorAll('table[data-upc-list] > tbody > tr:not([data-upc-detail])')].map(r => r.cells[2].textContent + '|' + r.cells[5].innerText.replace(/\\s+/g, ' '))])""")
         check('for you: excess to move, deposit ready', got[0][0] == 'Needs Action (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit to apply Deposit of £ 120.00 on the profile'], got)
         check('waiting: money not in the bank, patient owes the excess', got[1][0] == 'In Progress (2)' and sorted(got[1][1]) == ['|Not in the bank 1 of 1 invoice unpaid', '|Patient owes excess UPC-30002'], got)
         check('settled once everything is paid', got[2][0] == 'Settled (1, last 90 days)' and got[2][1] == ['|Settled'], got)
@@ -922,7 +924,7 @@ async def main():
              'moved': {'UPC-40005': [{'n': 'UPC-30005', 'id': '205', 'f': '105', 'fees': [{'date': '06-Oct-2026', 'amount': 3600}]}]}, 'hist': [[0, 'Wendy Pritchard', 'Read']]}
         await run(pg, "(f) => { const r = UPC.storage('upc-remit-reg:').get('result'); r.items[f.key] = f; r.checked = 0; r.at = Date.now(); return UPC.sharedResult('Remittances').push(r); }", F)
         await pg.click('[data-upc-remittances] [data-act=check]')
-        row = "[...document.querySelectorAll('.upc-rem-list tbody tr')].find(r => r.innerText.includes('UPC-40005'))"
+        row = "[...document.querySelectorAll('.upc-rem-list table[data-upc-list] > tbody > tr:not([data-upc-detail])')].find(r => r.innerText.includes('UPC-40005'))"
         await until(pg, row + " && " + row + ".querySelector('[data-act=hold]')", timeout=60)
         txt = await pg.evaluate(row + ".cells[5].innerText.replace(/\\s+/g, ' ')")
         check('a moved excess still unpaid: Patient owes excess, with Hold Excess', txt == 'Patient owes excess UPC-30005', txt)

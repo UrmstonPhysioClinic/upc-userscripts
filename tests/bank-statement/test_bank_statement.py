@@ -341,6 +341,14 @@ async def halaxy(route):
     if m:
         return await js({'data': [{'id': n['id'], 'date': n['date'], 'channel': '', 'category': '', 'assignee': '', 'privacy': 'All', 'creator': n['creator'], 'isImportant': False, 'taskCount': 0,
                                    'content': '\n<p class="font-weight-bold">Log Notes</p>\n' + n['html'] + '\n<div class="form-row mt-4">\n    </div>\n', 'actions': ''} for n in reversed(notes.get(int(m.group(1)), []))]})
+    # Delete (capture 14 Nov 2026): the pop-up's Delete button links to .../delete/<hex>
+    m = re_.match(r'^/a/pr/555/communication-log/organisation/(\d+)/(\d+)/delete(/([0-9a-f]+))?$', p)
+    if m:
+        org, nid = int(m.group(1)), int(m.group(2))
+        if not m.group(3):
+            return await js({'status': 'FORM', 'title': 'Delete Admin Note', 'message': "<div><a class='btn btn-outline-danger ajax' href='/a/pr/555/communication-log/organisation/%d/%d/delete/ab12'>Delete</a></div>" % (org, nid)})
+        notes[org] = [n for n in notes.get(org, []) if n['id'] != nid]
+        return await js({'status': 'CLOSE', 'url': '/a/pr/555/communication-log/organisation/%d' % org})
     m = re_.match(r'^/a/pr/555/communication-log/organisation/(\d+)/(new|(\d+)/edit)$', p)
     if m:
         org = int(m.group(1))
@@ -442,16 +450,16 @@ async def context(browser, bank=None):
     return ctx
 
 
-ROWS = """[...document.querySelectorAll('[data-upc-bank-statement] table:not([data-upc-list]) tbody tr')].map((tr) => ({ off: tr.classList.contains('upc-off'),
+ROWS = """[...document.querySelectorAll('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr')].map((tr) => ({ off: tr.classList.contains('upc-off'),
   cells: [...tr.cells].map((c) => c.textContent.replace(/\\s+/g, ' ').trim()), radios: tr.querySelectorAll('input[type=radio]').length,
   rec: !!tr.querySelector('[data-rec]') }))"""
 URL = 'https://eu.halaxy.com/a/pr/555/invoice/#upc-bank-statement'
 
 
 async def open_statement(pg, pdf):
-    await pg.wait_for_selector('[data-upc-bank-statement] .upc-bank-drop', state='attached', timeout=20000)
+    await pg.wait_for_selector('[data-upc-bank-statement] input[data-upload]', state='attached', timeout=20000)
     await pg.set_input_files('[data-upc-bank-statement] input[type=file]', str(pdf))
-    await until(pg, "document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
+    await until(pg, "document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays]') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
     return await pg.evaluate(ROWS)
 
 
@@ -471,7 +479,7 @@ async def record_all(pg):
     await pg.click('[data-upc-bank-statement] [data-a=all]')
     await pg.wait_for_selector('[data-upc-bank-confirm]', timeout=10000)
     await pg.click('[data-upc-bank-confirm] [data-c=yes]')
-    await until(pg, "/^Finished:/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '') && !!document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])')", timeout=240)
+    await until(pg, "/^Finished:/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '') && !!document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays]')", timeout=240)
 
 
 async def main():
@@ -535,7 +543,7 @@ async def main():
         try:
             await record_all(pg)
         except Exception:
-            print("rows when recording stalled:", S['added'], await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table:not([data-upc-list]) tbody tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').slice(0, 300))"))
+            print("rows when recording stalled:", S['added'], await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').slice(0, 300))"))
             raise
         rows = await pg.evaluate(ROWS)
         acts = {(r['cells'][1], r['cells'][3]): r['cells'][5] for r in rows}
@@ -587,11 +595,11 @@ async def main():
         await pg.goto(URL)
         await pg.reload()
         await until(pg, "!!document.querySelector('[data-upc-bank-statement] [data-view]')", timeout=60)
-        listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table[data-upc-list] tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table[data-upc-list] > tbody > tr:not([data-upc-detail])')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         check('statements read: listed with the period, who read it and View', len(listed) == 1 and '01-Oct-2026 to 30-Oct-2026' in listed[0] and 'Carl Healy' in listed[0] and 'View' in listed[0], listed)
         S['log'] = []
         await pg.click('[data-upc-bank-statement] [data-view]')
-        await until(pg, "!!document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])')", timeout=60)
+        await until(pg, "!!document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays]')", timeout=60)
         rows = await pg.evaluate(ROWS)
         acts = [r['cells'][5] for r in rows]
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
@@ -606,6 +614,17 @@ async def main():
         check('View: no PDF to open (statements are not stored), nothing written', not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] .upc-bank-pdf')")
               and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
         # A deposit still waiting for its remittance 10 days on: counted and said on its row, never a task (CH, 11 Dec 2026)
+        det = await pg.evaluate("[!!document.querySelector('[data-upc-bank-statement] tr[data-upc-detail] table[data-upc-bank-pays]'), !document.querySelector('[data-upc-bank-statement] .upc-bank-new'), (document.querySelector('[data-upc-bank-statement] [data-view]') || {}).textContent]")
+        check('View: the statement opens under its own row in the list, its button now Hide (CH, 11 Dec 2026)', det == [True, True, 'Hide'], det)
+        # Delete (CH, 11 Dec 2026): asks first; the register entry and the kept rows go
+        await pg.click('[data-upc-bank-statement] [data-a=delete]')
+        await pg.wait_for_selector('[data-upc-bank-confirm] [data-c=yes]', timeout=10000)
+        ask = await pg.evaluate("document.querySelector('[data-upc-bank-confirm]').innerText")
+        await pg.click('[data-upc-bank-confirm] [data-c=yes]')
+        await until(pg, "!document.querySelector('[data-upc-bank-statement] tr[data-upc-id]') && !document.querySelector('[data-upc-bank-statement] [data-upc-detail]')", timeout=30)
+        gone = await pg.evaluate("[document.querySelector('[data-upc-bank-statement]').innerText, Object.keys((UPC.storage('upc-bank:kept:').get('result') || {items: {}}).items).length]")
+        check('Delete: asks first, then the statement leaves the list, its register entry and its kept rows', 'delete statement' in ask.lower() and not S['notes'].get(78812) and gone[1] == 0
+              and 'Deleted from the list.' in gone[0], (ask, S['notes'].get(78812), gone))
         check('no task for a deposit still waiting', not any('not applied after' in t.get('form[title]', '') for ts in S['orgtasks'].values() for t in ts), S['orgtasks'])
         await ctx.close()
 
@@ -615,11 +634,11 @@ async def main():
         pg = await ctx.new_page()
         await pg.goto(URL)
         await open_statement(pg, pdf)
-        await pg.click('[data-upc-bank-statement] tbody tr:nth-child(1) [data-rec]')
+        await pg.click('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(1) [data-rec]')
         await pg.wait_for_selector('[data-upc-bank-confirm]', timeout=10000)
         await pg.click('[data-upc-bank-confirm] [data-c=yes]')
-        await until(pg, "document.querySelector('[data-upc-bank-statement] tbody tr:nth-child(1) .upc-err')", timeout=60)
-        err = await pg.evaluate("document.querySelector('[data-upc-bank-statement] tbody tr:nth-child(1) .upc-err').textContent")
+        await until(pg, "document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(1) .upc-err')", timeout=60)
+        err = await pg.evaluate("document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(1) .upc-err').textContent")
         tk = S['orgtasks'].get(501, [])
         check('less outstanding than expected: deposit added, not applied, says why', len(S['added']) == 1 and not S['allocs'] and 'Deposit added, not applied: UPC-0901 now shows £ 30.00 outstanding, not £ 40.00' in err, (err, S['added'], S['allocs']))
         check('and a task on the Bupa profile', len(tk) == 1 and tk[0].get('form[title]') == 'Bupa deposit 05-Oct-2026 £ 120.00: not applied, please check' and tk[0].get('form[priority]') == '3' and tk[0].get('form[linkPrGs][]') == '31', tk)
@@ -631,11 +650,11 @@ async def main():
         pg = await ctx.new_page()
         await pg.goto(URL)
         await open_statement(pg, pdf)
-        await pg.click('[data-upc-bank-statement] tbody tr:nth-child(1) [data-rec]')
+        await pg.click('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(1) [data-rec]')
         await pg.wait_for_selector('[data-upc-bank-confirm]', timeout=10000)
         await pg.click('[data-upc-bank-confirm] [data-c=yes]')
-        await until(pg, "document.querySelector('[data-upc-bank-statement] tbody tr:nth-child(1) .upc-err')", timeout=60)
-        err = await pg.evaluate("document.querySelector('[data-upc-bank-statement] tbody tr:nth-child(1) .upc-err').textContent")
+        await until(pg, "document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(1) .upc-err')", timeout=60)
+        err = await pg.evaluate("document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(1) .upc-err').textContent")
         tk = S['orgtasks'].get(501, [])
         check('deposit refused: nothing added or applied, a task for CH', not S['added'] and not S['allocs'] and 'Not recorded: Halaxy did not accept the deposit: Payment could not be saved' in err and 'Task added for Carl Healy' in err
               and len(tk) == 1 and tk[0].get('form[title]', '').startswith('Bank statement could not record Bupa £ 120.00'), (err, tk))
@@ -733,7 +752,7 @@ async def main():
         await until(pg, "/Saved to the register/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '')", timeout=60)
         reg = S['notes'].get(78812, [])
         check('saved to the register: one note, no money recorded, the button gone', len(reg) == 1 and 'to check' in note_text(78812) and not S['added'] and not S['allocs'] and await reg_btn() == '', (reg, await reg_btn()))
-        await pg.click('[data-upc-bank-statement] tbody tr:nth-child(2) [data-rec]')
+        await pg.click('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(2) [data-rec]')
         await pg.wait_for_selector('[data-upc-bank-confirm]', timeout=10000)
         await pg.click('[data-upc-bank-confirm] [data-c=yes]')
         await until(pg, "/^Finished:/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '')", timeout=60)
@@ -749,7 +768,7 @@ async def main():
             ctx = await context(browser)
             pg = await ctx.new_page()
             await pg.goto(URL)
-            await pg.wait_for_selector('[data-upc-bank-statement] .upc-bank-drop', state='attached', timeout=20000)
+            await pg.wait_for_selector('[data-upc-bank-statement] input[data-upload]', state='attached', timeout=20000)
             await pg.set_input_files('[data-upc-bank-statement] input[type=file]', str(pdf))
             for want in range(1, min(miss, 2) + 1):
                 for _ in range(200):
@@ -758,7 +777,7 @@ async def main():
                     await idle(pg, 100)
                 await pg.wait_for_timeout(300)
                 await pg.clock.fast_forward(21000)
-            await until(pg, "document.querySelector('[data-upc-bank-statement] table:not([data-upc-list])') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
+            await until(pg, "document.querySelector('[data-upc-bank-statement] table[data-upc-bank-pays]') || document.querySelector('[data-upc-bank-statement] .upc-err')", timeout=60)
             if miss == 1:
                 rows = await pg.evaluate(ROWS)
                 check('report page without its table once: asked again, read as normal', S['missed'] == 1 and len(rows) == 9, (S.get('missed'), len(rows)))

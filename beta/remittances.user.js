@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.8.0
+// @version      0.9.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.8.0';
+  const VERSION = '0.9.0';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -692,6 +692,11 @@
     .upc-rem .upc-rem-runlog { padding-left: 20px; margin: 0; font-size: .9em; }
     .upc-rem .upc-rem-pdf { margin-left: 8px; }
     .upc-rem .upc-rem-acts .btn { margin: 0 6px 6px 0; }
+    .upc-rem tr.upc-rem-opened > td { border-bottom: 0; font-weight: 500; }
+    .upc-rem tr.upc-rem-detail-row > td { background: var(--vs-theme-body-bg, #fff); padding: 12px 16px 16px; }
+    .upc-rem .upc-rem-detail-bar { float: right; margin-left: 12px; }
+    .upc-rem .upc-rem-detail-bar .btn { margin-left: 6px; }
+    .upc-rem .upc-rem-sub { font-size: 1rem; font-weight: 600; margin: 16px 0 8px; }
   `;
 
   const $ = (s) => sh.querySelector(s);
@@ -706,10 +711,20 @@
     const fixes = state.results.filter((x) => x.status === 'fix');
     const listed = cachedReg();
     const checkBtn = '<button type="button" class="btn btn-outline-primary" data-act="check"' + (view.checking ? ' disabled' : '') + '>' + (view.checking ? 'Checking...' : 'Check now') + '</button>';
-    let html = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', checkBtn, view.checking ? UPC.ui.run.inline('Checking...') : view.error ? '<span class="upc-err">' + esc(view.error) + '</span>' : UPC.ui.page.checked(listed.checked)) +
-      '<div class="card"><div class="card-header"><h2>Read a Remittance</h2></div><div class="card-body">' +
-      '<div class="upc-rem-drop" tabindex="0" role="button">Drop a remittance PDF here, or click to choose one<input type="file" accept="application/pdf" hidden></div>' +
+    // Upload opens a pop-up to drop or choose the PDF (CH, 11 Dec 2026: a button, not a card always on the page); the file
+    // box stays in the page, so the pop-up and the page share one way in.
+    const uploadBtn = '<button type="button" class="btn btn-primary" data-act="upload"' + (state.busy ? ' disabled' : '') + '>Upload remittance</button>';
+    const top = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', uploadBtn + ' ' + checkBtn, view.checking ? UPC.ui.run.inline('Checking...') : view.error ? '<span class="upc-err">' + esc(view.error) + '</span>' : UPC.ui.page.checked(listed.checked)) +
+      '<input type="file" accept="application/pdf" hidden data-upload>' +
       '<div class="upc-rem-status" aria-live="polite"></div>';
+    // The remittance open now: under its own row in the list once it has one (CH, 11 Dec 2026: "opens the details
+    // within/under that table row"); while it is being read, or if nothing on it matched in Halaxy, in a card at the top.
+    const openKey = state.key && listed.items[state.key] ? state.key : null;
+    let html = '';
+    if (r || state.run) {
+      html += '<div class="upc-rem-detail-bar">' + (openKey && canMove() && !state.busy ? '<button type="button" class="btn btn-outline-danger" data-act="delete" data-key="' + esc(openKey) + '">Delete</button> ' : '') +
+        '<button type="button" class="btn btn-outline-primary" data-act="close"' + (state.busy ? ' disabled' : '') + '>Close</button></div>';
+    }
     if (r) {
       // A scanned remittance's total, or one that doesn't agree with its lines, can be corrected from the paper copy.
       const totalNow = r.checks && r.checks.paidTotal !== null && r.checks.paidTotal !== undefined ? r.checks.paidTotal : null;
@@ -740,12 +755,11 @@
           '<button type="button" class="btn btn-outline-primary-light" data-act="addline">Add and check</button></div>';
       }
     }
-    html += '</div></div>';
     // While it works: a progress bar and the current step only; the results once it has finished (CH, 13 Nov 2026).
     if (state.run) html += UPC.ui.run.html(state.run);
     const working = state.busy && state.run && !state.run.finished;
     if (state.results.length && !working) {
-      html += '<div class="card"><div class="card-header"><h2>Invoices on This Remittance</h2></div><div class="card-body p-0 table-responsive-sm">' +
+      html += '<h3 class="upc-rem-sub">Invoices on This Remittance</h3><div class="table-responsive-sm">' +
         '<table class="table table-striped table-bordered w-100 m-0 upc-rem-results"><thead><tr><th></th><th>Invoice</th><th class="number">Halaxy</th><th class="number">Insurer Paid</th><th class="number">Difference</th><th>Result</th></tr></thead><tbody>';
       state.results.forEach((x, i) => {
         const it = x.item;
@@ -782,17 +796,24 @@
       // Opened again with View: when the rows were last checked, and by whom.
       const asAt = state.snap && state.snap.at ? ' <span class="text-muted">As at ' + esc(UPC.dayLabel(state.snap.at) + ' ' + new Date(state.snap.at).toTimeString().slice(0, 5)) + (state.snap.who ? ' (' + esc(state.snap.who) + ')' : '') + '.</span>' : '';
       if ((label && !state.applied) || again) html += '<div class="upc-rem-apply">' + (label && !state.applied ? '<button type="button" class="btn btn-primary" data-act="apply" ' + (can ? '' : 'disabled') + '>' + label + '</button> ' : '') + again + asAt + '</div>';
-      html += '</div></div>';
+      html += '</div>';
     }
-    html += listHtml(listed) + '</div>';
-    sh.innerHTML = html;
+    const detail = html ? '<div class="upc-rem-detail">' + html + '</div>' : '';
+    sh.innerHTML = top + (detail && !openKey ? '<div class="card upc-rem-new"><div class="card-header"><h2>New Remittance</h2></div><div class="card-body">' + detail + '</div></div>' : '') +
+      listHtml(listed, openKey, detail) + '</div>';
     UPC.ui.list.enhance(sh);
+    if (view.scrollTo) {   // just opened: brought into view
+      view.scrollTo = false;
+      const el = sh.querySelector('tr[data-upc-detail], .upc-rem-new');
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+    }
   }
 
   async function handleFile(file) {
     if (!file || state.busy) return;
     if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { status('That is not a PDF.'); return; }
     state.busy = true;
+    view.scrollTo = true;
     state.file = file;
     state.remit = null;
     state.results = [];
@@ -832,6 +853,7 @@
       UPC.ui.run.end(run, 'Could not read this remittance.');
     } finally {
       state.busy = false;
+      view.scrollTo = true;   // now under its row in the list
       render();
     }
     await saveReading();
@@ -1549,21 +1571,22 @@
     const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
     const hist = (x.hist || []).map((h) => esc(UPC.dayLabel(h[0]) + ' ' + h[2] + (h[1] && h[1] !== 'UPC scripts' ? ' by ' + h[1] : ''))).join('<br>');
-    return '<tr><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
+    return '<tr data-upc-id="' + esc(x.key) + '"' + (x.key === state.key && state.remit ? ' class="upc-rem-opened"' : '') + '><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
       '<td class="number">' + (typeof x.total === 'number' ? fmt(x.total) : '') + '</td><td>' + invs + '</td>' +
       '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled ? ' ' + esc(x.state.note) : '') + '</td>' +
       '<td class="text-muted">' + hist + '</td>' +
-      '<td class="upc-rem-acts"><button type="button" class="btn btn-outline-primary-light" data-act="view" data-key="' + esc(x.key) + '">View</button>' +
+      '<td class="upc-rem-acts"><button type="button" class="btn btn-outline-primary-light" data-act="view" data-key="' + esc(x.key) + '">' + (x.key === state.key && state.remit ? 'Hide' : 'View') + '</button>' +
       (x.file ? '<button type="button" class="btn btn-outline-primary-light" data-act="pdf" data-key="' + esc(x.key) + '">Open PDF</button>' : '') + excessActs(x) + '</td></tr>';
   }
-  function listHtml(r) {
+  function listHtml(r, openKey, detail) {
+    const withDetail = (x) => rowHtml(x) + (openKey && x.key === openKey && detail ? '<tr data-upc-detail="' + esc(x.key) + '" class="upc-rem-detail-row"><td colspan="8">' + detail + '</td></tr>' : '');
     const all = Object.values(r.items).sort((a, b) => String(a.date).localeCompare(String(b.date)));   // oldest first
     const mine = forMe(r);
     const waiting = all.filter((x) => !x.settled && !mine.includes(x));
     const settled = all.filter((x) => x.settled).sort((a, b) => b.settled - a.settled);
     const table = (id, rows) => '<div class="table-responsive-sm"><table class="table table-striped table-bordered w-100 m-0" data-upc-list="' + id + '"><thead><tr>' +
       '<th>Insurer</th><th>Payment Date</th><th>Reference</th><th class="number">Total</th><th>Invoices</th><th>Status</th><th>History</th><th></th></tr></thead><tbody>' +
-      rows.map(rowHtml).join('') + '</tbody></table></div>';
+      rows.map(withDetail).join('') + '</tbody></table></div>';
     const card = UPC.ui.page.card;
     return '<div class="upc-rem-list">' + card('Needs Action', mine.length, '', table('remit-mine', mine)) + card('In Progress', waiting.length, '', table('remit-waiting', waiting)) +
       (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
@@ -1706,7 +1729,7 @@
   async function viewSaved(key) {
     const x = cachedReg().items[key];
     if (!x || state.busy) return;
-    window.scrollTo(0, 0);
+    view.scrollTo = true;
     state.busy = true;   // at once: a second press while the reading is fetched does nothing
     status('Opening the remittance...');
     let saved = null;
@@ -1840,7 +1863,6 @@
 
   function bind() {
     sh.addEventListener('click', (e) => {
-      if (e.target.closest('.upc-rem-drop') && e.target.type !== 'file') { $('.upc-rem-drop input').click(); return; }
       const act = e.target.closest('[data-act]');
       if (act && act.dataset.act === 'apply') apply();
       if (act && act.dataset.act === 'recheck') recheck(+act.dataset.i);
@@ -1848,14 +1870,16 @@
       if (act && act.dataset.act === 'settotal') setTotal();
       if (act && act.dataset.act === 'retry') retry();
       if (act && act.dataset.act === 'check') refresh().catch(() => {});
-      if (act && act.dataset.act === 'view') viewSaved(act.dataset.key);
+      if (act && act.dataset.act === 'view') { if (act.dataset.key === state.key && state.remit) closeOpen(); else viewSaved(act.dataset.key); }
+      if (act && act.dataset.act === 'upload') openUpload();
+      if (act && act.dataset.act === 'close') closeOpen();
+      if (act && act.dataset.act === 'delete') deleteRemit(act.dataset.key);
       if (act && act.dataset.act === 'pdf') openPdf(act.dataset.key);
       if (act && act.dataset.act === 'hold') hold(act.dataset.key, act.dataset.pid, true);
       if (act && act.dataset.act === 'release') hold(act.dataset.key, act.dataset.pid, false);
       if (act && act.dataset.act === 'back') moveBack(act.dataset.key, act.dataset.pid);
     });
     sh.addEventListener('keydown', (e) => {
-      if (e.target.classList && e.target.classList.contains('upc-rem-drop') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('.upc-rem-drop input').click(); }
       const ds = e.target.dataset || {};
       const idx = ds.num !== undefined ? ds.num : ds.paid !== undefined ? ds.paid : ds.line !== undefined ? ds.line.split(':')[0] : null;
       if (idx !== null && e.key === 'Enter') { e.preventDefault(); recheck(+idx); }   // Enter in a correction box checks again
@@ -1864,12 +1888,52 @@
     });
     sh.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.type === 'file') handleFile(t.files[0]);
+      if (t.type === 'file') { if (view.upload) view.upload.close(); handleFile(t.files[0]); t.value = ''; }
       else if (t.dataset.i) { state.results[+t.dataset.i].selected = t.checked; render(); }
     });
-    sh.addEventListener('dragover', (e) => { if (e.target.closest('.upc-rem-drop')) { e.preventDefault(); e.target.closest('.upc-rem-drop').classList.add('on'); } });
-    sh.addEventListener('dragleave', (e) => { const d = e.target.closest('.upc-rem-drop'); if (d) d.classList.remove('on'); });
-    sh.addEventListener('drop', (e) => { if (e.target.closest('.upc-rem-drop')) { e.preventDefault(); handleFile(e.dataTransfer.files[0]); } });
+  }
+
+  // Upload remittance: a pop-up to drop the PDF on, or click to choose it (the page's own file box).
+  function openUpload() {
+    if (state.busy || view.upload) return;
+    const dlg = UPC.ui.dialog({ title: 'Upload Remittance', small: true, onClose: () => { view.upload = null; } });
+    if (!dlg) return;
+    view.upload = dlg;
+    dlg.root.classList.add('upc-rem');
+    dlg.root.setAttribute('data-upc-remit-upload', '');
+    dlg.body.innerHTML = '<div class="upc-rem-drop" tabindex="0" role="button">Drop a remittance PDF here, or click to choose one</div>';
+    const drop = dlg.body.querySelector('.upc-rem-drop');
+    const choose = () => { const box = sh.querySelector('input[data-upload]'); if (box) box.click(); };
+    drop.addEventListener('click', choose);
+    drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; dlg.close(); handleFile(f); });
+    drop.focus();
+  }
+  // Close the remittance that is open (its row stays in the list).
+  function closeOpen() {
+    if (state.busy) return;
+    Object.assign(state, { file: null, remit: null, results: [], run: null, snap: null, key: null, oldKey: null, runs: [], applied: false });
+    status('');
+    render();
+  }
+  // Delete a remittance from the list (CH, 11 Dec 2026), with its kept reading. What it did in Halaxy stays: the copies
+  // attached to invoices and filed on the profile, and any excess moved.
+  async function deleteRemit(key) {
+    const x = cachedReg().items[key];
+    if (!x || state.busy || !canMove()) return;
+    const ok = await confirmSimple('Delete Remittance?', '<p>' + esc(x.insurer + ' remittance ' + isoLabel(x.date) + (x.ref ? ', ref ' + x.ref : '') + (typeof x.total === 'number' ? ', ' + fmt(x.total) : '')) +
+      ' comes off this list. Its PDF on the ' + esc(x.insurer) + ' profile and on its invoices, and any excess moved, stay as they are.</p>', 'Delete');
+    if (!ok) return;
+    try {
+      await change((r) => { delete r.items[key]; });
+      await readings().pull(readStore(), 0);
+      const all = cachedReadings();
+      if (all.items[key]) { delete all.items[key]; all.at = Date.now(); await readings().push(all); readStore().set('result', all); }
+      if (state.key === key) closeOpen(); else render();
+      status('Deleted from the list. Upload it again to bring it back.');
+    } catch (e) { status('Could not delete it (' + (e.message || e) + '). Try again in a minute.'); }
   }
 
   function mount() {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.0
+// @version      0.6.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -710,6 +710,12 @@
     .upc-bank .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .upc-bank .card-header h2 { margin: 0; }
     .upc-bank .btn { margin: 0; }
+    .upc-bank tr.upc-bank-opened > td { border-bottom: 0; font-weight: 500; }
+    .upc-bank tr.upc-bank-detail-row > td { background: var(--vs-theme-body-bg, #fff); padding: 12px 16px 16px; }
+    .upc-bank .upc-bank-detail-bar { float: right; margin-left: 12px; }
+    .upc-bank .upc-bank-detail-bar .btn { margin-left: 6px; }
+    .upc-bank .upc-bank-subbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; }
+    .upc-bank .upc-bank-subbar h3 { font-size: 1rem; font-weight: 600; margin: 0; }
     .upc-bank .upc-bank-drop { border: 2px dashed var(--vs-theme-border-color, #ced4da); border-radius: 4.8px; padding: 28px; text-align: center; margin-top: 12px;
       background: var(--vs-card-standout-bg-color, #f0f0f5); cursor: pointer; }
     .upc-bank .upc-bank-drop.on { border-color: var(--vs-theme-primary, #0e0793); }
@@ -718,7 +724,7 @@
     .upc-bank .upc-bank-set a { margin-right: 6px; white-space: nowrap; }
     .upc-bank .upc-bank-pdf { margin-left: 8px; }
   `;
-  const state = { unmount: null, busy: false, status: '', error: '', warn: '', seen: '', statement: null, results: null, run: null, register: null, file: null, list: null, listError: '' };
+  const state = { unmount: null, busy: false, status: '', error: '', warn: '', seen: '', statement: null, results: null, run: null, register: null, file: null, list: null, listError: '', note: '', scrollTo: false, upload: null };
   let root = null;
 
   function setHtml(r, k) {
@@ -760,10 +766,12 @@
   function render() {
     if (!root) return;
     const st = state.statement, rs = state.results;
-    // Laid out as Remittances (CH, 13 Nov 2026): a "Read ..." card with what it does, the drop box, progress and notes.
-    let h = '<div class="upc-bank">' + U().ui.page.bar('Bank statement', '', '') +
-      '<div class="card"><div class="card-header"><h2>Read a Bank Statement</h2></div><div class="card-body">' +
-      '<div class="upc-bank-drop" tabindex="0" role="button" data-a="choose">' + (state.busy ? 'Reading...' : 'Drop a Starling statement PDF here, or click to choose one') + '<input type="file" accept="application/pdf" hidden></div>';
+    // Laid out as Remittances (CH, 11 Dec 2026): "Upload statement" at the top right opens an upload pop-up; a statement
+    // opened (with View, or once read) shows under its own row in Statements Read, or in a "New Statement" card at the
+    // top while it is not in the register.
+    const top = '<div class="upc-bank">' + U().ui.page.bar('Bank statement', '<button type="button" class="btn btn-primary" data-a="upload"' + (state.busy ? ' disabled' : '') + '>Upload statement</button>' +
+      '<input type="file" accept="application/pdf" hidden data-upload>', state.note ? '<span class="text-muted">' + esc(state.note) + '</span>' : '');
+    let h = '';
     // While it works: a progress bar and the current step; the results once it has finished (CH, 13 Nov 2026).
     if (state.run) h += U().ui.run.html(state.run);
     const working = state.busy && state.run && !state.run.finished;
@@ -774,12 +782,16 @@
     // the register in, even when there is nothing to record).
     const reg = registerNeed();
     if (reg && !(state.busy && state.run && !state.run.finished)) h += '<p class="upc-gap">' + esc(reg.why) + ' <button type="button" class="btn btn-outline-primary-light" data-a="register"' + (state.busy ? ' disabled' : '') + '>' + esc(reg.label) + '</button></p>';
+    const openKey = st && state.register && (state.list || []).some((n) => n.span[0] + '_' + n.span[1] === keyOf(st)) ? keyOf(st) : null;
+    if (st || state.run || state.error) {
+      h = '<div class="upc-bank-detail-bar">' + (openKey ? '<button type="button" class="btn btn-outline-danger" data-a="delete"' + (state.busy ? ' disabled' : '') + '>Delete</button>' : '') +
+        '<button type="button" class="btn btn-outline-primary" data-a="close"' + (state.busy ? ' disabled' : '') + '>Close</button></div>' + h;
+    }
     if (st) {
       h += '<p class="text-muted upc-gap mb-0">' + st.rows + ' transactions, ' + esc(isoLabel(st.from)) + ' to ' + esc(isoLabel(st.to)) + '. ' +
         (st.bad ? '<span class="upc-err">The running balance didn\'t add up on ' + st.bad + ' of ' + st.checked + ' rows, so the statement may not have been read correctly: check before recording.</span>' : 'Read correctly (checked against the running balance on ' + st.checked + ' rows).') +
         (state.file ? ' <a class="btn btn-outline-primary-light upc-bank-pdf" href="' + esc(pdfUrl()) + '" target="_blank" rel="noopener">Open PDF</a>' : '') + '</p>';
     }
-    h += '</div></div>';
     if (rs && !working) {
       const todo = rs.filter(actionable), tasks = rs.filter(needsTask);
       const label = todo.length ? 'Record ' + todo.length + ' payment' + (todo.length === 1 ? '' : 's') + (tasks.length ? ', add ' + tasks.length + ' task' + (tasks.length === 1 ? '' : 's') : '')
@@ -787,9 +799,9 @@
       // Opened again with View: when the rows were last checked, and a way to check them now.
       const asAt = state.asAt ? '<span class="text-muted upc-bank-asat">As at ' + esc(U().dayLabel(state.asAt.at) + ' ' + new Date(state.asAt.at).toTimeString().slice(0, 5)) + (state.asAt.who ? ' (' + esc(state.asAt.who) + ')' : '') + '.</span> ' +
         '<button type="button" class="btn btn-outline-primary" data-a="recheck"' + (state.busy ? ' disabled' : '') + '>Check now</button> ' : '';
-      h += '<div class="card"><div class="card-header"><h2>Insurer Payments (' + rs.length + ')</h2><span>' + asAt +
-        (label ? '<button type="button" class="btn btn-primary" data-a="all"' + (state.busy ? ' disabled' : '') + '>' + label + '</button>' : '') + '</span></div><div class="card-body p-0">' +
-        (rs.length ? '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th>Bank Date</th><th>Insurer</th><th>Reference</th><th class="number">Amount</th><th>Invoices</th><th></th></tr></thead><tbody>' +
+      h += '<div class="upc-bank-subbar"><h3>Insurer Payments (' + rs.length + ')</h3><span>' + asAt +
+        (label ? '<button type="button" class="btn btn-primary" data-a="all"' + (state.busy ? ' disabled' : '') + '>' + label + '</button>' : '') + '</span></div><div class="table-responsive-sm">' +
+        (rs.length ? '<table class="table table-striped table-bordered w-100 m-0" data-upc-bank-pays><thead><tr><th>Bank Date</th><th>Insurer</th><th>Reference</th><th class="number">Amount</th><th>Invoices</th><th></th></tr></thead><tbody>' +
           rs.map((r, k) => {
             let inv = '', act = '';
             const dis = state.busy ? ' disabled' : '';
@@ -817,11 +829,17 @@
             if (r.error) act += '<div class="upc-err">' + esc(r.error) + '</div>';
             return '<tr><td class="upc-bank-date">' + esc(isoLabel(r.date)) + '</td><td>' + esc(r.insurer) + '</td><td>' + esc(r.ref) + '</td>' +
               '<td class="number">' + fmt(r.amount) + '</td><td>' + inv + '</td><td>' + act + '</td></tr>';
-          }).join('') + '</tbody></table>' : '<p class="text-muted m-3">No insurer payments on this statement.</p>') + '</div></div>';
+          }).join('') + '</tbody></table>' : '<p class="text-muted">No insurer payments on this statement.</p>') + '</div>';
     }
-    h += listHtml() + '</div>';
-    root.innerHTML = h;
+    const detail = h ? '<div class="upc-bank-detail">' + h + '</div>' : '';
+    root.innerHTML = top + (detail && !openKey ? '<div class="card upc-bank-new"><div class="card-header"><h2>New Statement</h2></div><div class="card-body">' + detail + '</div></div>' : '') +
+      listHtml(openKey, detail) + '</div>';
     U().ui.list.enhance(root);
+    if (state.scrollTo && detail) {
+      state.scrollTo = false;
+      const el = root.querySelector('tr[data-upc-detail], .upc-bank-new');
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+    }
   }
 
   // The statements read (CH, 9 Dec 2026), from the register on the Starling Bank profile, newest first; View shows one
@@ -832,7 +850,7 @@
     catch (e) { state.listError = 'Could not read the statement register (' + (e.message || e) + ').'; }
     if (root && !state.busy) render();
   }
-  function listHtml() {
+  function listHtml(openKey, detail) {
     if (state.listError) return '<div class="alert alert-danger upc-err">' + esc(state.listError) + '</div>';
     if (!state.list) return '';
     const todo = /not recorded yet|not applied yet|needs checking|to check|not known|^not recorded$/;
@@ -844,9 +862,11 @@
       const tx = (lines.find((l) => / transactions; /.test(l)) || '').split(' transactions')[0];
       const first = firstRead(n.text) || '';
       const last = ((n.text.match(/^Last run (.+?)(?: \(Bank statement .*\))?$/m) || [])[1]) || '';
-      return '<tr><td data-sort="' + esc(n.span[0]) + '">' + esc(isoLabel(n.span[0]) + ' to ' + isoLabel(n.span[1])) + '</td><td class="number">' + esc(tx) + '</td>' +
+      const key = n.span[0] + '_' + n.span[1], opened = key === openKey;
+      return '<tr data-upc-id="' + esc(key) + '"' + (opened ? ' class="upc-bank-opened"' : '') + '><td data-sort="' + esc(n.span[0]) + '">' + esc(isoLabel(n.span[0]) + ' to ' + isoLabel(n.span[1])) + '</td><td class="number">' + esc(tx) + '</td>' +
         '<td>' + pays.length + (open ? ' ' + U().ui.page.pill(open + ' to do', 'warn') : '') + '</td><td>' + esc(first) + '</td><td>' + esc(last) + '</td>' +
-        '<td>' + (n.data ? '<button type="button" class="btn btn-outline-primary-light" data-view="' + esc(n.id) + '"' + (state.busy ? ' disabled' : '') + '>View</button>' : '') + '</td></tr>';
+        '<td>' + (n.data ? '<button type="button" class="btn btn-outline-primary-light" data-view="' + esc(n.id) + '"' + (state.busy ? ' disabled' : '') + '>' + (opened ? 'Hide' : 'View') + '</button>' : '') + '</td></tr>' +
+        (opened ? '<tr data-upc-detail="' + esc(key) + '" class="upc-bank-detail-row"><td colspan="6">' + detail + '</td></tr>' : '');
     }).join('');
     return U().ui.page.card('Statements Read', state.list.length, '', '<div class="table-responsive-sm"><table class="table table-striped table-bordered w-100 m-0" data-upc-list="bank-statements"><thead><tr>' +
       '<th>Period</th><th class="number">Transactions</th><th>Insurer Payments</th><th>First Read</th><th>Last Run</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>');
@@ -854,7 +874,8 @@
   async function view(id) {
     const n = (state.list || []).find((x) => String(x.id) === String(id));
     if (state.busy || !n || !n.data) return;
-    window.scrollTo(0, 0);
+    if (state.statement && state.register && String(state.register.id) === String(n.id)) { closeOpen(); return; }   // Hide
+    state.scrollTo = true; state.note = '';
     const d = n.data;
     Object.assign(state, { busy: true, error: '', warn: '', results: null, file: null, regError: false, asAt: null,
       statement: { rows: d.rows, from: d.from, to: d.to, checked: d.checked, bad: d.bad, opening: d.opening, closing: d.closing, fp: d.fp, credits: d.credits, list: null },
@@ -883,7 +904,7 @@
 
   async function open(file) {
     if (state.busy || !file) return;
-    state.busy = true; state.error = ''; state.warn = ''; state.seen = ''; state.results = null; state.statement = null; state.register = null; state.file = file;
+    state.busy = true; state.error = ''; state.warn = ''; state.seen = ''; state.results = null; state.statement = null; state.register = null; state.file = file; state.note = ''; state.scrollTo = true;
     const run = state.run = U().ui.run.start(0);
     U().ui.run.step(run, 'Reading the statement...');
     render();
@@ -918,6 +939,7 @@
       state.results = await match(state.statement, (t) => { U().ui.run.step(run, t); render(); });
       U().ui.run.end(run);
       if (state.register) await keepRows();
+      state.scrollTo = true;
     } catch (e) {
       U().ui.run.end(run);
       state.error = 'Could not check the payments: ' + (e.message || e);
@@ -1008,15 +1030,68 @@
     render();
   }
 
+  function openUpload() {
+    if (state.busy || state.upload) return;
+    const dlg = U().ui.dialog({ title: 'Upload Statement', small: true, onClose: () => { state.upload = null; } });
+    if (!dlg) return;
+    state.upload = dlg;
+    dlg.root.classList.add('upc-bank');
+    dlg.root.setAttribute('data-upc-bank-upload', '');
+    dlg.body.innerHTML = '<div class="upc-bank-drop" tabindex="0" role="button">Drop a Starling statement PDF here, or click to choose one</div>';
+    const drop = dlg.body.querySelector('.upc-bank-drop');
+    const choose = () => { const box = root && root.querySelector('input[data-upload]'); if (box) box.click(); };
+    drop.addEventListener('click', choose);
+    drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; dlg.close(); open(f); });
+    drop.focus();
+  }
+  // Close the statement that is open (its row stays in the list).
+  function closeOpen() {
+    if (state.busy) return;
+    Object.assign(state, { statement: null, results: null, run: null, register: null, file: null, error: '', warn: '', seen: '', asAt: null, regError: false });
+    render();
+  }
+  // Delete a statement read (CH, 11 Dec 2026): its register entry on the Starling Bank profile and its kept rows go;
+  // deposits and payments recorded from it stay. Reading it again brings it back.
+  async function deleteStatement() {
+    const n = state.register, st = state.statement;
+    if (state.busy || !n || !st) return;
+    if (!(await confirmDlg('Delete Statement?', '<p>Starling statement ' + esc(isoLabel(st.from) + ' to ' + isoLabel(st.to)) + ' comes off this list and its register entry on the Starling Bank profile is deleted. Deposits and payments recorded from it stay as they are.</p>', 'Delete'))) return;
+    state.busy = true;
+    render();
+    try {
+      await U().adminNotes.remove('organisation', REGISTER_ORG, n.id);
+      try {
+        await keptShared().pull(keptStore(), 0);
+        const all = keptNow();
+        if (all.items[keyOf(st)]) { delete all.items[keyOf(st)]; all.at = Date.now(); await keptShared().push(all); keptStore().set('result', all); }
+      } catch (e) { console.warn('[UPC bank statement] removing the kept rows', e); }
+      state.list = (state.list || []).filter((x) => String(x.id) !== String(n.id));
+      state.busy = false;
+      closeOpen();
+      state.note = 'Deleted from the list. Upload it again to bring it back.';
+      paintBadge();
+      recheckDue();
+      loadList();
+    } catch (e) {
+      state.busy = false;
+      state.error = 'Could not delete it (' + (e.message || e) + '). Try again in a minute.';
+    }
+    render();
+  }
+
   function mount() {
     if (state.unmount || !allowed()) return;
     U().ui.nativeStyles();
     root = document.createElement('div');
     root.className = 'upc-native';
     root.setAttribute('data-upc-bank-statement', '');
-    const pickFile = () => { const inp = root.querySelector('.upc-bank-drop input'); if (inp) inp.click(); };
     root.addEventListener('click', (e) => {
-      if (e.target.closest('[data-a=choose]') && e.target.type !== 'file') pickFile();
+      if (e.target.closest('[data-a=upload]')) openUpload();
+      if (e.target.closest('[data-a=close]')) closeOpen();
+      if (e.target.closest('[data-a=delete]')) deleteStatement();
       if (e.target.closest('[data-a=register]')) saveRegister();
       if (e.target.closest('[data-a=recheck]') && !state.busy) recheck();
       const v = e.target.closest('[data-view]');
@@ -1026,14 +1101,16 @@
       if (b && state.results) recordSome([state.results[Number(b.dataset.rec)]]);
     });
     root.addEventListener('change', (e) => {
-      if (e.target.type === 'file') { open(e.target.files[0]); return; }
+      if (e.target.type === 'file') {
+        const f = e.target.files[0];
+        if (state.upload) state.upload.close();
+        e.target.value = '';
+        open(f);
+        return;
+      }
       const p = e.target.dataset && e.target.dataset.pick;
       if (p && state.results) { const [k, j] = p.split(':').map(Number); state.results[k].pick = j; render(); }
     });
-    root.addEventListener('dragover', (e) => { const d = e.target.closest('.upc-bank-drop'); if (d) { e.preventDefault(); d.classList.add('on'); } });
-    root.addEventListener('dragleave', (e) => { const d = e.target.closest('.upc-bank-drop'); if (d) d.classList.remove('on'); });
-    root.addEventListener('drop', (e) => { if (e.target.closest('.upc-bank-drop')) { e.preventDefault(); open(e.dataTransfer.files[0]); } });
-    root.addEventListener('keydown', (e) => { if (e.target.classList && e.target.classList.contains('upc-bank-drop') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickFile(); } });
     state.unmount = U().ui.mountPage('Bank statement', root, MENU_CLS);
     render();
     loadList();

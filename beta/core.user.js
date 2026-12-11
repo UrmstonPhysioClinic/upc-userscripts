@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.113
+// @version      0.1.114
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.113';
+  const VERSION = '0.1.114';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2822,7 +2822,7 @@
           const box = e.target.closest && e.target.closest('input[data-upc-tick]');
           if (!box) return;
           const table = box.closest('table'), s = listState(table.getAttribute('data-upc-list'));
-          const rows = box.hasAttribute('data-upc-all') ? [...table.tBodies[0].rows].filter((tr) => tr.style.display !== 'none' && tr.querySelector('input[data-upc-tick]:not([data-upc-all]):not(:disabled)')) : [box.closest('tr')];
+          const rows = box.hasAttribute('data-upc-all') ? [...table.tBodies[0].rows].filter((tr) => !tr.hasAttribute('data-upc-detail') && tr.style.display !== 'none' && tr.querySelector('input[data-upc-tick]:not([data-upc-all]):not(:disabled)')) : [box.closest('tr')];
           rows.forEach((tr) => { const id = tr.getAttribute('data-upc-id'); if (box.checked) s.picked.add(id); else s.picked.delete(id); });
           if (typeof (root.__upcListOpts || {}).onPick === 'function') root.__upcListOpts.onPick(); else list.enhance(root, root.__upcListOpts);
         });
@@ -2845,6 +2845,7 @@
           th.innerHTML = '<input type="checkbox" data-upc-tick data-upc-all aria-label="Tick all">';
           head.insertBefore(th, head.firstChild);
           [...body.rows].forEach((tr) => {
+            if (tr.hasAttribute('data-upc-detail')) { const c = tr.cells[0]; if (c) c.colSpan += 1; return; }
             const td = document.createElement('td'); td.className = 'upc-pick';
             const rid = tr.getAttribute('data-upc-id');
             if (rid !== null) {
@@ -2861,7 +2862,10 @@
           th.setAttribute('data-upc-sort', String(i));
           if (s.col === i) th.setAttribute('aria-sort', s.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
         });
-        let rows = [...body.rows];
+        // A details row (tr data-upc-detail="<id>", e.g. a remittance opened under its row) is not a list row: it is
+        // left out of sorting, search, counts and paging, and always sits straight after its row, shown when it is.
+        const details = [...body.rows].filter((tr) => tr.hasAttribute('data-upc-detail'));
+        let rows = [...body.rows].filter((tr) => !tr.hasAttribute('data-upc-detail'));
         rows.forEach((tr, i) => { if (!tr.hasAttribute('data-upc-order')) tr.setAttribute('data-upc-order', String(i)); });
         if (s.col >= 0) {
           rows.sort((a, b) => {
@@ -2876,6 +2880,10 @@
         const match = rows.filter((tr) => !q || clean(tr.textContent).toLowerCase().includes(q));
         rows.forEach((tr) => { tr.style.display = 'none'; });
         match.slice(0, s.shown).forEach((tr) => { tr.style.display = ''; });
+        details.forEach((d) => {
+          const own = rows.find((tr) => tr.getAttribute('data-upc-id') === d.getAttribute('data-upc-detail'));
+          if (own) { if (own.nextSibling !== d) body.insertBefore(d, own.nextSibling); d.style.display = own.style.display; } else d.style.display = 'none';
+        });
         const all = table.querySelector('input[data-upc-all]');
         if (all) {
           const showing = match.slice(0, s.shown).filter((tr) => tr.querySelector('input[data-upc-tick]:not(:disabled)'));
