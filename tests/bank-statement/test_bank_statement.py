@@ -614,6 +614,7 @@ async def main():
         check('View: no PDF to open (statements are not stored), nothing written', not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] .upc-bank-pdf')")
               and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
         # A deposit still waiting for its remittance 10 days on: counted and said on its row, never a task (CH, 11 Dec 2026)
+<<<<<<< HEAD
         det = await pg.evaluate("[!!document.querySelector('[data-upc-bank-statement] tr[data-upc-detail] table[data-upc-bank-pays]'), !document.querySelector('[data-upc-bank-statement] .upc-bank-new'), (document.querySelector('[data-upc-bank-statement] [data-view]') || {}).textContent]")
         check('View: the statement opens under its own row in the list, its button now Hide (CH, 11 Dec 2026)', det == [True, True, 'Hide'], det)
         # Delete (CH, 11 Dec 2026): asks first; the register entry and the kept rows go
@@ -625,6 +626,8 @@ async def main():
         gone = await pg.evaluate("[document.querySelector('[data-upc-bank-statement]').innerText, Object.keys((UPC.storage('upc-bank:kept:').get('result') || {items: {}}).items).length]")
         check('Delete: asks first, then the statement leaves the list, its register entry and its kept rows', 'delete statement' in ask.lower() and not S['notes'].get(78812) and gone[1] == 0
               and 'Deleted from the list.' in gone[0], (ask, S['notes'].get(78812), gone))
+=======
+>>>>>>> origin/main
         check('no task for a deposit still waiting', not any('not applied after' in t.get('form[title]', '') for ts in S['orgtasks'].values() for t in ts), S['orgtasks'])
         await ctx.close()
 
