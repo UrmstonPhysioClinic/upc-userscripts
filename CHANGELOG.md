@@ -6,6 +6,11 @@
   - Bank statement: a deposit still waiting for its remittance 10 days after the bank date shows "No remittance yet" on its row and counts on the menu.
 - Remittances now puts its count on To do as well, one line per remittance.
 - Clinic settings: the 10-day setting reads "Overdue when a deposit and its remittance are still not matched after".
+- Wording (CH, 11 Dec 2026: names a new user can understand, no AI filler):
+  - Remittances list: "For You" is now "Needs Action" and "Waiting" is "In Progress".
+  - Remittances statuses: "Needs checking", "Deposit to apply" and "Payment overdue".
+  - Remittances results: "Excess to move", "Move unfinished" and "Do by hand".
+  - Bank statement: "Insurer Payments", and "Possible invoices" (was "May be for"). Its matching notes are now short facts, for example "Remittance ref 2455419, 30-Sep-2026 (same reference as the bank)", where they used to explain the reasoning.
 
 ## Record retention 0.1.6, 10 Dec 2026 (beta)
 - Count in the menu and a card on To do (CH, 10 Dec 2026): the number of Due records, kept up to date as records are set to Deleted.

@@ -624,7 +624,7 @@
   // Each line's result as a pill, as To do shows its rows' results (CH, 24 Nov 2026): done in green, something
   // to apply in blue, part done or needing a person in amber, a problem in red.
   const PILL = { ok: 'ok', done: 'ok', fix: 'info', resume: 'warn', manual: 'warn', check: 'err', failed: 'err' };
-  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Paid in full', fix: 'Excess', resume: 'Finish', manual: 'By hand', check: 'Check', done: 'Done', failed: 'Failed' }[x.status]);
+  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Paid in full', fix: 'Excess to move', resume: 'Move unfinished', manual: 'Do by hand', check: 'Needs checking', done: 'Done', failed: 'Failed' }[x.status]);
   // A row as it stood, kept with the reading so View can carry on from it (CH, 10 Dec 2026: "jump back in as if it had
   // been just uploaded"): everything the page and its actions use, without the insurer invoice's own lines. Every action
   // checks Halaxy again before changing anything (a fee already moved is no longer there to move, and is refused).
@@ -1011,7 +1011,7 @@
       }
       UPC.ui.run.tick(run);
     }
-    UPC.ui.run.end(run, 'Done. Apply the remaining fixes when you are ready.');
+    UPC.ui.run.end(run, 'Finished the moves left part way.');
     state.busy = false;
     render();
     await keep(() => {});
@@ -1517,7 +1517,7 @@
   // for whoever may apply them. The rest is waiting.
   const myCodes = () => [].concat(canMove() ? ['file', 'move', 'check'] : [], canApply() ? ['deposit', 'late'] : []);
   const forMe = (r) => { const c = myCodes(); return Object.values(r.items).filter((x) => !x.settled && x.state && c.includes(x.state.code)); };
-  const STATUS = { file: ['Not attached', 'warn'], move: ['Excess to move', 'warn'], check: ['Check', 'err'], deposit: ['Deposit ready', 'info'], late: ['Not in the bank yet', 'warn'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
+  const STATUS = { file: ['Not attached', 'warn'], move: ['Excess to move', 'warn'], check: ['Needs checking', 'err'], deposit: ['Deposit to apply', 'info'], late: ['Payment overdue', 'warn'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
   function rowHtml(x) {
     const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
@@ -1538,7 +1538,7 @@
       '<th>Insurer</th><th>Payment Date</th><th>Reference</th><th class="number">Total</th><th>Invoices</th><th>Status</th><th>History</th><th></th></tr></thead><tbody>' +
       rows.map(rowHtml).join('') + '</tbody></table></div>';
     const card = UPC.ui.page.card;
-    return '<div class="upc-rem-list">' + card('For You', mine.length, '', table('remit-mine', mine)) + card('Waiting', waiting.length, '', table('remit-waiting', waiting)) +
+    return '<div class="upc-rem-list">' + card('Needs Action', mine.length, '', table('remit-mine', mine)) + card('In Progress', waiting.length, '', table('remit-waiting', waiting)) +
       (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
   }
 

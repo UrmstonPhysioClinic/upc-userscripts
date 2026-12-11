@@ -431,9 +431,9 @@
       say('Matching ' + r.insurer + ' ' + fmt(c.amount) + ' (' + n + ' of ' + credits.length + ')...');
       if (namedFits) {
         r.state = 'matched'; r.options = [named];
-        r.how = 'the invoice number' + (named.length === 1 ? '' : 's') + ' in the bank reference';
+        r.how = 'Invoice number' + (named.length === 1 ? '' : 's') + ' in the bank reference';
       } else {
-        const setAside = c.numbers.length ? 'the bank reference names ' + (String(c.desc).match(/\bUPC[\s-]?\d{2,}\b/gi) || []).join(', ') + ', which doesn\'t fit (paid already, or another amount); ' : '';
+        const setAside = c.numbers.length ? 'Bank reference names ' + (String(c.desc).match(/\bUPC[\s-]?\d{2,}\b/gi) || []).join(', ') + ' (paid already, or another amount). ' : '';
         // Only invoices dated in the few months before the payment: an older unpaid invoice that happens to add up is
         // not evidence (CH, 12 Nov 2026: once a payment's own invoices are paid, it reached further back).
         const cand = open.filter((i) => i.insurer === c.insurer && !used.has(i.id) && i.when <= isoMs(c.date) + 86400e3 && i.when >= isoMs(c.date) - MAX_AGE_DAYS * 86400e3).sort((a, b) => b.when - a.when);
@@ -467,27 +467,28 @@
         if (sameRef.length === 1) byRemit = sameRef;
         else if (near.length === 1) byRemit = near;
         else if (usual.length === 1) byRemit = usual;
-        const dated = (g) => g.date ? ', dated ' + isoLabel(g.date) + (g.gap === 0 ? ', the day of the payment' : ', ' + Math.abs(g.gap) + ' day' + (Math.abs(g.gap) === 1 ? '' : 's') + (g.gap > 0 ? ' before' : ' after') + ' the payment') : '';
+        const dated = (g) => g.date ? ', ' + isoLabel(g.date) : '';
+        const named = (g) => 'Remittance ' + String(g.key).replace(/^reference /, 'ref ');
         const single = cand.filter((i) => i.balance === target);
         if (byRemit.length === 1) {
           const g = byRemit[0];
           const sure = sameRef.length === 1 || g.near || !g.date;
           r.state = sure ? 'matched' : 'choose';
-          r.how = (sure ? '' : 'check the date: ') + 'the invoices on the remittance with ' + g.key + dated(g) + (sameRef.length === 1 ? ' (the same reference as the bank)' : '');
+          r.how = named(g) + dated(g) + (sameRef.length === 1 ? ' (same reference as the bank)' : sure ? '' : ': check the date');
           r.options = [g.list]; r.remit = true; r.remits = [g];
-        } else if (byRemit.length > 1) { r.state = 'choose'; r.how = 'more than one remittance adds up to it'; r.options = byRemit.map((g) => g.list); r.labels = byRemit.map((g) => g.key + dated(g)); r.remit = true; r.remits = byRemit; }
+        } else if (byRemit.length > 1) { r.state = 'choose'; r.how = 'Several remittances match'; r.options = byRemit.map((g) => g.list); r.labels = byRemit.map((g) => named(g) + dated(g)); r.remit = true; r.remits = byRemit; }
         // Amount alone is weak evidence (£ 40.00 fits many invoices), and without a remittance the deposit is only added,
         // not applied (CH, 13 Nov 2026): these are shown as the invoices it may be for.
-        else if (single.length === 1) { r.how = 'one invoice for the whole amount, but no remittance links them'; r.options = [single]; }
+        else if (single.length === 1) { r.how = 'One invoice for the full amount; no remittance read for it'; r.options = [single]; }
         else {
           const sets = single.length > 1 ? single.map((i) => [i]) : subsets(recent.slice(0, 24), target, 4);
-          if (sets.length === 1) { r.how = 'the only set of ' + c.insurer + ' invoices that adds up to it, but no remittance links them'; r.options = sets; }
-          else if (sets.length) { r.how = 'more than one set of invoices adds up to it'; r.options = sets; }
+          if (sets.length === 1) { r.how = 'Unpaid ' + c.insurer + ' invoices adding up to it; no remittance read for them'; r.options = sets; }
+          else if (sets.length) { r.how = 'Several sets of invoices add up to it'; r.options = sets; }
           else if (notMoved.length === 1) {
             const g = notMoved[0];
-            r.how = 'the remittance with ' + g.key + ' paid this on ' + g.list.map((i) => i.number).join(', ') + ', but Halaxy still shows ' +
-              fmt(g.list.reduce((t, i) => t + i.balance, 0)) + ' on them: move the excess in Remittances';
-          } else r.how = 'no unpaid ' + c.insurer + ' invoices add up to it';
+            r.how = named(g) + ' paid this on ' + g.list.map((i) => i.number).join(', ') + '; Halaxy still shows ' +
+              fmt(g.list.reduce((t, i) => t + i.balance, 0)) + ': move the excess in Remittances';
+          } else r.how = 'No unpaid ' + c.insurer + ' invoices add up to it';
         }
         if (setAside) r.how = setAside + (r.how || '');
       }
@@ -786,7 +787,7 @@
       // Opened again with View: when the rows were last checked, and a way to check them now.
       const asAt = state.asAt ? '<span class="text-muted upc-bank-asat">As at ' + esc(U().dayLabel(state.asAt.at) + ' ' + new Date(state.asAt.at).toTimeString().slice(0, 5)) + (state.asAt.who ? ' (' + esc(state.asAt.who) + ')' : '') + '.</span> ' +
         '<button type="button" class="btn btn-outline-primary" data-a="recheck"' + (state.busy ? ' disabled' : '') + '>Check now</button> ' : '';
-      h += '<div class="card"><div class="card-header"><h2>Insurer payments (' + rs.length + ')</h2><span>' + asAt +
+      h += '<div class="card"><div class="card-header"><h2>Insurer Payments (' + rs.length + ')</h2><span>' + asAt +
         (label ? '<button type="button" class="btn btn-primary" data-a="all"' + (state.busy ? ' disabled' : '') + '>' + label + '</button>' : '') + '</span></div><div class="card-body p-0">' +
         (rs.length ? '<table class="table table-striped table-bordered w-100 m-0"><thead><tr><th>Bank Date</th><th>Insurer</th><th>Reference</th><th class="number">Amount</th><th>Invoices</th><th></th></tr></thead><tbody>' +
           rs.map((r, k) => {
@@ -795,18 +796,18 @@
             const btn = (text) => '<button type="button" class="btn btn-outline-primary-light" data-rec="' + k + '"' + dis + '>' + text + '</button>';
             const linked = () => (r.invoices || []).map((i) => (i.id ? '<a href="' + esc(U().base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.number) + '</a>' : esc(i.number)) + ' ' + fmt(i.amount)).join(', ');
             const profile = r.org ? '<a href="' + esc(U().base() + '/organisation/' + r.org) + '" target="_blank" rel="noopener">' + esc(r.insurer) + ' profile</a>' : esc(r.insurer) + ' profile';
-            const maybe = () => r.options.length ? '<div class="upc-bank-set">May be for: ' + r.options.map((o, j) => setHtml(r, j)).join(' <span class="text-muted">or</span> ') + '</div>' : '';
+            const maybe = () => r.options.length ? '<div class="upc-bank-set">Possible invoices: ' + r.options.map((o, j) => setHtml(r, j)).join(' <span class="text-muted">or</span> ') + '</div>' : '';
             if (r.state === 'recorded') { inv = linked() + '<div class="text-muted">' + esc(r.how) + '</div>'; act = U().ui.page.pill('Already in Halaxy'); }
             else if (r.state === 'applied') { inv = (r.invoices ? linked() : '') + '<div class="text-muted">Deposit on the ' + profile + ', applied' + (r.applied ? ' ' + esc(U().dayLabel(r.applied)) : '') + '</div>'; act = U().ui.page.pill('Deposit applied'); }
             else if (r.state === 'waiting') {
               const days = Math.floor((Date.now() - Date.parse(r.date + 'T00:00:00')) / 86400e3);
-              inv = maybe() + '<div class="text-muted">Deposit on the ' + profile + ', waiting for the remittance' + (overdue(r) ? ', ' + days + ' days since the bank date' : '') + '</div>';
+              inv = maybe() + '<div class="text-muted">Deposit on the ' + profile + '; no remittance read yet' + (overdue(r) ? ' (' + days + ' days)' : '') + '</div>';
               act = U().ui.page.pill(overdue(r) ? 'No remittance yet' : 'Deposit added', overdue(r) ? 'warn' : undefined);
             }
             else if (r.state === 'deposit') { inv = maybe() + '<div class="text-muted">' + esc(r.how || '') + '</div>'; act = btn('Add deposit'); }
-            else if (r.state === 'matched' || r.state === 'apply') { inv = '<div class="upc-bank-set">' + setHtml(r, 0) + '</div><div class="text-muted">' + esc(r.how) + (r.deposit ? '; its deposit is on the ' + profile + ' already' : '') + '</div>'; act = btn(r.deposit ? 'Apply' : 'Record'); }
+            else if (r.state === 'matched' || r.state === 'apply') { inv = '<div class="upc-bank-set">' + setHtml(r, 0) + '</div><div class="text-muted">' + esc(r.how) + (r.deposit ? '. Deposit on the ' + profile + '.' : '') + '</div>'; act = btn(r.deposit ? 'Apply' : 'Record'); }
             else if (r.state === 'choose') {
-              inv = '<div class="text-muted">' + esc(r.how) + ': choose one</div>' + r.options.map((o, j) => '<label class="upc-bank-set d-block"><input type="radio" name="upc-bank-' + k + '" data-pick="' + k + ':' + j + '"' + (r.pick === j ? ' checked' : '') + '> ' + setHtml(r, j) + (r.labels && r.labels[j] ? ' <span class="text-muted">(' + esc(r.labels[j]) + ')</span>' : '') + '</label>').join('');
+              inv = '<div class="text-muted">' + esc(r.how) + '. Choose one:</div>' + r.options.map((o, j) => '<label class="upc-bank-set d-block"><input type="radio" name="upc-bank-' + k + '" data-pick="' + k + ':' + j + '"' + (r.pick === j ? ' checked' : '') + '> ' + setHtml(r, j) + (r.labels && r.labels[j] ? ' <span class="text-muted">(' + esc(r.labels[j]) + ')</span>' : '') + '</label>').join('');
               act = r.pick !== null ? btn(r.deposit ? 'Apply' : 'Record') : '';
             } else if (r.state === 'old') {
               inv = (r.options.length ? (r.remit ? '<div class="upc-bank-set">' + setHtml(r, r.pick || 0) + '</div>' : maybe()) : '') + '<div class="upc-err">Before ' + esc(isoLabel(CHANGEOVER)) + ' and not found in Halaxy: check before recording.</div><div class="text-muted">' + esc(r.how || '') + '</div>';
