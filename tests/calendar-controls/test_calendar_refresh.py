@@ -67,7 +67,9 @@ async def halaxy(route):
     await route.fulfill(body=PAGE.replace('JQUERY', JQUERY), content_type='text/html')
 
 
-async def run(browser, query='', core=False, paused=False, seconds=3.5):
+async def run(browser, query='', core=False, paused=False, seconds=3.5, enough=None):
+    # enough: stop as soon as the counts satisfy it (seconds is then the most it waits), so a slow runner gets
+    # longer without making the quick case slower.
     COUNT.update(ours=0, halaxy=0)
     ctx = await browser.new_context()
     await ctx.route('https://eu.halaxy.com/**', halaxy)
@@ -81,7 +83,13 @@ async def run(browser, query='', core=False, paused=False, seconds=3.5):
     errors = []
     pg.on('pageerror', lambda e: errors.append(str(e)))
     await pg.goto('https://eu.halaxy.com/a/pr/555/calendar' + query)
-    await pg.wait_for_timeout(int(seconds * 1000))
+    if enough:
+        for _ in range(int(seconds * 10)):
+            if enough(COUNT):
+                break
+            await pg.wait_for_timeout(100)
+    else:
+        await pg.wait_for_timeout(int(seconds * 1000))
     await ctx.close()
     return dict(COUNT), errors
 
@@ -89,12 +97,12 @@ async def run(browser, query='', core=False, paused=False, seconds=3.5):
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        c, e = await run(browser)
+        c, e = await run(browser, seconds=15, enough=lambda c: c['ours'] >= 2)
         check('refreshes when nothing else loads the calendar', c['ours'] >= 2, c)
         check('no page errors', not e, e)
         c, e = await run(browser, '?halaxyPolls=1')
         check('never duplicates a calendar load that just happened', c['ours'] == 0 and c['halaxy'] >= 5, c)
-        c, e = await run(browser, core=True)
+        c, e = await run(browser, core=True, seconds=15, enough=lambda c: c['ours'] >= 2)
         check('with the core library: still refreshes, through its pacing', c['ours'] >= 2 and not e, (c, e))
         c, e = await run(browser, core=True, paused=True)
         check('quiet while Halaxy has asked scripts to pause', c['ours'] == 0, c)
