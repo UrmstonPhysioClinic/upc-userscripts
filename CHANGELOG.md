@@ -1,6 +1,6 @@
 # Changelog
 
-## Remittances 0.9.0, Bank statement 0.6.0, core 0.1.113, 11 Dec 2026 (beta)
+## Remittances 0.9.0, Bank statement 0.6.0, core 0.1.114, 11 Dec 2026 (beta)
 - Remittances and Bank statement laid out so it's clear what you're looking at (CH, 11 Dec 2026):
   - View opens a remittance or statement under its own row in the list, with Hide to close it. It no longer opens at the top of the page.
   - "Upload remittance" and "Upload statement": a purple button at the top right that opens an upload pop-up. The "Read a Remittance" and "Read a Bank Statement" cards are gone.
@@ -11,9 +11,9 @@
     - Uploading it again brings it back.
 - Core: a list can have a details row under a row (`tr data-upc-detail="<id>"`). It stays under its row through sorting, search and paging, and is not counted.
 
-## Remittances 0.8.0, Bank statement 0.5.0, core 0.1.112, 11 Dec 2026 (beta)
+## Remittances 0.8.0, Bank statement 0.5.0, core 0.1.113, 11 Dec 2026 (beta)
 - No more tasks for money that hasn't come (CH, 11 Dec 2026: tasks are for when something goes wrong and for one-off issues; too many and nothing gets done). These are now shown and counted where the work is done:
-  - Remittances: a remittance whose money isn't in the bank 10 days after its payment date shows "Not in the bank yet" under For You. It counts on the menu for whoever applies deposits.
+  - Remittances: a remittance whose money isn't in the bank 10 days after its payment date shows "Payment overdue" under Needs Action. It counts on the menu for whoever applies deposits.
   - Bank statement: a deposit still waiting for its remittance 10 days after the bank date shows "No remittance yet" on its row and counts on the menu.
 - Remittances now puts its count on To do as well, one line per remittance.
 - Clinic settings: the 10-day setting reads "Overdue when a deposit and its remittance are still not matched after".
@@ -25,6 +25,12 @@
   - Remittances: an invoice the remittance pays in full shows "No excess", with "No payment recorded in Halaxy yet" (or "Payment recorded in Halaxy"). It used to say "Paid in full", which read as paid in Halaxy (CH, 11 Dec 2026). A moved excess shows "Excess moved" (was "Done"), with how much and to which patient invoice, also when the remittance is read again after the move (it showed as paid in full).
   - Invoice Funder 0.8.9: the pop-up's button says "Invoice funder" (was "Bill funder"), or "Merge and invoice funder", in Halaxy's own words.
   - Bank statement: "Insurer Payments", and "Possible invoices" (was "May be for"). Its matching notes are now short facts, for example "Remittance ref 2455419, 30-Sep-2026 (same reference as the bank)", where they used to explain the reasoning.
+
+## Health check 1.1.80, core 0.1.112, Packages 0.3.6, 11 Dec 2026
+- Health check: a script problem on a login the health check isn't shown to becomes a Halaxy task on UPC scripts (settings) for the person Clinic settings names under Who gets tasks (new: Script problems on other logins, default Carl Healy), once a day for the same problem on the same login. The task says which script, the message, the login, the page and Halaxy's version. CH, 11 Dec 2026: Packages failed on Diana's login and nobody was told.
+- Core: our pages hide Halaxy's own page underneath (#frame) while shown: on a patient's Clinical Notes, its notes list and side rail were drawn over Script settings.
+- Packages: every error it shows in the appointment panel is reported to the health check, not only "has changed" ones.
+- Packages: a login that can't run the reports behind the counts (most clinicians can't see Finance reports; Diana, 11 Dec 2026) uses the counts another login shared on UPC scripts (settings), however old, and doesn't try the reports again for 6 hours; its error shows only when there are no shared counts at all.
 
 ## Record retention 0.1.6, 10 Dec 2026 (beta)
 - Count in the menu and a card on To do (CH, 10 Dec 2026): the number of Due records, kept up to date as records are set to Deleted.

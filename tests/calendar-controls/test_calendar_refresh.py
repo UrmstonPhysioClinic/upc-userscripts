@@ -62,14 +62,14 @@ async def halaxy(route):
     if u.path.endswith('/calendar/json'):
         COUNT['halaxy' if 'src=halaxy' in u.query else 'ours'] += 1
         return await route.fulfill(body='{"status":"OK","payload":{"events":[]}}', content_type='application/json')
+    if u.path.endswith('/list-data'):   # core reads Clinic settings at start: an empty Admin Notes list, as Halaxy answers
+        return await route.fulfill(body='{"data":[]}', content_type='application/json')
     if u.path.endswith('/calendar/preferences'):
         return await route.fulfill(body='{}', content_type='application/json')
     await route.fulfill(body=PAGE.replace('JQUERY', JQUERY), content_type='text/html')
 
 
-async def run(browser, query='', core=False, paused=False, seconds=3.5, enough=None):
-    # enough: stop as soon as the counts satisfy it (seconds is then the most it waits), so a slow runner gets
-    # longer without making the quick case slower.
+async def run(browser, query='', core=False, paused=False, seconds=3.5, until=None):
     COUNT.update(ours=0, halaxy=0)
     ctx = await browser.new_context()
     await ctx.route('https://eu.halaxy.com/**', halaxy)
@@ -77,15 +77,20 @@ async def run(browser, query='', core=False, paused=False, seconds=3.5, enough=N
     if paused:
         await ctx.add_init_script("localStorage.setItem('upc-pace:pausedUntil', JSON.stringify(Date.now() + 600000));")
     if core:
+        # Someone used this PC just now: core's background checks wait for that, and a test page gets no mouse moves of
+        # its own on a slow machine (GitHub, 11 Dec 2026: no refresh at all).
+        await ctx.add_init_script("localStorage.setItem('upc-core:active', String(Date.now()));")
         await ctx.add_init_script(CORE)
     await ctx.add_init_script(SCRIPT.read_text())
     pg = await ctx.new_page()
     errors = []
     pg.on('pageerror', lambda e: errors.append(str(e)))
     await pg.goto('https://eu.halaxy.com/a/pr/555/calendar' + query)
-    if enough:
-        for _ in range(int(seconds * 10)):
-            if enough(COUNT):
+    if until:
+        # Waits for that many refreshes (up to 20 s) rather than a fixed 3.5 s: on a slow machine (GitHub, 11 Dec 2026)
+        # the page and the core library take longer to start, and a fixed window saw none.
+        for _ in range(200):
+            if COUNT['ours'] >= until:
                 break
             await pg.wait_for_timeout(100)
     else:
@@ -97,12 +102,12 @@ async def run(browser, query='', core=False, paused=False, seconds=3.5, enough=N
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        c, e = await run(browser, seconds=15, enough=lambda c: c['ours'] >= 2)
+        c, e = await run(browser, until=2)
         check('refreshes when nothing else loads the calendar', c['ours'] >= 2, c)
         check('no page errors', not e, e)
         c, e = await run(browser, '?halaxyPolls=1')
         check('never duplicates a calendar load that just happened', c['ours'] == 0 and c['halaxy'] >= 5, c)
-        c, e = await run(browser, core=True, seconds=15, enough=lambda c: c['ours'] >= 2)
+        c, e = await run(browser, core=True, until=2)
         check('with the core library: still refreshes, through its pacing', c['ours'] >= 2 and not e, (c, e))
         c, e = await run(browser, core=True, paused=True)
         check('quiet while Halaxy has asked scripts to pause', c['ours'] == 0, c)

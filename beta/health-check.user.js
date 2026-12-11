@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.79
+// @version      1.1.80
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.79';
+  const VERSION = '1.1.80';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -117,6 +117,58 @@
     if (same) { same.count++; same.at = now; } else list.push({ file, message: msg, at: now, count: 1 });
     store.set('errors', list.slice(-20));
     render();
+    taskLater(file, msg);
+  }
+
+  // A problem on a login the health check isn't shown to reached nobody (CH, 11 Dec 2026: Diana's Packages error).
+  // So it becomes a task in Halaxy for whoever Clinic settings names under Who gets tasks, on the UPC scripts (settings)
+  // organisation, at most once a day for the same problem on the same login. Sent from the visible tab once the core
+  // library is there (the health check loads first); the task list is checked first, so two PCs don't both add it.
+  const PROBLEM_ORG = '78842';   // "UPC scripts (settings)", as core's SHARED_ORG
+  const pendingTasks = [];
+  let taskTimer = null;
+  function taskLater(file, message) {
+    pendingTasks.push({ file, message, at: Date.now() });
+    if (!taskTimer) taskTimer = setTimeout(sendTasks, 15000);
+  }
+  function shortHash(t) {
+    let h = 0;
+    for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  async function sendTasks() {
+    taskTimer = null;
+    if (!pendingTasks.length) return;
+    const U = window.UPC;
+    const who = signedInAs();
+    if (!who) { taskTimer = setTimeout(sendTasks, 30000); return; }
+    if (shown()) { pendingTasks.length = 0; return; }   // the person who looks into problems is signed in: they see it here
+    if (!U || !U.tasks || !U.tasks.addToOrganisation || document.visibilityState !== 'visible' || (U.http && U.http.pausedFor && U.http.pausedFor() > 0)) {
+      taskTimer = setTimeout(sendTasks, 60000);
+      return;
+    }
+    const assignee = (U.settings && U.settings.def && U.settings.def('healthCheck.taskFor') && U.settings.get('healthCheck.taskFor')) || SHOW_TO[0];
+    if (assignee.toLowerCase() === who.toLowerCase()) { pendingTasks.length = 0; return; }
+    const told = store.get('taskTold', {}), now = Date.now();
+    Object.keys(told).forEach((k) => { if (now - told[k] > 86400e3) delete told[k]; });
+    const p2 = (n) => String(n).padStart(2, '0'), M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const d0 = new Date(), due = p2(d0.getDate()) + '-' + M[d0.getMonth()] + '-' + d0.getFullYear();
+    while (pendingTasks.length) {
+      const { file, message, at } = pendingTasks.shift();
+      const key = 'upc-problem-' + shortHash(file + '|' + message + '|' + who.toLowerCase());
+      if (told[key]) continue;
+      const name = NAMES[file] || file;
+      const t = new Date(at);
+      try {
+        await U.tasks.addToOrganisation(PROBLEM_ORG, {
+          title: 'Look into ' + name + ' on ' + who + '\'s login', key, assignee, priority: 2, due, by: 'Health check',
+          comment: [name + ': ' + message, 'Login: ' + who, 'Seen: ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + ' on ' + due + ', ' +
+            location.pathname.replace(/\d+/g, 'N') + ', Halaxy ' + (halaxyVersion() || 'version unknown'), 'Ref: ' + key].join('\n'),
+        });
+        told[key] = now;
+      } catch (e) { console.warn('[UPC health check] task not added', e); }
+    }
+    store.set('taskTold', told);
   }
   window.addEventListener('error', (e) => {
     const where = String(e.filename || '') + ' ' + String(e.error && e.error.stack || '');

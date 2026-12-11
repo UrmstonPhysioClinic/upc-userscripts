@@ -367,6 +367,28 @@ async def main():
         net = await pg.evaluate("JSON.parse(localStorage.getItem('upc-health:results') || '{}')['data-patient-tasks'] || null")
         check('a network failure is not reported as Halaxy changing (old one dropped)', net is None and not any('Patient tasks' in str(x) for x in probs), (net, probs))
         check('no page errors', not errors, errors)
+        # A problem on another login becomes a task for the person who looks into them, once (CH, 11 Dec 2026)
+        for user, want in (('Diana Satalova', 1), ('Carl Healy', 0)):
+            STATE['user'] = user
+            c = await context()
+            await c.clock.install()
+            await c.add_init_script("window.__tasks = []; window.UPC = { tasks: { addToOrganisation: async (org, t) => { window.__tasks.push([org, t]); return true; } } };")
+            p3 = await c.new_page()
+            await p3.goto('https://eu.halaxy.com/a/pr/555/calendar')
+            await p3.wait_for_timeout(800)
+            send = "document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'packages.user.js', message: 'Package count not available: test' }) }))"
+            await p3.evaluate(send)
+            await idle(p3, 16000)
+            await p3.evaluate(send)
+            await idle(p3, 16000)
+            got = await p3.evaluate("window.__tasks.map(([o, t]) => [o, t.title, t.assignee, t.comment.includes('Package count not available: test')])")
+            if want:
+                check("a problem on another login: one task for Carl Healy on UPC scripts (settings)",
+                      len(got) == 1 and got[0][0] == '78842' and got[0][1] == "Look into Packages on Diana Satalova's login" and got[0][2] == 'Carl Healy' and got[0][3], got)
+            else:
+                check('a problem on the login that sees the health check: no task', got == [], got)
+            await c.close()
+        STATE['user'] = 'Carl Healy'
         await browser.close()
 
     print('\n%d failed' % len(FAILS) if FAILS else '\nAll passed')
