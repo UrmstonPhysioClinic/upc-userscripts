@@ -3,6 +3,7 @@
 ## Health check 1.1.80, core 0.1.112, Packages 0.3.6, 11 Dec 2026
 - Health check: a script problem on a login the health check isn't shown to becomes a Halaxy task on UPC scripts (settings) for the person Clinic settings names under Who gets tasks (new: Script problems on other logins, default Carl Healy), once a day for the same problem on the same login. The task says which script, the message, the login, the page and Halaxy's version. CH, 11 Dec 2026: Packages failed on Diana's login and nobody was told.
 - Packages: every error it shows in the appointment panel is reported to the health check, not only "has changed" ones.
+- Packages: a login that can't run the reports behind the counts (most clinicians can't see Finance reports; Diana, 11 Dec 2026) uses the counts another login shared on UPC scripts (settings), however old, and doesn't try the reports again for 6 hours; its error shows only when there are no shared counts at all.
 
 ## Record retention 0.1.6, 10 Dec 2026 (beta)
 - Count in the menu and a card on To do (CH, 10 Dec 2026): the number of Due records, kept up to date as records are set to Deleted.
