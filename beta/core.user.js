@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.111
+// @version      0.1.112
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.111';
+  const VERSION = '0.1.112';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3722,6 +3722,7 @@
     { key: 'portalFill.taskFor', script: 'Who gets tasks', label: 'Portal fill stopped', type: 'person', def: CARL },
     { key: 'bookingFee.taskFor', script: 'Who gets tasks', label: 'Online bookings needing a fee', type: 'person', def: CARL },
     { key: 'rebateSync.taskFor', script: 'Who gets tasks', label: 'Rebate sync stopped', type: 'person', def: CARL },
+    { key: 'healthCheck.taskFor', script: 'Who gets tasks', label: 'Script problems on other logins', type: 'person', def: CARL },
     { key: 'forecourtLights.staff', script: 'Forecourt lights', label: 'Who can be reminded', type: 'people', def: [CARL, 'Diana Satalova', 'Lottie Harold', 'Roxanna Healy', 'Stephen Sharples', WENDY] },
     // Stage 3 (CH, 15 Nov 2026). Forecourt lights: until these are saved here, each PC keeps the schedule it had.
     { key: 'forecourtLights.days', script: 'Forecourt lights', label: 'Clinic evenings', type: 'weekdays', def: [] },

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.5
+// @version      0.3.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
@@ -37,7 +37,7 @@
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.3.5';
+  const VERSION = '0.3.6';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -397,7 +397,8 @@
   let current = null;   // { id, r } for the buttons
   function tellHealthCheck(e) {
     const message = (e && e.message) || String(e);
-    if (!/has changed/.test(message)) return;
+    // Every error shown in the panel, not just "has changed" (CH, 11 Dec 2026: an error on Diana's login reached nobody;
+    // the health check now sends a task for problems on other logins).
     document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: FILE, message }) }));
   }
   const panelId = () => {
