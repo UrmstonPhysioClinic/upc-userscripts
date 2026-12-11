@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.0
+// @version      0.5.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.5.0';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -733,7 +733,10 @@
   const keptShared = () => U().sharedResult('Bank statements');
   const keptNow = () => { const r = keptStore().get('result', null); return r && r.v === KEPT_V && r.items ? r : { v: KEPT_V, at: 0, items: {} }; };
   const keyOf = (st) => st.from + '_' + st.to;
-  const pendingOf = (rows) => (rows || []).filter((r) => actionable(r) || needsTask(r));
+  // A deposit added with no remittance yet, 10 days after the money reached the bank (CH, 11 Dec 2026: counted here,
+  // not a task).
+  const overdue = (r) => r.state === 'waiting' && !r.error && Date.now() - Date.parse(r.date + 'T00:00:00') >= LINGER_DAYS() * 86400e3;
+  const pendingOf = (rows) => (rows || []).filter((r) => actionable(r) || needsTask(r) || overdue(r));
   async function keepRows() {
     const st = state.statement, rows = state.results;
     if (!st || !rows || !state.register) return;
@@ -795,7 +798,11 @@
             const maybe = () => r.options.length ? '<div class="upc-bank-set">May be for: ' + r.options.map((o, j) => setHtml(r, j)).join(' <span class="text-muted">or</span> ') + '</div>' : '';
             if (r.state === 'recorded') { inv = linked() + '<div class="text-muted">' + esc(r.how) + '</div>'; act = U().ui.page.pill('Already in Halaxy'); }
             else if (r.state === 'applied') { inv = (r.invoices ? linked() : '') + '<div class="text-muted">Deposit on the ' + profile + ', applied' + (r.applied ? ' ' + esc(U().dayLabel(r.applied)) : '') + '</div>'; act = U().ui.page.pill('Deposit applied'); }
-            else if (r.state === 'waiting') { inv = maybe() + '<div class="text-muted">Deposit on the ' + profile + ', waiting for the remittance</div>'; act = U().ui.page.pill('Deposit added'); }
+            else if (r.state === 'waiting') {
+              const days = Math.floor((Date.now() - Date.parse(r.date + 'T00:00:00')) / 86400e3);
+              inv = maybe() + '<div class="text-muted">Deposit on the ' + profile + ', waiting for the remittance' + (overdue(r) ? ', ' + days + ' days since the bank date' : '') + '</div>';
+              act = U().ui.page.pill(overdue(r) ? 'No remittance yet' : 'Deposit added', overdue(r) ? 'warn' : undefined);
+            }
             else if (r.state === 'deposit') { inv = maybe() + '<div class="text-muted">' + esc(r.how || '') + '</div>'; act = btn('Add deposit'); }
             else if (r.state === 'matched' || r.state === 'apply') { inv = '<div class="upc-bank-set">' + setHtml(r, 0) + '</div><div class="text-muted">' + esc(r.how) + (r.deposit ? '; its deposit is on the ' + profile + ' already' : '') + '</div>'; act = btn(r.deposit ? 'Apply' : 'Record'); }
             else if (r.state === 'choose') {
@@ -1029,8 +1036,6 @@
     state.unmount = U().ui.mountPage('Bank statement', root, MENU_CLS);
     render();
     loadList();
-    // Deposits still not applied 10 days on: a task on the insurer's profile (once a day).
-    U().deposits.lingering({ days: LINGER_DAYS(), assignee: TASK_FOR(), by: 'Bank statement' }).catch(() => {});
   }
   function unmount() {
     if (!state.unmount) return;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.7.1
+// @version      0.8.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.7.1';
+  const VERSION = '0.8.0';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -1177,37 +1177,6 @@
     catch (e) { say('The deposit is applied, but the remittance on the profile does not say so yet (' + (e.message || e) + ').', true); }
   }
 
-  // Remittances whose payment hasn't reached the bank (no deposit) 10 days on: a task on the insurer's profile, once.
-  // Checked once a day for the clinic (the shared note; this PC alone if it can't be read) when the page opens, over the
-  // remittances waiting on every PC; one already paid is forgotten.
-  async function lingering() {
-    const st = remStore(), day = todayLabel();
-    if (UPC.http.pausedFor() > 0) return;
-    const sh = waitShared();
-    if (!(await UPC.deposits.dailyTurn(sh, st))) return;
-    const w = st.get('awaiting', {});
-    const items = Object.entries(w).map(([name, a]) => ({ name, a, local: true }));
-    if (sh) {
-      Object.entries(sh.cached()).forEach(([k, r]) => {
-        const got = /^remit\.\d+$/.test(k) && r.at !== null && r.value !== 'done' ? fromWait(r.value) : null;
-        if (got && !items.some((x) => String(x.a.invoiceId) === got.a.invoiceId)) items.push(got);
-        if (r.value === 'done') items.forEach((x) => { if ('remit.' + x.a.invoiceId === k) x.paid = true; });
-      });
-    }
-    try {
-      for (const x of items) {
-        if (x.paid) { if (x.local) { delete w[x.name]; st.set('awaiting', w); } continue; }
-        if (Date.now() - x.a.since < LINGER_DAYS() * DAY) continue;
-        const inv = await UPC.invoice.fetch(x.a.invoiceId);
-        if (inv.outstanding !== 0) await orgTask(x.a.org, 'Remittance ' + x.name + ': no payment from the bank after ' + LINGER_DAYS() + ' days', ['No deposit for this remittance has come from the bank statement yet (' + x.a.number + ' is still unpaid).', 'Check the bank, or ask the insurer.']);
-        if (x.local) { delete w[x.name]; st.set('awaiting', w); }
-        noteDone(x.a.invoiceId);
-      }
-    } finally {
-      if (sh) await sh.write({ lingerDay: day }).catch(() => {});
-    }
-  }
-
   // A fixed comment Bank statement reads (CH, 11 and 12 Nov 2026): the reference (Bupa's BACS reference is the bank
   // reference), the payment date (the money usually reaches the bank about 2 days later), the remittance total, and
   // what was billed and paid on this invoice. "Insurer reference 2662551; payment date 28-Oct-2026; remittance total
@@ -1515,7 +1484,11 @@
               try { if (!deps[x.org]) deps[x.org] = await UPC.deposits.list(x.org); ready = deps[x.org].some((d) => d.amount === x.total && d.balance === x.total); }
               catch (e) { /* counted as not in the bank */ }
             }
-            st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' on the profile' } : { code: 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' };
+            // Not in the bank 10 days after its payment date: counted, not a task (CH, 11 Dec 2026: tasks are for when
+            // something goes wrong; too many and nothing gets done).
+            const paidOn = UPC.parseDay(x.date), late = !ready && paidOn !== null && Date.now() - paidOn >= LINGER_DAYS() * DAY;
+            st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' on the profile' }
+              : { code: late ? 'late' : 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' + (late ? ', ' + Math.floor((Date.now() - paidOn) / DAY) + ' days after the payment date' : '') };
           } else if (pats.length) st = { code: pats.every((p) => held[p.id]) ? 'held' : 'patient', note: pats.map((p) => p.n).join(', '), pats: pats.map((p) => ({ n: p.n, id: String(p.id) })) };
           else st = { code: 'settled', note: '' };
           st.at = Date.now();
@@ -1542,9 +1515,9 @@
 
   // What counts for the signed-in person: excesses and invoices to check for whoever may move excesses; deposits ready
   // for whoever may apply them. The rest is waiting.
-  const myCodes = () => [].concat(canMove() ? ['file', 'move', 'check'] : [], canApply() ? ['deposit'] : []);
+  const myCodes = () => [].concat(canMove() ? ['file', 'move', 'check'] : [], canApply() ? ['deposit', 'late'] : []);
   const forMe = (r) => { const c = myCodes(); return Object.values(r.items).filter((x) => !x.settled && x.state && c.includes(x.state.code)); };
-  const STATUS = { file: ['Not attached', 'warn'], move: ['Excess to move', 'warn'], check: ['Check', 'err'], deposit: ['Deposit ready', 'info'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
+  const STATUS = { file: ['Not attached', 'warn'], move: ['Excess to move', 'warn'], check: ['Check', 'err'], deposit: ['Deposit ready', 'info'], late: ['Not in the bank yet', 'warn'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
   function rowHtml(x) {
     const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
@@ -1814,7 +1787,9 @@
   function paintBadge() {
     const a = document.querySelector('a.' + MENU_CLS);
     if (!a || !window.UPC) return;
-    const n = forMe(cachedReg()).length;
+    const mine = forMe(cachedReg()), n = mine.length;
+    if (UPC.todo) UPC.todo.publish('remittances', { title: 'Remittances', cls: MENU_CLS, href: a.getAttribute('href'), count: n,
+      rows: mine.map((x) => x.insurer + ' ' + isoLabel(x.date) + ' ' + fmt(x.total) + ': ' + (STATUS[x.state.code] || [x.state.code])[0].toLowerCase()) });
     let b = a.querySelector('.upc-remit-badge');
     if (!n) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('span'); b.className = 'upc-remit-badge'; a.appendChild(b); }
@@ -1888,9 +1863,6 @@
       if (!state.busy) render();
       if (Date.now() - (cachedReg().checked || 0) > 10 * 60e3 && Object.keys(cachedReg().items).length) refresh().catch(() => {});
     });
-    // Payments still not in the bank, and deposits still not applied, 10 days on: tasks (once a day).
-    lingering().catch(() => {});
-    UPC.deposits.lingering({ days: LINGER_DAYS(), assignee: TASK_FOR(), by: 'Remittances' }).catch(() => {});
   }
   function unmount() {
     if (!state.unmount) return;

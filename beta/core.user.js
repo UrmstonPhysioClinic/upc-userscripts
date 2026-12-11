@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.111
+// @version      0.1.112
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.111';
+  const VERSION = '0.1.112';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3700,7 +3700,7 @@
     { key: 'patientForms.chaseAt', script: 'Patient forms', label: 'Reminder at, the day before', type: 'time', def: '18:00', min: '12:00', max: '22:00' },
     { key: 'missingDetails.aheadDays', script: 'Missing details', label: 'Check patients booked in the next', unit: 'days', def: 14, min: 1, max: 60 },
     { key: 'missingDetails.backDays', script: 'Missing details', label: 'and those seen in the last', unit: 'days', def: 30, min: 0, max: 180 },
-    { key: 'bankStatement.lingerDays', script: 'Bank statement', label: 'Task when a deposit and its remittance are still not matched after', unit: 'days', def: 10, min: 3, max: 60 },
+    { key: 'bankStatement.lingerDays', script: 'Bank statement', label: 'Overdue when a deposit and its remittance are still not matched after', unit: 'days', def: 10, min: 3, max: 60 },
     { key: 'bankStatement.dueFromDay', script: 'Bank statement', label: 'Remind about last month\'s statement from day', unit: 'of the month', def: 15, min: 1, max: 28 },
     { key: 'storedCards.afterDays', script: 'Cards on file', label: 'Remove a card once the last appointment was', unit: 'days ago', def: 28, min: 7, max: 365 },
     // People (stage 2, CH 15 Nov 2026). A page's list also decides on whose sign-in its background checks run.

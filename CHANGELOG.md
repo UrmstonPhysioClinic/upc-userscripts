@@ -1,5 +1,12 @@
 # Changelog
 
+## Remittances 0.8.0, Bank statement 0.5.0, core 0.1.112, 11 Dec 2026 (beta)
+- No more tasks for money that hasn't come (CH, 11 Dec 2026: tasks are for when something goes wrong and for one-off issues; too many and nothing gets done). These are now shown and counted where the work is done:
+  - Remittances: a remittance whose money isn't in the bank 10 days after its payment date shows "Not in the bank yet" under For You. It counts on the menu for whoever applies deposits.
+  - Bank statement: a deposit still waiting for its remittance 10 days after the bank date shows "No remittance yet" on its row and counts on the menu.
+- Remittances now puts its count on To do as well, one line per remittance.
+- Clinic settings: the 10-day setting reads "Overdue when a deposit and its remittance are still not matched after".
+
 ## Record retention 0.1.6, 10 Dec 2026 (beta)
 - Count in the menu and a card on To do (CH, 10 Dec 2026): the number of Due records, kept up to date as records are set to Deleted.
 - Checked about once a week (CH: no need for more): in the background on a PC in use, when the page opens if the last check is over a week old, and with Check now. Before this it was only checked when the page was opened.
