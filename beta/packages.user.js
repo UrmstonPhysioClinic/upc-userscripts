@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Packages (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.5
+// @version      0.3.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/packages.user.js
@@ -37,7 +37,7 @@
   if (window.__hxPackages) return;
   window.__hxPackages = true;
 
-  const VERSION = '0.3.5';
+  const VERSION = '0.3.6';
   const FILE = 'packages.user.js';
   const U = () => window.UPC;
   const PACKAGE = /^SF-(IA|FU)-Package-(\d+)$/i;
@@ -283,14 +283,25 @@
         let r = null;
         try { await L.pull(st(), force ? 0 : 5 * 60e3); r = st().get('result', null); } catch (e) { r = st().get('result', null); }
         const usable = r && r.v === DATA_V;
-        if (force || !usable || Date.now() - r.at > FRESH_MS) {
+        // A login that can't run the reports (most clinicians can't see Finance reports: Diana, 11 Dec 2026) uses the
+        // shared counts another login worked out, however old, and doesn't try again for 6 hours. Only with no shared
+        // counts at all is its error shown (and reported).
+        const me = (U().user && U().user.name([])) || '', cant = st().get('cannot', null);
+        const blocked = usable && cant && cant.who === me && Date.now() - cant.at < 6 * 3600e3;
+        if (!blocked && (force || !usable || Date.now() - r.at > FRESH_MS)) {
           let mine = false;
           try { mine = await L.claim(); } catch (e) { /* work it out here anyway when there is nothing */ }
           if (mine || force || !usable) {
-            const fresh = await compute(Date.now());
-            st().set('result', fresh);
-            r = fresh;
-            if (mine || force) await L.push(fresh).catch((e) => tellHealthCheck(e));
+            let fresh = null;
+            try { fresh = await compute(Date.now()); } catch (e) {
+              if (!usable) throw e;
+              st().set('cannot', { who: me, at: Date.now() });
+            }
+            if (fresh) {
+              st().set('result', fresh);
+              r = fresh;
+              if (mine || force) await L.push(fresh).catch((e) => tellHealthCheck(e));
+            }
           }
         }
         mem = Object.assign(expand(r), { pulledAt: Date.now() });
@@ -397,7 +408,8 @@
   let current = null;   // { id, r } for the buttons
   function tellHealthCheck(e) {
     const message = (e && e.message) || String(e);
-    if (!/has changed/.test(message)) return;
+    // Every error shown in the panel, not just "has changed" (CH, 11 Dec 2026: an error on Diana's login reached nobody;
+    // the health check now sends a task for problems on other logins).
     document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: FILE, message }) }));
   }
   const panelId = () => {

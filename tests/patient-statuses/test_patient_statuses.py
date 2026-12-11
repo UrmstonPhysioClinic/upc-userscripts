@@ -173,7 +173,9 @@ async def main():
         # The run waits on the request pacing (45 a minute) and leaves a few seconds between changes. Run the page's
         # clock ahead while waiting, so the test doesn't depend on how fast the machine is (it timed out on GitHub once).
         for _ in range(1200):
-            last = await pg.evaluate("JSON.parse(localStorage.getItem('upc-ps:lastRun') || 'null')")
+            # Someone still at the PC: core's background work stops after 30 minutes of nobody using it, and on a slow machine
+            # (GitHub, 11 Dec 2026) the clock run ahead here passed 30 minutes before the run finished, so it never did.
+            last = await pg.evaluate("localStorage.setItem('upc-core:active', String(Date.now())), JSON.parse(localStorage.getItem('upc-ps:lastRun') || 'null')")
             if last:
                 break
             await pg.clock.fast_forward(1000)
