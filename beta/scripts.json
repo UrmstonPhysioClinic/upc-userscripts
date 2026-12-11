@@ -108,7 +108,7 @@
     {
       "file": "invoice-funder.user.js",
       "name": "UPC Billing: Invoice Funder (beta)",
-      "version": "0.8.8",
+      "version": "0.8.9",
       "was": "bill-funder.user.js"
     },
     {

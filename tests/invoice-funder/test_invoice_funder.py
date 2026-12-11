@@ -286,7 +286,7 @@ async def main():
         want = {'UPC-1004': 'future-dated', 'UPC-1005': 'older than 6 months', 'UPC-1006': 'another claim or self-funded', 'UPC-1007': 'already billed to the funder', 'UPC-1010': 'invoice is Issued'}
         check('lists each left-out invoice with its date and reason', len(left) == 5 and all(any(li.startswith(k + ', ') and re.search(r'\d\d-[A-Z][a-z]{2}-\d{4}: ' + v + '$', li) for li in left) for k, v in want.items()), left)
         check('fees on the open invoice say so', 'On this invoice' in by['UPC-1003']['text'] and 'On this invoice' not in by['UPC-1001']['text'], by['UPC-1003']['text'])
-        check('button says Merge and bill when fees come from several invoices', await pg.evaluate(root + ".querySelector('[data-a=next]').textContent") == 'Merge and bill')
+        check('button says Merge and invoice funder when fees come from several invoices', await pg.evaluate(root + ".querySelector('[data-a=next]').textContent") == 'Merge and invoice funder')
         check('nothing changed before confirming', S['calls'] == [], S['calls'])
         check('Issued invoice left out', 'UPC-1010' not in by and S['invoices'][1010]['status'] == 'issued')
         await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
@@ -340,7 +340,7 @@ async def main():
             const c = [...document.querySelectorAll('[data-upc-bill-funder] tbody input[type=checkbox]')].find((b) => b.checked !== b.closest('tr').textContent.includes('UPC-1003'));
             if (!c) return; c.click(); } })()""")
         lbl = await pg.evaluate(root + ".querySelector('[data-a=next]').textContent")
-        check('button says Bill funder when nothing needs merging', lbl == 'Bill funder', lbl)
+        check('button says Invoice funder when nothing needs merging', lbl == 'Invoice funder', lbl)
         await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
         conf = await pg.evaluate(root + ".querySelector('.upc-log').innerText")
         check('confirmation says there is nothing to merge', 'Merge' not in conf and 'from UPC-1003' in conf, conf)

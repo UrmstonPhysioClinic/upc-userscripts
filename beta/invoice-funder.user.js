@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         UPC Billing: Invoice Funder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.8.8
+// @version      0.8.9
 // @upc-was      bill-funder.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/invoice-funder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/invoice-funder.user.js
-// @description  "Bill funder" next to Halaxy's Invoice Funder button: finds this patient's unbilled fees for the same claim, lets you choose, merges them onto one invoice, then invoices the funder once as a new organisation invoice. Asks before changing anything.
+// @description  Halaxy's Invoice Funder button opens this: finds this patient's unbilled fees for the same claim, lets you choose, merges them onto one invoice, then invoices the funder once as a new organisation invoice. Asks before changing anything.
 // @match        https://*.halaxy.com/a/pr/*/invoice/*
 // @run-at       document-idle
 // @grant        none
@@ -41,7 +41,7 @@
   if (window.__upcBillFunder) return;
   window.__upcBillFunder = true;
 
-  const VERSION = '0.8.8';
+  const VERSION = '0.8.9';
   const MAX_AGE_DAYS = 183;   // about 6 months
   const NOT_ATTENDED = /cancel|did-not-attend|dna|reject|declin|reschedul/i;
   const DAY = 86400e3;
@@ -269,7 +269,7 @@
     const sh = dlg.body;
     const chosen = () => (st.plan ? st.plan.fees.filter((f) => f.selected) : []);
     const needsMerge = () => new Set(chosen().map((f) => String(f.invoiceId))).size > 1;
-    const goLabel = () => (needsMerge() ? 'Merge and bill' : 'Bill funder');
+    const goLabel = () => (needsMerge() ? 'Merge and invoice funder' : 'Invoice funder');   // Halaxy's own word for it (CH, 11 Dec 2026)
     const leftover = () => (st.plan && st.result ? st.plan.fees.filter((f) => !f.selected && f.notAttended && f.amount > 0) : []);
     const toZero = () => leftover().filter((f) => st.zero[String(f.lineId)] === 'zero' && !st.zeroDone[String(f.lineId)]);
 

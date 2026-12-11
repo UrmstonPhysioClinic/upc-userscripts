@@ -10,6 +10,8 @@
   - Remittances list: "For You" is now "Needs Action" and "Waiting" is "In Progress".
   - Remittances statuses: "Needs checking", "Deposit to apply" and "Payment overdue".
   - Remittances results: "Excess to move", "Move unfinished" and "Do by hand".
+  - Remittances: "Excess move unfinished", and "Finished moving the excesses left part way."
+  - Invoice Funder 0.8.9: the pop-up's button says "Invoice funder" (was "Bill funder"), or "Merge and invoice funder", in Halaxy's own words.
   - Bank statement: "Insurer Payments", and "Possible invoices" (was "May be for"). Its matching notes are now short facts, for example "Remittance ref 2455419, 30-Sep-2026 (same reference as the bank)", where they used to explain the reasoning.
 
 ## Record retention 0.1.6, 10 Dec 2026 (beta)
