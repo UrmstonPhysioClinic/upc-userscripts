@@ -1,5 +1,20 @@
 # Changelog
 
+## Remittances 0.8.0, Bank statement 0.5.0, core 0.1.113, 11 Dec 2026 (beta)
+- No more tasks for money that hasn't come (CH, 11 Dec 2026: tasks are for when something goes wrong and for one-off issues; too many and nothing gets done). These are now shown and counted where the work is done:
+  - Remittances: a remittance whose money isn't in the bank 10 days after its payment date shows "Payment overdue" under Needs Action. It counts on the menu for whoever applies deposits.
+  - Bank statement: a deposit still waiting for its remittance 10 days after the bank date shows "No remittance yet" on its row and counts on the menu.
+- Remittances now puts its count on To do as well, one line per remittance.
+- Clinic settings: the 10-day setting reads "Overdue when a deposit and its remittance are still not matched after".
+- Wording (CH, 11 Dec 2026: names a new user can understand, no AI filler):
+  - Remittances list: "For You" is now "Needs Action" and "Waiting" is "In Progress".
+  - Remittances statuses: "Needs checking", "Deposit to apply" and "Payment overdue".
+  - Remittances results: "Excess to move", "Move unfinished" and "Do by hand".
+  - Remittances: "Excess move unfinished", and "Finished moving the excesses left part way."
+  - Remittances: an invoice the remittance pays in full shows "No excess", with "No payment recorded in Halaxy yet" (or "Payment recorded in Halaxy"). It used to say "Paid in full", which read as paid in Halaxy (CH, 11 Dec 2026). A moved excess shows "Excess moved" (was "Done"), with how much and to which patient invoice, also when the remittance is read again after the move (it showed as paid in full).
+  - Invoice Funder 0.8.9: the pop-up's button says "Invoice funder" (was "Bill funder"), or "Merge and invoice funder", in Halaxy's own words.
+  - Bank statement: "Insurer Payments", and "Possible invoices" (was "May be for"). Its matching notes are now short facts, for example "Remittance ref 2455419, 30-Sep-2026 (same reference as the bank)", where they used to explain the reasoning.
+
 ## Health check 1.1.80, core 0.1.112, Packages 0.3.6, 11 Dec 2026
 - Health check: a script problem on a login the health check isn't shown to becomes a Halaxy task on UPC scripts (settings) for the person Clinic settings names under Who gets tasks (new: Script problems on other logins, default Carl Healy), once a day for the same problem on the same login. The task says which script, the message, the login, the page and Halaxy's version. CH, 11 Dec 2026: Packages failed on Diana's login and nobody was told.
 - Core: our pages hide Halaxy's own page underneath (#frame) while shown: on a patient's Clinical Notes, its notes list and side rail were drawn over Script settings.

@@ -453,9 +453,9 @@ async def main():
         await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3", timeout=60)
         await pg.wait_for_timeout(300)
         rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
-        check('fully paid invoice marked paid in full', 'Paid in full' in rows[0], rows[0])
+        check('the remittance covers the whole invoice: no excess; no payment in Halaxy yet', 'No excess' in rows[0] and 'No payment recorded in Halaxy yet' in rows[0], rows[0])
         check('excess proposed on earliest line', 'Excess' in rows[1] and '02-Oct-2026: funder £ 60.00 to £ 24.00, patient pays £ 36.00' in rows[1], rows[1])
-        check('provider shortfall left for a person', 'By hand' in rows[2] and 'Provider shortfall' in rows[2], rows[2])
+        check('provider shortfall left for a person', 'Do by hand' in rows[2] and 'Provider shortfall' in rows[2], rows[2])
         # Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026), and listed until settled
         check('attached to every matched invoice on reading, before anything is applied', sorted(S['attachments']) == [101, 102, 103] and all(len(v) == 1 for v in S['attachments'].values()), S['attachments'])
         check('filed on the insurer\'s profile on reading', len(S.get('orgfiles', [])) == 1, S.get('orgfiles'))
@@ -543,7 +543,7 @@ async def main():
         gaps = [(b[0] - a[0], a[1], b[1]) for a, b in zip(api, api[1:])]
         check('requests are paced (300 ms apart, to the nearest 10 ms)', len(gaps) > 20 and min(gaps)[0] >= 290, min(gaps) if gaps else None)
         status = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')][1].innerText")
-        check('result shown as done', 'Done' in status, status)
+        check('result shown as excess moved', 'Excess moved' in status, status)
         btn = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-apply button')].map(b => b.dataset.act)")
         check('nothing can be applied twice from the same reading: only Retry, which checks everything again first', btn == ['retry'], btn)
 
@@ -557,6 +557,8 @@ async def main():
         await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
         label = await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').textContent")
         check('with nothing to fix, the button applies the payment', label == 'Apply payment', label)
+        again = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        check('read again after its excess was moved: excess moved, to whom, not "no excess" (CH, 11 Dec 2026)', 'Excess moved' in again[1] and 'UPC-30002' in again[1] and 'No excess' in again[0], again)
         await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').click()")
         await until(pg, "!!document.querySelector('[data-upc-remit-confirm]')", timeout=120)
         conf = await pg.evaluate("document.querySelector('[data-upc-remit-confirm]').textContent")
@@ -576,7 +578,7 @@ async def main():
         # hand, or more than the excess: not changed, check by hand
         rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         r2 = next((r for r in rows if 'UPC-40002' in r), '')
-        check('excess already moved: says so, nothing to move', 'Excess moved' in r2 and 'already moved to the patient' in r2, rows)
+        check('excess already moved: says so, nothing to move', 'Excess moved' in r2 and 'Excess £ 36.00 moved' in r2, rows)
         lines102 = S['funders'][102]['lines']
         keep = [l['amount'] for l in lines102]
         for l in lines102:
@@ -852,32 +854,13 @@ async def main():
 
         # Another PC (its own storage): a remittance another PC is waiting on for 15 days is checked here (once a day for
         # the clinic), and marked done in the shared note
-        since = int((time.time() - 15 * 86400) * 1000)
-        S['notes'] = [{'id': 87000, 'html': '<p>UPC shared checks: Remittances waiting</p><p>remit.101 | %s | org 601 inv 101 num UPC-40001 since %d name Bupa remittance 2026-10-20 ref R9</p>'
-                       % (time.strftime('%Y-%m-%d %H:%M', time.localtime(since / 1000)), since)}]
+        # Money not in the bank 10 days on is no longer a task (CH, 11 Dec 2026: tasks are for when something goes wrong):
+        # the list says so and counts it (below)
         before = len(S.get('orgtasks', []))
-        ctx2 = await browser.new_context(viewport={'width': 1300, 'height': 900})
-        await ctx2.clock.install()
-        await ctx2.route('https://eu.halaxy.com/**', halaxy)
-        await ctx2.route('https://cdn.jsdelivr.net/**', cdn)
-        await ctx2.add_init_script(CORE)
-        await ctx2.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + REMIT + "\n});")
-        pg2 = await ctx2.new_page()
-        pg2.on('pageerror', lambda e: errors.append(str(e)))
-        await pg2.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
-        note = lambda: ' '.join(re.sub(r'<[^>]+>', ' ', n['html']) for n in S['notes'] if 'Remittances waiting' in n['html'])
-        for _ in range(80):
-            if 'remit.101' in note() and ' | done' in note() and 'lingerDay |' in note():
-                break
-            await idle(pg2, 250)
-        out = S['funders'][101].get('outstanding', None)
-        tasks = [t.get('form[title]', '') for t in S.get('orgtasks', [])[before:]]
-        check('another PC\'s waiting remittance checked here after 10 days, and marked done for every PC', ' | done' in note() and 'lingerDay' in note()
-              and (tasks == ['Remittance Bupa remittance 2026-10-20 ref R9: no payment from the bank after 10 days'] or not tasks), (note(), tasks))
-        await pg2.reload()
-        await idle(pg2, 3000)
-        check('once a day for the clinic: not checked again', len(S.get('orgtasks', [])) == before + len(tasks), S.get('orgtasks', [])[before:])
-        await ctx2.close()
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/101')
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-remittances')
+        await idle(pg, 3000)
+        check('no task for money not yet in the bank', len(S.get('orgtasks', [])) == before, S.get('orgtasks', [])[before:])
 
         # The list (CH, 7 Dec 2026): each remittance outstanding until its insurer invoices and its patients' excess
         # invoices are paid; excesses to move and deposits ready count for whoever may do them, the rest is waiting
@@ -888,7 +871,7 @@ async def main():
         items = {k: v for k, v in [
             ('A excess 01', rec('A excess 01', [{'n': 'UPC-40001', 'id': '101', 'paid': 2400, 'fix': 3600, 'check': False}])),
             ('B deposit 02', rec('B deposit 02', [{'n': 'UPC-40002', 'id': '102', 'paid': 12000, 'fix': 0, 'check': False}], total=12000)),
-            ('C bank 03', rec('C bank 03', [{'n': 'UPC-40003', 'id': '103', 'paid': 6000, 'fix': 0, 'check': False}])),
+            ('C bank 03', dict(rec('C bank 03', [{'n': 'UPC-40003', 'id': '103', 'paid': 6000, 'fix': 0, 'check': False}]), date=time.strftime('%Y-%m-%d', time.localtime(time.time() - 3 * 86400)))),
             ('D patient 04', rec('D patient 04', [{'n': 'UPC-40009', 'id': '109', 'paid': 2400, 'fix': 3600, 'check': False}], {'UPC-40009': [{'n': 'UPC-30002', 'id': '202'}]})),
             ('E paid 05', rec('E paid 05', [{'n': 'UPC-40008', 'id': '108', 'paid': 6000, 'fix': 0, 'check': False}]))]}
         await run(pg, "UPC.sharedResult('Remittances').push(Object.assign(%s, { at: Date.now() }))" % json.dumps({'v': 1, 'checked': 0, 'items': items}))
@@ -900,14 +883,28 @@ async def main():
             await until(pg, "!document.querySelector('.upc-rem-list').innerText.includes('Not checked') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
         got = await pg.evaluate("""[...document.querySelectorAll('.upc-rem-list .card')].map(c => [c.querySelector('h2').textContent,
             [...c.querySelectorAll('tbody tr')].map(r => r.cells[2].textContent + '|' + r.cells[5].innerText.replace(/\\s+/g, ' '))])""")
-        check('for you: excess to move, deposit ready', got[0][0] == 'For You (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit ready Deposit of £ 120.00 on the profile'], got)
-        check('waiting: money not in the bank, patient owes the excess', got[1][0] == 'Waiting (2)' and got[1][1] == ['|Not in the bank 1 of 1 invoice unpaid', '|Patient owes excess UPC-30002'], got)
+        check('for you: excess to move, deposit ready', got[0][0] == 'Needs Action (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit to apply Deposit of £ 120.00 on the profile'], got)
+        check('waiting: money not in the bank, patient owes the excess', got[1][0] == 'In Progress (2)' and sorted(got[1][1]) == ['|Not in the bank 1 of 1 invoice unpaid', '|Patient owes excess UPC-30002'], got)
         check('settled once everything is paid', got[2][0] == 'Settled (1, last 90 days)' and got[2][1] == ['|Settled'], got)
         hist = await pg.evaluate("document.querySelectorAll('.upc-rem-list .card')[2].querySelector('tbody tr').cells[6].innerText")
         check('history: who read it, and when it settled', 'Read by Wendy Pritchard' in hist and 'Settled' in hist, hist)
         await idle(pg, 6000)
         badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")
         check('the menu counts what is for you', badge == '2', badge)
+        td = await pg.evaluate("(JSON.parse(localStorage.getItem('upc-todo:remittances') || 'null') || {}).o")
+        check('To do gets the same count, a line per remittance', td and td['count'] == 2 and len(td['rows']) == 2 and 'excess to move' in td['rows'][0], td)
+        # 10 days after its payment date with no money in the bank: counted for whoever applies deposits, not a task
+        # (CH, 11 Dec 2026)
+        await run(pg, "(async () => { const st = UPC.storage('upc-remit-reg:'); const r = st.get('result'); r.items['C bank 03'].date = '2026-10-03'; await UPC.sharedResult('Remittances').push(Object.assign(r, { at: Date.now() })); })()")
+        await pg.click('[data-upc-remittances] [data-act=check]')
+        await until(pg, "document.querySelector('.upc-rem-list').innerText.includes('Payment overdue') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
+        late = await pg.evaluate("[(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent, [...document.querySelectorAll('.upc-rem-list .card')][0].innerText.includes('Payment overdue')]")
+        check('not in the bank 10 days after the payment date: Needs Action, counted', late == ['3', True], late)
+        await run(pg, "(async () => { const st = UPC.storage('upc-remit-reg:'); const r = st.get('result'); r.items['C bank 03'].date = '%s'; await UPC.sharedResult('Remittances').push(Object.assign(r, { at: Date.now() })); })()" % time.strftime('%Y-%m-%d', time.localtime(time.time() - 3 * 86400)))
+        await pg.click('[data-upc-remittances] [data-act=check]')
+        await until(pg, "!document.querySelector('.upc-rem-list').innerText.includes('Payment overdue') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
+        await idle(pg, 1000)
+        badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")
         await pg.evaluate("UPC.settings.store.set('values', Object.assign({}, UPC.settings.store.get('values', {}), { 'remittances.canMove': ['Someone Else'] }))")
         await idle(pg, 6000)
         badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")

@@ -495,22 +495,22 @@ async def main():
         check('only insurer credits, in date order', [r['cells'][1] for r in rows] == ['Bupa', 'AXA', 'Health Trust', 'Bupa', 'WPA', 'Aviva', 'Vitality', 'Cigna', 'Simplyhealth'], [r['cells'][:4] for r in rows])
         check('reference and amount shown', by['Bupa']['cells'][2:4] == ['2455419', '£ 120.00'], by['Bupa']['cells'])
         check('shared remittance first, the one with the bank\'s reference (not another remittance or the single £ 120.00 invoice)', 'UPC-0901' in by['Bupa']['cells'][4] and 'UPC-0902' in by['Bupa']['cells'][4]
-              and 'UPC-0903' not in by['Bupa']['cells'][4] and 'reference 2455419, dated 30-Sep-2026, 5 days before the payment (the same reference as the bank)' in by['Bupa']['cells'][4], by['Bupa']['cells'])
+              and 'UPC-0903' not in by['Bupa']['cells'][4] and 'Remittance ref 2455419, 30-Sep-2026 (same reference as the bank)' in by['Bupa']['cells'][4], by['Bupa']['cells'])
         check('one invoice for the whole amount, no remittance: a deposit only, the invoice shown as what it may be for; one dated after the credit left out',
-              'May be for: UPC-0911' in by['AXA']['cells'][4] and 'UPC-0912' not in by['AXA']['cells'][4] and 'one invoice' in by['AXA']['cells'][4] and by['AXA']['cells'][5] == 'Add deposit' and by['AXA']['radios'] == 0, by['AXA'])
+              'Possible invoices: UPC-0911' in by['AXA']['cells'][4] and 'UPC-0912' not in by['AXA']['cells'][4] and 'One invoice' in by['AXA']['cells'][4] and by['AXA']['cells'][5] == 'Add deposit' and by['AXA']['radios'] == 0, by['AXA'])
         check('an old unpaid invoice for the same amount (over 120 days before) is never offered', 'UPC-0981' not in by['Aviva']['cells'][4], by['Aviva']['cells'])
         check('transfer from the old account naming WPA: the only set that adds up', 'UPC-0921' in by['WPA']['cells'][4] and 'UPC-0922' in by['WPA']['cells'][4] and 'UPC-0923' not in by['WPA']['cells'][4], by['WPA']['cells'])
-        check('several sets, no remittance: both shown, a deposit only', by['Aviva']['radios'] == 0 and by['Aviva']['cells'][5] == 'Add deposit' and 'more than one set' in by['Aviva']['cells'][4] and ' or ' in by['Aviva']['cells'][4], by['Aviva'])
+        check('several sets, no remittance: both shown, a deposit only', by['Aviva']['radios'] == 0 and by['Aviva']['cells'][5] == 'Add deposit' and 'Several sets' in by['Aviva']['cells'][4] and ' or ' in by['Aviva']['cells'][4], by['Aviva'])
         v = by['Vitality']['cells'][4]
-        check('no reference: the remittance dated near the payment wins', 'UPC-0941' in v and 'UPC-0942' in v and 'UPC-0944' not in v and 'dated 24-Oct-2026, 4 days before the payment' in v and by['Vitality']['rec'], v)
+        check('no reference: the remittance dated near the payment wins', 'UPC-0941' in v and 'UPC-0942' in v and 'UPC-0944' not in v and '24-Oct-2026' in v and by['Vitality']['rec'], v)
         sh = by['Simplyhealth']
         check('remittance months from the payment: offered, not ticked', sh['radios'] == 1 and not sh['rec'] and 'check the date' in sh['cells'][4] and 'UPC-0951' in sh['cells'][4], sh)
         check('remittance paid it but the excess was never moved: a deposit, and says Remittances applies it once the excess is moved', 'UPC-0971' in by['Cigna']['cells'][4] and 'UPC-0972' in by['Cigna']['cells'][4]
-              and 'but Halaxy still shows £ 60.00' in by['Cigna']['cells'][4] and 'move the excess' in by['Cigna']['cells'][4] and by['Cigna']['cells'][5] == 'Add deposit', by['Cigna']['cells'])
+              and 'Halaxy still shows £ 60.00' in by['Cigna']['cells'][4] and 'move the excess' in by['Cigna']['cells'][4] and by['Cigna']['cells'][5] == 'Add deposit', by['Cigna']['cells'])
         ht = by['Health Trust']['cells']
-        check('invoice number in the bank reference, no remittance: insurer taken from the invoice, a deposit only', 'UPC-0961' in ht[4] and 'invoice number in the bank reference' in ht[4] and ht[5] == 'Add deposit', ht)
+        check('invoice number in the bank reference, no remittance: insurer taken from the invoice, a deposit only', 'UPC-0961' in ht[4] and 'Invoice number in the bank reference' in ht[4] and ht[5] == 'Add deposit', ht)
         reused = next((r['cells'] for r in rows if r['cells'][3] == '£ 35.00'), [])
-        check('reused old reference: matched by amount and date instead, and says so', reused[1:2] == ['Bupa'] and 'UPC-0907' in reused[4] and 'UPC-0800, which doesn' in reused[4], reused)
+        check('reused old reference: matched by amount and date instead, and says so', reused[1:2] == ['Bupa'] and 'UPC-0907' in reused[4] and 'Bank reference names UPC-0800 (paid already, or another amount)' in reused[4], reused)
         check('a patient paying by transfer (names a patient invoice) is left out', not any('£ 120.00' == r['cells'][3] and r['cells'][1] != 'Bupa' for r in rows) and len(rows) == 9, [r['cells'][:4] for r in rows])
         check('the patient\'s own invoice is never offered', not any('UPC-0905' in r['cells'][4] for r in rows), rows)
         btn = await pg.evaluate("document.querySelector('[data-upc-bank-statement] [data-a=all]').textContent")
@@ -540,7 +540,7 @@ async def main():
         rows = await pg.evaluate(ROWS)
         acts = {(r['cells'][1], r['cells'][3]): r['cells'][5] for r in rows}
         check('applied where a remittance names the invoices, added elsewhere', acts.get(('Bupa', '£ 120.00')) == 'Deposit applied' and acts.get(('Vitality', '£ 55.00')) == 'Deposit applied' and acts.get(('Simplyhealth', '£ 33.00')) == 'Deposit applied'
-              and all(acts.get(k) == 'Deposit added' for k in [('AXA', '£ 75.00'), ('Health Trust', '£ 45.00'), ('Bupa', '£ 35.00'), ('WPA', '£ 90.00'), ('Aviva', '£ 60.00'), ('Cigna', '£ 44.00')]), acts)
+              and all(acts.get(k) == 'No remittance yet' for k in [('AXA', '£ 75.00'), ('Health Trust', '£ 45.00'), ('Bupa', '£ 35.00'), ('WPA', '£ 90.00'), ('Aviva', '£ 60.00'), ('Cigna', '£ 44.00')]), acts)
         added = {(org, f['form[amount]']): f for org, f in S['added']}
         f = added.get((501, '120.00'), {})
         check('nine deposits, each on its insurer\'s profile', len(S['added']) == 9 and sorted(set(o for o, _ in S['added'])) == [501, 502, 503, 504, 505, 506, 507, 508], S['added'])
@@ -567,7 +567,8 @@ async def main():
         await pg.reload()
         rows = await open_statement(pg, pdf)
         acts = [r['cells'][5] for r in rows]
-        check('opened again: every payment shown as added or applied, nothing to record', acts.count('Deposit applied') == 3 and acts.count('Deposit added') == 6
+        # (October's deposits are over 10 days old by now: "No remittance yet", counted, CH 11 Dec 2026)
+        check('opened again: every payment shown as added or applied, nothing to record', acts.count('Deposit applied') == 3 and acts.count('No remittance yet') == 6
               and not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] [data-a=all]')"), acts)
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
         check('the register says it was read before', 'Read before (11-Nov-2026 by Carl Healy)' in seen, seen[:400])
@@ -594,23 +595,18 @@ async def main():
         rows = await pg.evaluate(ROWS)
         acts = [r['cells'][5] for r in rows]
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
-        check('View: the payments as after reading, checked again in Halaxy', acts.count('Deposit applied') == 3 and acts.count('Deposit added') == 6 and 'Read before (11-Nov-2026 by Carl Healy)' in seen
+        check('View: the payments as after reading, checked again in Halaxy', acts.count('Deposit applied') == 3 and acts.count('No remittance yet') == 6 and 'Read before (11-Nov-2026 by Carl Healy)' in seen
               and 'Save to register' not in seen, (acts, seen[seen.find('Read'):][:200]))
         vw = await pg.evaluate("[(document.querySelector('[data-upc-bank-statement] .upc-bank-asat') || {}).textContent || '', !!document.querySelector('[data-upc-bank-statement] [data-a=recheck]')]")
         asked = [x for x in S['log'] if 'communication-log' not in x[1]]
         check('View: the payments as they were left, with when, and Check now; nothing asked of Halaxy but the kept rows', vw[0].startswith('As at ') and vw[1] and not asked, (vw, asked[:5]))
         # A payment still to do counts towards the menu number (CH, 10 Dec 2026)
         cnt = await pg.evaluate("(() => { const st = UPC.storage('upc-bank:kept:'); const r = st.get('result'); Object.values(r.items)[0].rows[0].state = 'matched'; st.set('result', r); window.upcBankStatement.paintBadge(); const b = document.querySelector('a.upc-bank-menu .upc-bank-badge'); return b ? [b.textContent, b.title] : null; })()")
-        check('a payment still to do: counted on the menu, with a statement due', cnt and cnt[0] == '2' and '1 payment to finish on the statement 01-Oct-2026 to 30-Oct-2026' in cnt[1], cnt)
+        check('payments still to do (one to record, six deposits with no remittance after 10 days): counted on the menu, with a statement due', cnt and cnt[0] == '8' and '7 payments to finish on the statement 01-Oct-2026 to 30-Oct-2026' in cnt[1], cnt)
         check('View: no PDF to open (statements are not stored), nothing written', not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] .upc-bank-pdf')")
               and not [x for x in S['log'] if x[0] == 'POST'], [x for x in S['log'] if x[0] == 'POST'])
-        # 10 days on, deposits still waiting get a task on their profile (once a day)
-        # (a new day: this PC's and the shared note's record of today's check removed)
-        for n in S['notes'].get(78842, []):
-            n['html'] = re.sub(r'<p[^>]*>lingerDay \|[^<]*</p>', '', n['html'])
-        lin = await run(pg, "(async () => { localStorage.removeItem('upc-funder-orgs:lingerDay'); localStorage.removeItem('upc-shared:insurer-profiles:cache'); const a = await UPC.deposits.lingering({ days: 10, assignee: 'Carl Healy', by: 'Bank statement' }); const b = await UPC.deposits.lingering({ days: 10, assignee: 'Carl Healy', by: 'Bank statement' }); return [a, b]; })()")
-        check('deposits waiting over 10 days: a task each on the profile, applied ones left, once a day', len(lin[0]) == 6 and 'AXA deposit 12-Oct-2026 £ 75.00: not applied after 10 days' in lin[0] and not lin[1]
-              and any('not applied after 10 days' in t.get('form[title]', '') for t in S['orgtasks'].get(502, [])) and not S['orgtasks'].get(506), (lin, S['orgtasks']))
+        # A deposit still waiting for its remittance 10 days on: counted and said on its row, never a task (CH, 11 Dec 2026)
+        check('no task for a deposit still waiting', not any('not applied after' in t.get('form[title]', '') for ts in S['orgtasks'].values() for t in ts), S['orgtasks'])
         await ctx.close()
 
         # an invoice shows less outstanding than the report (paid meanwhile): the deposit is added, not applied, and a task
@@ -654,7 +650,7 @@ async def main():
         await pg.goto(URL)
         rows = await open_statement(pg, pdf)
         bu, ax = rows[0], rows[1]
-        check('deposit already there: Apply, not add', bu['cells'][5] == 'Apply' and 'its deposit is on the Bupa profile already' in bu['cells'][4], bu)
+        check('deposit already there: Apply, not add', bu['cells'][5] == 'Apply' and 'Deposit on the Bupa profile.' in bu['cells'][4], bu)
         check('a deposit of the same amount with no bank note: check, with Add task', ax['cells'][5] == 'Add task' and 'perhaps added by hand' in ax['cells'][4] and '12-Oct-2026' in ax['cells'][4], ax)
         await record_all(pg)
         check('applied the deposit already there; none added for it', (6001, [902, 901]) in S['allocs'] and not [1 for o, f in S['added'] if o == 501 and f['form[amount]'] == '120.00'], (S['allocs'], S['added']))
