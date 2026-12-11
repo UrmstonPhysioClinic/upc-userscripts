@@ -142,6 +142,9 @@ async def halaxy(route):
     p = u.path
     S['log'].append(p)
     js = lambda o: route.fulfill(body=json.dumps(o), content_type='application/json')
+    if p.endswith('/report/finance/0') and S.get('denyReports'):
+        S.setdefault('denied', []).append(p)
+        return await route.fulfill(body='<html><body><h1>Error deleting report</h1></body></html>', content_type='text/html')
     if p.endswith('/report/finance/0'):
         q = urllib.parse.parse_qs(u.query)
         S.setdefault('reports', []).append(q.get('type', [''])[0])
@@ -255,6 +258,32 @@ async def main():
         other = await pg2.evaluate(SECTION)
         check('another PC: the same count from the shared result, no report run', other and ['This appointment', 'Session 5 of 5'] in other['rows'] and S.get('reports') == ['18'] and len(S.get('referralReports')) == 1, (other, S.get('reports')))
         await ctx2.close()
+
+        # A login that can't run Finance reports (Diana, 11 Dec 2026), 40 minutes on: the shared counts, no error box,
+        # and the reports not tried again on the next appointment.
+        S['denyReports'] = True
+        ctx3 = await browser.new_context(viewport={'width': 1300, 'height': 900}, timezone_id='Europe/London')
+        await ctx3.clock.install(time=(NOW + datetime.timedelta(minutes=40)).isoformat())
+        await ctx3.route('https://eu.halaxy.com/**', halaxy)
+        await ctx3.add_init_script(CORE)
+        await ctx3.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + SCRIPT + "\n});")
+        pg3 = await ctx3.new_page()
+        await pg3.goto('https://eu.halaxy.com/a/pr/555/calendar')
+        await pg3.wait_for_function('!!window.upcPackages')
+        await pg3.evaluate('showSidebar(%d)' % A['s5'])
+        for _ in range(12):   # core waits 20 s and asks for a report again before giving up on it
+            await pg3.clock.run_for(2500)
+            await pg3.wait_for_timeout(50)
+        await pg3.wait_for_selector('#RightHandPanel [data-upc-packages][data-id="%d"]' % A['s5'], timeout=15000)
+        no_access = await pg3.evaluate(SECTION)
+        box = await pg3.evaluate("!!document.querySelector('#RightHandPanel [data-upc-packages] .alert-danger')")
+        tries = len(S.get('denied', []))
+        await pg3.evaluate('showSidebar(%d)' % A['dna'])
+        await pg3.wait_for_selector('#RightHandPanel [data-upc-packages][data-id="%d"]' % A['dna'], timeout=15000)
+        check("a login that can't run the reports: the shared count, no error, reports not tried again",
+              no_access and ['This appointment', 'Session 5 of 5'] in no_access['rows'] and not box and tries >= 1 and len(S.get('denied', [])) == tries, [no_access, box, tries, len(S.get('denied', []))])
+        await ctx3.close()
+        S['denyReports'] = False
 
         # Someone allowed: excuse a DNA, then extend.
         S['user'] = 'Reception Person'
