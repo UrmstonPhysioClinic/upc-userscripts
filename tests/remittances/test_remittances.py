@@ -557,6 +557,8 @@ async def main():
         await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3 && !document.querySelector('[data-upc-remittances] [data-act=apply]').disabled", timeout=60)
         label = await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').textContent")
         check('with nothing to fix, the button applies the payment', label == 'Apply payment', label)
+        again = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        check('read again after its excess was moved: excess moved, to whom, not "no excess" (CH, 11 Dec 2026)', 'Excess moved' in again[1] and 'UPC-30002' in again[1] and 'No excess' in again[0], again)
         await pg.evaluate("document.querySelector('[data-upc-remittances] [data-act=apply]').click()")
         await until(pg, "!!document.querySelector('[data-upc-remit-confirm]')", timeout=120)
         conf = await pg.evaluate("document.querySelector('[data-upc-remit-confirm]').textContent")
@@ -576,7 +578,7 @@ async def main():
         # hand, or more than the excess: not changed, check by hand
         rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         r2 = next((r for r in rows if 'UPC-40002' in r), '')
-        check('excess already moved: says so, nothing to move', 'Excess moved' in r2 and 'already moved to the patient' in r2, rows)
+        check('excess already moved: says so, nothing to move', 'Excess moved' in r2 and 'Excess £ 36.00 moved' in r2, rows)
         lines102 = S['funders'][102]['lines']
         keep = [l['amount'] for l in lines102]
         for l in lines102:

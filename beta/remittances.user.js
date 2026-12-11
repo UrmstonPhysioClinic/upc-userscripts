@@ -553,6 +553,20 @@
     return out;
   }
 
+  // Short facts for a row whose excess is already moved, and whether Halaxy has the insurer's payment yet (the remittance
+  // says what the insurer pays; the payment is recorded from the bank statement).
+  const paidNote = (funder) => (funder.outstanding === 0 ? 'Payment recorded in Halaxy.' : 'No payment recorded in Halaxy yet.');
+  // While matching, the rows aren't there yet: this remittance in the list by insurer and reference, or date and the
+  // invoices it lists.
+  const listedAs = () => {
+    const r = state.remit;
+    if (!r) return null;
+    const mine = r.items.map((i) => i.invoice).sort().join(',');
+    return Object.values(cachedReg().items).find((y) => y.insurer === r.insurer && ((r.reference || y.ref) ? (y.ref || '') === (r.reference || '')
+      : (y.date || '') === (r.date || '') && (y.inv || []).map((i) => i.n).sort().join(',') === mine)) || null;
+  };
+  const movesOf = (invoiceNo) => { const mine = listedAs(); return ((mine && mine.moved && mine.moved[invoiceNo]) || []).filter((m) => !m.back); };
+  const movedNote = (moves, amount) => 'Excess ' + (amount ? fmt(amount) + ' ' : '') + 'moved' + (moves.length ? ' to ' + [...new Set(moves.map((m) => m.n))].join(', ') : '') + '.';
   async function matchItem(item) {
     const res = { item, status: 'check', message: '', invoiceId: null, funder: null, changes: [] };
     let row;
@@ -585,7 +599,7 @@
       if (total === insurerPays && item.claimed > total) {
         res.status = 'ok'; res.shortfall = 0; res.already = item.claimed - total;
         res.patientIds = [...new Set(funder.lines.map((l) => l.patientInvoiceId).filter(Boolean).map(String))];
-        res.message = 'Excess of ' + fmt(item.claimed - total) + ' already moved to the patient (billed ' + fmt(item.claimed) + ', now ' + fmt(total) + ', what was paid). Nothing to move.';
+        res.message = movedNote(movesOf(item.invoice), item.claimed - total) + ' ' + paidNote(funder);
         return res;
       }
       if (item.claimed > total && total > insurerPays) {
@@ -602,7 +616,19 @@
     const shortfall = total - insurerPays;
     res.shortfall = shortfall;
     // What the remittance says, not a payment in Halaxy (CH, 11 Dec 2026): that is recorded from the bank statement.
-    if (shortfall === 0) { res.status = 'ok'; res.message = funder.outstanding === 0 ? 'Payment recorded in Halaxy.' : 'No payment recorded in Halaxy yet.'; return res; }
+    if (shortfall === 0) {
+      res.status = 'ok';
+      // Its excess already moved from this remittance (CH, 11 Dec 2026: read again after a move, the invoice matched the
+      // amount paid and showed as "Paid in full"): said from our own record of the move.
+      const moves = movesOf(item.invoice);
+      if (moves.length) {
+        const amount = sum([].concat(...moves.map((m) => (m.fees || []).map((f) => f.amount || 0))));
+        res.already = amount || true;
+        res.movedTo = moves;
+        res.message = movedNote(moves, amount) + ' ' + paidNote(funder);
+      } else res.message = paidNote(funder);
+      return res;
+    }
     if (shortfall < 0) { res.message = 'Insurer paid ' + fmt(-shortfall) + ' more than the invoice.'; return res; }
     if (item.reason === 'provider') { res.status = 'manual'; res.message = 'Provider shortfall of ' + fmt(shortfall) + ': not chargeable to the patient. Decide by hand.'; return res; }
     if (item.reason !== 'excess') { res.message = 'Paid ' + fmt(shortfall) + ' less, with no excess or patient share given. Check by hand.'; return res; }

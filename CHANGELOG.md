@@ -11,7 +11,7 @@
   - Remittances statuses: "Needs checking", "Deposit to apply" and "Payment overdue".
   - Remittances results: "Excess to move", "Move unfinished" and "Do by hand".
   - Remittances: "Excess move unfinished", and "Finished moving the excesses left part way."
-  - Remittances: an invoice the remittance pays in full shows "No excess", with "No payment recorded in Halaxy yet" (or "Payment recorded in Halaxy"). It used to say "Paid in full", which read as paid in Halaxy (CH, 11 Dec 2026). A moved excess shows "Excess moved" (was "Done").
+  - Remittances: an invoice the remittance pays in full shows "No excess", with "No payment recorded in Halaxy yet" (or "Payment recorded in Halaxy"). It used to say "Paid in full", which read as paid in Halaxy (CH, 11 Dec 2026). A moved excess shows "Excess moved" (was "Done"), with how much and to which patient invoice, also when the remittance is read again after the move (it showed as paid in full).
   - Invoice Funder 0.8.9: the pop-up's button says "Invoice funder" (was "Bill funder"), or "Merge and invoice funder", in Halaxy's own words.
   - Bank statement: "Insurer Payments", and "Possible invoices" (was "May be for"). Its matching notes are now short facts, for example "Remittance ref 2455419, 30-Sep-2026 (same reference as the bank)", where they used to explain the reasoning.
 
