@@ -601,7 +601,8 @@
     }
     const shortfall = total - insurerPays;
     res.shortfall = shortfall;
-    if (shortfall === 0) { res.status = 'ok'; res.message = 'Paid in full.'; return res; }
+    // What the remittance says, not a payment in Halaxy (CH, 11 Dec 2026): that is recorded from the bank statement.
+    if (shortfall === 0) { res.status = 'ok'; res.message = funder.outstanding === 0 ? 'Payment recorded in Halaxy.' : 'No payment recorded in Halaxy yet.'; return res; }
     if (shortfall < 0) { res.message = 'Insurer paid ' + fmt(-shortfall) + ' more than the invoice.'; return res; }
     if (item.reason === 'provider') { res.status = 'manual'; res.message = 'Provider shortfall of ' + fmt(shortfall) + ': not chargeable to the patient. Decide by hand.'; return res; }
     if (item.reason !== 'excess') { res.message = 'Paid ' + fmt(shortfall) + ' less, with no excess or patient share given. Check by hand.'; return res; }
@@ -624,7 +625,7 @@
   // Each line's result as a pill, as To do shows its rows' results (CH, 24 Nov 2026): done in green, something
   // to apply in blue, part done or needing a person in amber, a problem in red.
   const PILL = { ok: 'ok', done: 'ok', fix: 'info', resume: 'warn', manual: 'warn', check: 'err', failed: 'err' };
-  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Paid in full', fix: 'Excess to move', resume: 'Excess move unfinished', manual: 'Do by hand', check: 'Needs checking', done: 'Done', failed: 'Failed' }[x.status]);
+  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Insurer pays in full', fix: 'Excess to move', resume: 'Excess move unfinished', manual: 'Do by hand', check: 'Needs checking', done: 'Excess moved', failed: 'Failed' }[x.status]);
   // A row as it stood, kept with the reading so View can carry on from it (CH, 10 Dec 2026: "jump back in as if it had
   // been just uploaded"): everything the page and its actions use, without the insurer invoice's own lines. Every action
   // checks Halaxy again before changing anything (a fee already moved is no longer there to move, and is refused).

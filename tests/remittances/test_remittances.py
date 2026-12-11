@@ -453,7 +453,7 @@ async def main():
         await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3", timeout=60)
         await pg.wait_for_timeout(300)
         rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
-        check('fully paid invoice marked paid in full', 'Paid in full' in rows[0], rows[0])
+        check('fully paid by the insurer, as the remittance says; no payment in Halaxy yet', 'Insurer pays in full' in rows[0] and 'No payment recorded in Halaxy yet' in rows[0], rows[0])
         check('excess proposed on earliest line', 'Excess' in rows[1] and '02-Oct-2026: funder £ 60.00 to £ 24.00, patient pays £ 36.00' in rows[1], rows[1])
         check('provider shortfall left for a person', 'Do by hand' in rows[2] and 'Provider shortfall' in rows[2], rows[2])
         # Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026), and listed until settled
@@ -543,7 +543,7 @@ async def main():
         gaps = [(b[0] - a[0], a[1], b[1]) for a, b in zip(api, api[1:])]
         check('requests are paced (300 ms apart, to the nearest 10 ms)', len(gaps) > 20 and min(gaps)[0] >= 290, min(gaps) if gaps else None)
         status = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')][1].innerText")
-        check('result shown as done', 'Done' in status, status)
+        check('result shown as excess moved', 'Excess moved' in status, status)
         btn = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-apply button')].map(b => b.dataset.act)")
         check('nothing can be applied twice from the same reading: only Retry, which checks everything again first', btn == ['retry'], btn)
 
