@@ -3183,7 +3183,9 @@
       // List) draw their page header after our page opens, and it then covered our title bar (CH, 9 Dec 2026).
       const hideHx = document.createElement('style');
       hideHx.id = 'upc-page-hides-halaxy-header';
-      hideHx.textContent = '#toolbar-wrapper, .page-header-sticky { visibility: hidden !important; }';
+      // Halaxy's own page under ours (#frame) is hidden too: some of it is drawn above our page, such as the notes list and
+      // the side rail on a patient's Clinical Notes (CH, 11 Dec 2026). Its pop-ups and our dialogs sit outside #frame.
+      hideHx.textContent = '#toolbar-wrapper, .page-header-sticky, #frame { visibility: hidden !important; }';
       (document.head || document.documentElement).appendChild(hideHx);
       undo.push(() => hideHx.remove());
       const docTitle = document.title;
