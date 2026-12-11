@@ -625,7 +625,7 @@
   // Each line's result as a pill, as To do shows its rows' results (CH, 24 Nov 2026): done in green, something
   // to apply in blue, part done or needing a person in amber, a problem in red.
   const PILL = { ok: 'ok', done: 'ok', fix: 'info', resume: 'warn', manual: 'warn', check: 'err', failed: 'err' };
-  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'Insurer pays in full', fix: 'Excess to move', resume: 'Excess move unfinished', manual: 'Do by hand', check: 'Needs checking', done: 'Excess moved', failed: 'Failed' }[x.status]);
+  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'No excess', fix: 'Excess to move', resume: 'Excess move unfinished', manual: 'Do by hand', check: 'Needs checking', done: 'Excess moved', failed: 'Failed' }[x.status]);
   // A row as it stood, kept with the reading so View can carry on from it (CH, 10 Dec 2026: "jump back in as if it had
   // been just uploaded"): everything the page and its actions use, without the insurer invoice's own lines. Every action
   // checks Halaxy again before changing anything (a fee already moved is no longer there to move, and is refused).

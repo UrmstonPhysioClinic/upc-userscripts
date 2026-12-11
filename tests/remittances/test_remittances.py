@@ -453,7 +453,7 @@ async def main():
         await until(pg, "document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr').length === 3", timeout=60)
         await pg.wait_for_timeout(300)
         rows = await pg.evaluate("[...document.querySelector('[data-upc-remittances]').querySelectorAll('.upc-rem-results tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
-        check('fully paid by the insurer, as the remittance says; no payment in Halaxy yet', 'Insurer pays in full' in rows[0] and 'No payment recorded in Halaxy yet' in rows[0], rows[0])
+        check('the remittance covers the whole invoice: no excess; no payment in Halaxy yet', 'No excess' in rows[0] and 'No payment recorded in Halaxy yet' in rows[0], rows[0])
         check('excess proposed on earliest line', 'Excess' in rows[1] and '02-Oct-2026: funder £ 60.00 to £ 24.00, patient pays £ 36.00' in rows[1], rows[1])
         check('provider shortfall left for a person', 'Do by hand' in rows[2] and 'Provider shortfall' in rows[2], rows[2])
         # Attached and filed as soon as it is read, whoever reads it (CH, 27 Nov 2026), and listed until settled
