@@ -176,7 +176,7 @@
     {
       "file": "remittances.user.js",
       "name": "UPC Billing: Remittances (beta)",
-      "version": "0.9.1"
+      "version": "0.9.2"
     },
     {
       "file": "review-requests.user.js",

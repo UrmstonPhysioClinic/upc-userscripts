@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.1
+// @version      0.9.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.1';
+  const VERSION = '0.9.2';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -189,6 +189,32 @@
       }
     }
     return { words, pages: doc.numPages, scanned };
+  }
+  // Has any page of this PDF its own text (typed)? Pages' text only: no text recognition.
+  async function hasText(file) {
+    const lib = await UPC.load.script(LIBS.pdf, 'pdfjsLib');
+    if (lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    for (let p = 1; p <= doc.numPages; p++) {
+      const tc = await (await doc.getPage(p)).getTextContent();
+      if (tc.items.filter((it) => it.str && it.str.trim()).length >= MIN_TEXT_ITEMS) return true;
+    }
+    return false;
+  }
+  // A remittance kept as scanned that is really typed (read before 0.9.1, when a page of only a footer made it a scan,
+  // CH, 15 Dec 2026): checked again, its PDF from the profile is looked at and the scanned mark and warning cleared.
+  // Its lines were read from the typed text, so nothing else changes.
+  const SCAN_NOTE = 'This remittance was scanned, so it was read by text recognition.';
+  async function unscan(step) {
+    const r = state.remit;
+    if (!r || !r.scanned) return;
+    await ensureFile(step);
+    if (!state.file) return;
+    try { if (!(await hasText(state.file))) return; } catch (e) { step('Could not look at the PDF (' + (e.message || e) + ').', true); return; }
+    r.scanned = false;
+    r.notes = (r.notes || []).filter((n) => !n.startsWith(SCAN_NOTE));
+    state.hist.push('Typed, not scanned');
+    step('Typed, not scanned: the warning to check against the paper copy is cleared.');
   }
 
   // ================================================================== insurer layouts
@@ -841,7 +867,7 @@
       const read = await readPdf(file, (t) => step(t));
       state.remit = understand(read.words);
       state.remit.scanned = read.scanned > 0;
-      if (read.scanned) state.remit.notes.unshift('This remittance was scanned, so it was read by text recognition. Check each invoice number and amount against the paper copy before applying.');
+      if (read.scanned) state.remit.notes.unshift(SCAN_NOTE + ' Check each invoice number and amount against the paper copy before applying.');
       await matchAll(run, step);
       noteHeld();
       // Attached and filed straight away, whoever reads it (CH, 27 Nov 2026), when it was typed and adds up; a scanned
@@ -924,6 +950,7 @@
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
     try {
+      await unscan(step);
       await matchAll(run, step);
       if (autoFile() || state.attached) {
         run.total += attachable().length;
@@ -1786,6 +1813,7 @@
     render();
     try {
       if (x.file) { try { state.file = await filedPdf(x); } catch (e) { step('Could not open the PDF on the profile (' + (e.message || e) + '), so it can\'t be attached from here.', true); } }
+      await unscan(step);
       await matchAll(run, step);
       noteHeld();
       await keep(step);
@@ -2047,5 +2075,5 @@
   else start();
 
   // For tests and diagnostics: the reading and matching steps on their own.
-  window.upcRemittances = { version: VERSION, readPdf, toRows, understand, detect, matchItem, proposeLines, isoDate, correctItem, checkTotals, amountIn, rangeStates };
+  window.upcRemittances = { version: VERSION, readPdf, hasText, toRows, understand, detect, matchItem, proposeLines, isoDate, correctItem, checkTotals, amountIn, rangeStates };
 })();

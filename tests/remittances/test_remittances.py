@@ -720,6 +720,11 @@ async def main():
         check('Bupa: each row\'s shortfall goes on the fees in its dates (Halaxy\'s a day out allowed)', [(c['lineId'], c['to']) for c in prop.get('changes', [])] == [('a', 4000), ('b', 3200), ('c', 3200), ('d', 3200)], prop)
         check('Bupa: excess read with its note', inv.get('UPC-40011', {}).get('patientShare') == 4000 and inv['UPC-40011']['reason'] == 'excess' and inv['UPC-40011']['dates'] == ['2026-09-10', '2026-09-24'], inv.get('UPC-40011'))
         check('Bupa: a typed remittance whose last page holds only a footer is typed, not scanned (CH, 15 Dec 2026)', b['scanned'] == 0, b['scanned'])
+        async def typed(name):
+            import base64
+            b64 = base64.b64encode(pdfs[name].read_bytes()).decode()
+            return await pg.evaluate("(b64) => upcRemittances.hasText(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'r.pdf', { type: 'application/pdf' }))", b64)
+        check('checking again looks at the PDF: the Bupa one is typed, a scanned AXA one is not (CH, 15 Dec 2026)', await typed('bupa') is True and await typed('axa') is False)
         check('Bupa: totals cross-check', b['checks']['paidRead'] == b['checks']['paidTotal'] == 27600 and not b['notes'], b)
 
         a = await read('axa')
