@@ -1,5 +1,8 @@
 # Changelog
 
+## core 0.1.116, 15 Dec 2026 (beta)
+- The browser tab names our pages as Halaxy names its own: "Halaxy - Remittances", "Halaxy - Bank Statement" (CH, 15 Dec 2026). It is held while our page is shown, as Halaxy set its own title again as its page loaded underneath ("Halaxy - Invoices" on Remittances). Halaxy's own title comes back when our page closes.
+
 ## Remittances 0.9.2, Bank statement 0.6.1, core 0.1.115, 15 Dec 2026 (beta)
 - Remittances: a typed remittance whose last page has only a footer (Bupa's phone lines note) is read as typed, not scanned (CH, 15 Dec 2026). A remittance counts as scanned only when no page has text.
 - Remittances: one kept as scanned that is really typed is put right when it is checked again (Retry, or View of rows kept by an older version): its PDF on the profile is looked at, and the scanned mark and its warning cleared. Its history says "Typed, not scanned".

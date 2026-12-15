@@ -117,6 +117,11 @@ async def main():
         await until(pg, "location.hash === '#upc-remittances' && !!document.querySelector('[data-page=upc-remittances]') && document.querySelector('.upc-acc-tabs .nav-link.active').dataset.route === 'upc-remittances'", timeout=30)
         one = await pg.evaluate("[document.querySelectorAll('[data-upc-page]').length, document.querySelectorAll('.upc-acc-tabs').length]")
         check('a tab opens its page (one page, one row of tabs)', one == [1, 1], one)
+        # The browser tab names our page as Halaxy writes its own, and keeps it when Halaxy sets its title again (CH, 15 Dec 2026)
+        await pg.evaluate("document.title = 'Halaxy - Invoices'")
+        await idle(pg, 300)
+        tab = await pg.evaluate("document.title")
+        check('the browser tab says "Halaxy - Remittances", even after Halaxy sets its own title', tab == 'Halaxy - Remittances', tab)
 
         await pg.evaluate("window.__counts['upc-remit-menu'] = 0; window.__counts['upc-ob-menu'] = 7")
         await idle(pg, 2000)
@@ -127,6 +132,8 @@ async def main():
         await idle(pg, 1500)
         gone = await pg.evaluate("[!!document.querySelector('.upc-acc-tabs'), document.querySelector('a.upc-acc-menu').classList.contains('active')]")
         check('off the pages: no tabs, Accounts not highlighted', gone == [False, False], gone)
+        tab = await pg.evaluate("document.title")
+        check('off our pages, Halaxy\'s own title is back', tab == 'Halaxy - Invoices', tab)
         mine = [u for u in REQS[n0:] if '/communication-log/organisation/78842/' not in u]   # core reading Clinic settings
         check('nothing requested', not mine, mine)
         check('no page errors', not errors, errors)
