@@ -2484,6 +2484,9 @@
   // popoverTarget, chosen.
   // Our own progress bars, ticks and radio buttons are in the clinic's brand purple (#994DE6, Branding's --purple; CH,
   // 16 Nov 2026), not the browser's or Halaxy's blue.
+  // A row opened with its details under it (tr.upc-row-open, then tr[data-upc-detail]) is one tinted block with a bar
+  // down its left and a firm line at its end, so the next row is clearly another item (CH, 15 Dec 2026). Box shadows,
+  // as Halaxy's striping paints its cells with one.
   const NATIVE_CSS = `
     .upc-native .upc-gap { margin-top: 12px; }
     .upc-native .upc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4.8px; margin-top: 16px; }
@@ -2544,9 +2547,6 @@
     .upc-native th[aria-sort=descending]::after { content: '\\2193'; opacity: 1; }
     .upc-native th.upc-pick, .upc-native td.upc-pick { width: 1%; text-align: center; }
     .upc-native .upc-list-more { padding: 12px; }
-    /* A row opened with its details under it (tr.upc-row-open, then tr[data-upc-detail]): one tinted block with a bar down
-       its left and a firm line at its end, so the next row is clearly another item (CH, 15 Dec 2026). Box shadows, as
-       Halaxy's striping paints its cells with one. */
     .upc-native table.table > tbody > tr.upc-row-open > *,
     .upc-native table.table > tbody > tr[data-upc-detail] > * { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--vs-theme-primary, #6b3fa0) 7%, var(--vs-card-bg-color, #fff)); }
     .upc-native table.table > tbody > tr.upc-row-open > *:first-child,
