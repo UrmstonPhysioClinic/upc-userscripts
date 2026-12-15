@@ -437,7 +437,7 @@ async def main():
         }""")
         check('page covers Halaxy\'s title, banner and controls underneath', cover['title'] and cover['banner'], cover)
         check('side menu, top bar and footer stay visible', cover['menu'] and cover['top'] and cover['footer'], cover)
-        check('menu highlights Remittances, not Invoices', cover['ourActive'] and not cover['financeActive'] and cover['title2'] == 'Remittances | Halaxy', cover)
+        check('menu highlights Remittances, not Invoices', cover['ourActive'] and not cover['financeActive'] and cover['title2'] == 'Halaxy - Remittances', cover)
         lit = await pg.evaluate("[...document.querySelectorAll('#mainMenu ul .active')].map(n => n.tagName + ':' + n.textContent.trim())")
         check('only Remittances is highlighted (link and its line)', sorted(lit) == ['A:Remittances', 'LI:Remittances'], lit)
         await pg.evaluate("location.hash = ''")
