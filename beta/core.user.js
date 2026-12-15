@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.114
+// @version      0.1.115
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.114';
+  const VERSION = '0.1.115';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2484,6 +2484,9 @@
   // popoverTarget, chosen.
   // Our own progress bars, ticks and radio buttons are in the clinic's brand purple (#994DE6, Branding's --purple; CH,
   // 16 Nov 2026), not the browser's or Halaxy's blue.
+  // A row opened with its details under it (tr.upc-row-open, then tr[data-upc-detail]) is one tinted block with a bar
+  // down its left and a firm line at its end, so the next row is clearly another item (CH, 15 Dec 2026). Box shadows,
+  // as Halaxy's striping paints its cells with one.
   const NATIVE_CSS = `
     .upc-native .upc-gap { margin-top: 12px; }
     .upc-native .upc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4.8px; margin-top: 16px; }
@@ -2544,6 +2547,13 @@
     .upc-native th[aria-sort=descending]::after { content: '\\2193'; opacity: 1; }
     .upc-native th.upc-pick, .upc-native td.upc-pick { width: 1%; text-align: center; }
     .upc-native .upc-list-more { padding: 12px; }
+    .upc-native table.table > tbody > tr.upc-row-open > *,
+    .upc-native table.table > tbody > tr[data-upc-detail] > * { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--vs-theme-primary, #6b3fa0) 7%, var(--vs-card-bg-color, #fff)); }
+    .upc-native table.table > tbody > tr.upc-row-open > *:first-child,
+    .upc-native table.table > tbody > tr[data-upc-detail] > *:first-child { box-shadow: inset 4px 0 0 var(--vs-theme-primary, #6b3fa0), inset 0 0 0 9999px color-mix(in srgb, var(--vs-theme-primary, #6b3fa0) 7%, var(--vs-card-bg-color, #fff)); }
+    .upc-native table.table > tbody > tr.upc-row-open > * { border-top: 2px solid var(--vs-theme-primary, #6b3fa0); border-bottom: 0; font-weight: 500; }
+    .upc-native table.table > tbody > tr[data-upc-detail] > * { border-top: 0; border-bottom: 2px solid var(--vs-theme-primary, #6b3fa0); padding: 12px 16px 20px 20px; }
+    .upc-native table.table > tbody > tr[data-upc-detail] table.table > * > tr > * { background-color: var(--vs-card-bg-color, #fff); }
     .upc-native .upc-list-more .btn { margin: 0; }
     .upc-native .upc-batch .progress { width: 240px; }
     .upc-native.upc-toasts { position: fixed; right: 20px; bottom: 60px; z-index: 2995; width: 380px; max-width: calc(100vw - 40px); }

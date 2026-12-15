@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.0
+// @version      0.9.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.0';
+  const VERSION = '0.9.2';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -159,13 +159,20 @@
     const doc = await lib.getDocument({ data }).promise;
     const words = [];
     let scanned = 0;
+    // A page with hardly any text is a scan only when no page has text: a typed remittance can end with a page holding
+    // just a footer (Bupa's "Lines are open 9am to 5pm...", CH, 15 Dec 2026), which is read as it is.
+    const pages = [];
     for (let p = 1; p <= doc.numPages; p++) {
       status('Reading page ' + p + ' of ' + doc.numPages + '...');
       const page = await doc.getPage(p);
-      const vp = page.getViewport({ scale: 1 });
       const tc = await page.getTextContent();
-      const items = tc.items.filter((it) => it.str && it.str.trim());
-      if (items.length >= MIN_TEXT_ITEMS) {
+      pages.push({ page, items: tc.items.filter((it) => it.str && it.str.trim()) });
+    }
+    const typed = pages.some((x) => x.items.length >= MIN_TEXT_ITEMS);
+    for (let p = 1; p <= doc.numPages; p++) {
+      const { page, items } = pages[p - 1];
+      const vp = page.getViewport({ scale: 1 });
+      if (typed || items.length >= MIN_TEXT_ITEMS) {
         items.forEach((it) => {
           const h = Math.abs(it.height || it.transform[3]) || 8;
           words.push(...splitItem(it.str, it.transform[4], vp.height - it.transform[5], it.width, h, p));
@@ -182,6 +189,32 @@
       }
     }
     return { words, pages: doc.numPages, scanned };
+  }
+  // Has any page of this PDF its own text (typed)? Pages' text only: no text recognition.
+  async function hasText(file) {
+    const lib = await UPC.load.script(LIBS.pdf, 'pdfjsLib');
+    if (lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    for (let p = 1; p <= doc.numPages; p++) {
+      const tc = await (await doc.getPage(p)).getTextContent();
+      if (tc.items.filter((it) => it.str && it.str.trim()).length >= MIN_TEXT_ITEMS) return true;
+    }
+    return false;
+  }
+  // A remittance kept as scanned that is really typed (read before 0.9.1, when a page of only a footer made it a scan,
+  // CH, 15 Dec 2026): checked again, its PDF from the profile is looked at and the scanned mark and warning cleared.
+  // Its lines were read from the typed text, so nothing else changes.
+  const SCAN_NOTE = 'This remittance was scanned, so it was read by text recognition.';
+  async function unscan(step) {
+    const r = state.remit;
+    if (!r || !r.scanned) return;
+    await ensureFile(step);
+    if (!state.file) return;
+    try { if (!(await hasText(state.file))) return; } catch (e) { step('Could not look at the PDF (' + (e.message || e) + ').', true); return; }
+    r.scanned = false;
+    r.notes = (r.notes || []).filter((n) => !n.startsWith(SCAN_NOTE));
+    state.hist.push('Typed, not scanned');
+    step('Typed, not scanned: the warning to check against the paper copy is cleared.');
   }
 
   // ================================================================== insurer layouts
@@ -576,6 +609,7 @@
     let funder;
     try { funder = await UPC.invoice.fetch(row.id); } catch (e) { res.message = e.message; return res; }
     res.funder = funder;
+    res.onInvoice = !!state.remit && (funder.attachmentList || []).some(onInvoice);
     if (!funder.isFunder) { res.message = item.invoice + ' is not an organisation invoice.'; return res; }
     const total = funder.total;
     res.halaxyTotal = total;
@@ -655,7 +689,7 @@
   // A row as it stood, kept with the reading so View can carry on from it (CH, 10 Dec 2026: "jump back in as if it had
   // been just uploaded"): everything the page and its actions use, without the insurer invoice's own lines. Every action
   // checks Halaxy again before changing anything (a fee already moved is no longer there to move, and is refused).
-  const ROW_KEYS = ['status', 'invoiceId', 'halaxyTotal', 'shortfall', 'message', 'error', 'changes', 'selected', 'already', 'patientIds', 'movedTo', 'resume'];
+  const ROW_KEYS = ['status', 'invoiceId', 'halaxyTotal', 'shortfall', 'message', 'error', 'changes', 'selected', 'already', 'patientIds', 'movedTo', 'resume', 'onInvoice'];
   const snapRow = (x, i) => {
     const y = { i: state.remit.items.indexOf(x.item) };
     if (y.i < 0) y.item = x.item;
@@ -692,8 +726,6 @@
     .upc-rem .upc-rem-runlog { padding-left: 20px; margin: 0; font-size: .9em; }
     .upc-rem .upc-rem-pdf { margin-left: 8px; }
     .upc-rem .upc-rem-acts .btn { margin: 0 6px 6px 0; }
-    .upc-rem tr.upc-rem-opened > td { border-bottom: 0; font-weight: 500; }
-    .upc-rem tr.upc-rem-detail-row > td { background: var(--vs-theme-body-bg, #fff); padding: 12px 16px 16px; }
     .upc-rem .upc-rem-detail-bar { float: right; margin-left: 12px; }
     .upc-rem .upc-rem-detail-bar .btn { margin-left: 6px; }
     .upc-rem .upc-rem-sub { font-size: 1rem; font-weight: 600; margin: 16px 0 8px; }
@@ -827,6 +859,7 @@
     state.runs = [];
     state.key = null;
     state.snap = null;
+    state.rowsAt = null;
     const run = state.run = UPC.ui.run.start(0);
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
@@ -834,7 +867,7 @@
       const read = await readPdf(file, (t) => step(t));
       state.remit = understand(read.words);
       state.remit.scanned = read.scanned > 0;
-      if (read.scanned) state.remit.notes.unshift('This remittance was scanned, so it was read by text recognition. Check each invoice number and amount against the paper copy before applying.');
+      if (read.scanned) state.remit.notes.unshift(SCAN_NOTE + ' Check each invoice number and amount against the paper copy before applying.');
       await matchAll(run, step);
       noteHeld();
       // Attached and filed straight away, whoever reads it (CH, 27 Nov 2026), when it was typed and adds up; a scanned
@@ -844,6 +877,11 @@
         const orgs = await attachAll(step, run);
         if (orgs.size === 1) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
         if (UPC.deposits.flushOrgs) UPC.deposits.flushOrgs().catch(() => {});
+      } else if (state.attached) {
+        // On its invoices already (attached last time), but read as needing a check: brought up to date there.
+        run.total += attachable().length;
+        const orgs = await attachAll(step, run);
+        if (orgs.size === 1 && fileDue()) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
       } else await fileUnattached(step);
       await keep(step, true);
       UPC.ui.run.end(run, !state.results.length ? 'No invoices found on this remittance.' : state.attached ? 'Checked and filed.' : 'Checked.');
@@ -889,6 +927,18 @@
       state.results.push(await matchItem(state.remit.items[i]));
       UPC.ui.run.tick(run);
     }
+    // Attached is what Halaxy shows (CH, 15 Dec 2026): on every invoice already, it is attached, however it was read.
+    if (!state.attached && attachable().length && attachable().every((x) => x.onInvoice)) state.attached = true;
+    // When the rows were last checked in Halaxy: shown as "As at", and kept with them.
+    state.rowsAt = Date.now(); state.rowsBy = me();
+    if (state.snap) Object.assign(state.snap, { at: state.rowsAt, who: state.rowsBy });
+  }
+  // This remittance among an invoice's attachments: attached by Remittances (its title, with its reference when it
+  // has one) or by hand (named by its date, "2026-09-30.pdf").
+  function onInvoice(at) {
+    const t = at.title || '', ref = state.remit.reference;
+    if (t.includes(oldTitle()) && (!ref || t.includes('ref ' + ref) || (at.comments || '').includes(ref))) return true;
+    return !!state.remit.date && t.includes(state.remit.date + '.pdf');
   }
   // Retry: everything checked again in Halaxy (after a fix there), keeping corrections typed in; nothing is read again.
   async function retry() {
@@ -900,6 +950,7 @@
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
     try {
+      await unscan(step);
       await matchAll(run, step);
       if (autoFile() || state.attached) {
         run.total += attachable().length;
@@ -1571,7 +1622,7 @@
     const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
     const hist = (x.hist || []).map((h) => esc(UPC.dayLabel(h[0]) + ' ' + h[2] + (h[1] && h[1] !== 'UPC scripts' ? ' by ' + h[1] : ''))).join('<br>');
-    return '<tr data-upc-id="' + esc(x.key) + '"' + (x.key === state.key && state.remit ? ' class="upc-rem-opened"' : '') + '><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
+    return '<tr data-upc-id="' + esc(x.key) + '"' + (x.key === state.key && state.remit ? ' class="upc-row-open"' : '') + '><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
       '<td class="number">' + (typeof x.total === 'number' ? fmt(x.total) : '') + '</td><td>' + invs + '</td>' +
       '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled ? ' ' + esc(x.state.note) : '') + '</td>' +
       '<td class="text-muted">' + hist + '</td>' +
@@ -1743,9 +1794,10 @@
     }
     // Where it was left (CH, 10 Dec 2026: "why can we not just see where we are up to"): its rows as at its last run,
     // and the runs' steps, with nothing asked of Halaxy. Check now checks it again, with the buttons for what's left.
-    const rows = Array.isArray(saved.rows) && saved.rows.every((y) => y && y.status) ? saved.rows.map((y) => unsnapRow(y, saved.remit)).filter((y) => y.item) : null;
+    const rows = saved.rowsV === ROWS_V && Array.isArray(saved.rows) && saved.rows.every((y) => y && y.status) ? saved.rows.map((y) => unsnapRow(y, saved.remit)).filter((y) => y.item) : null;
     Object.assign(state, { file: null, remit: saved.remit, results: rows || [], applied: false, attached: !x.unfiled, filed: !!x.file, org: x.org || null,
       fileId: x.file || null, filedAs: x.file ? null : '', hist: [], runs: saved.runs || [], key, oldKey: null, run: null,
+      rowsAt: rows ? saved.rowsAt || null : null, rowsBy: rows ? saved.rowsBy || '' : '',
       snap: { key, at: rows ? saved.rowsAt || null : null, who: saved.rowsBy || '' } });
     status('');
     render();
@@ -1761,6 +1813,7 @@
     render();
     try {
       if (x.file) { try { state.file = await filedPdf(x); } catch (e) { step('Could not open the PDF on the profile (' + (e.message || e) + '), so it can\'t be attached from here.', true); } }
+      await unscan(step);
       await matchAll(run, step);
       noteHeld();
       await keep(step);
@@ -1796,6 +1849,8 @@
   // read, corrections included, with the steps of its last runs, for every PC. The shared list "Remittance readings"
   // (core's sharedResult), { v, at, items: { <its name>: { at, remit, runs: [{ id, at, who, lines: [[text, err]] }] } } };
   // a reading goes when its remittance leaves the list, and the oldest settled ones first if it grows too big.
+  // ROWS_V: rows kept by an older version (other wording) are checked again on View rather than shown (CH, 15 Dec 2026).
+  const ROWS_V = 2;
   const READ_V = 1, READ_MAX = 140000, RUNS_KEPT = 5, LINES_KEPT = 60;
   const readStore = () => UPC.storage('upc-remit-read:');
   const readings = () => UPC.sharedResult('Remittance readings');
@@ -1806,7 +1861,6 @@
     const key = state.key, remit = state.remit, oldKey = state.oldKey;
     if (!key || !remit) return;
     const rows = state.results.length ? state.results.map(snapRow) : null;
-    if (state.snap) state.snap.at = Date.now();
     const runs = (state.runs || []).slice();
     const run = state.run;
     if (run && run.lines.length) {
@@ -1821,7 +1875,8 @@
       const all = cachedReadings();
       if (oldKey && oldKey !== key) delete all.items[oldKey];
       const before = all.items[key] || (oldKey && all.items[oldKey]) || {};
-      all.items[key] = Object.assign({ at: Date.now(), remit, runs: kept }, rows ? { rows, rowsAt: Date.now(), rowsBy: me() } : { rows: before.rows, rowsAt: before.rowsAt, rowsBy: before.rowsBy });
+      all.items[key] = Object.assign({ at: Date.now(), remit, runs: kept }, rows ? { rows, rowsV: ROWS_V, rowsAt: state.rowsAt || Date.now(), rowsBy: state.rowsBy || me() }
+        : { rows: before.rows, rowsV: before.rowsV, rowsAt: before.rowsAt, rowsBy: before.rowsBy });
       const listed = cachedReg().items;
       Object.keys(all.items).forEach((k) => { if (k !== key && !listed[k]) delete all.items[k]; });
       const order = Object.keys(all.items).filter((k) => k !== key)
@@ -2020,5 +2075,5 @@
   else start();
 
   // For tests and diagnostics: the reading and matching steps on their own.
-  window.upcRemittances = { version: VERSION, readPdf, toRows, understand, detect, matchItem, proposeLines, isoDate, correctItem, checkTotals, amountIn, rangeStates };
+  window.upcRemittances = { version: VERSION, readPdf, hasText, toRows, understand, detect, matchItem, proposeLines, isoDate, correctItem, checkTotals, amountIn, rangeStates };
 })();

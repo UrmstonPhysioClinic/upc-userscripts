@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.0
+// @version      0.6.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.6.1';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -710,8 +710,6 @@
     .upc-bank .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .upc-bank .card-header h2 { margin: 0; }
     .upc-bank .btn { margin: 0; }
-    .upc-bank tr.upc-bank-opened > td { border-bottom: 0; font-weight: 500; }
-    .upc-bank tr.upc-bank-detail-row > td { background: var(--vs-theme-body-bg, #fff); padding: 12px 16px 16px; }
     .upc-bank .upc-bank-detail-bar { float: right; margin-left: 12px; }
     .upc-bank .upc-bank-detail-bar .btn { margin-left: 6px; }
     .upc-bank .upc-bank-subbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; }
@@ -744,11 +742,13 @@
   // not a task).
   const overdue = (r) => r.state === 'waiting' && !r.error && Date.now() - Date.parse(r.date + 'T00:00:00') >= LINGER_DAYS() * 86400e3;
   const pendingOf = (rows) => (rows || []).filter((r) => actionable(r) || needsTask(r) || overdue(r));
-  async function keepRows() {
+  // checked: the rows were all just checked in Halaxy. Otherwise (after recording some) they keep the time of their last
+  // check, so "As at" never claims a check that didn't happen (CH, 15 Dec 2026).
+  async function keepRows(checked) {
     const st = state.statement, rows = state.results;
     if (!st || !rows || !state.register) return;
-    const at = Date.now();
-    state.asAt = { at, who: U().user.name(ALLOWED()) || '' };
+    if (checked || !state.asAt) state.asAt = { at: Date.now(), who: U().user.name(ALLOWED()) || '' };
+    const at = state.asAt.at;
     try {
       await keptShared().pull(keptStore(), 0);
       const all = keptNow();
@@ -863,7 +863,7 @@
       const first = firstRead(n.text) || '';
       const last = ((n.text.match(/^Last run (.+?)(?: \(Bank statement .*\))?$/m) || [])[1]) || '';
       const key = n.span[0] + '_' + n.span[1], opened = key === openKey;
-      return '<tr data-upc-id="' + esc(key) + '"' + (opened ? ' class="upc-bank-opened"' : '') + '><td data-sort="' + esc(n.span[0]) + '">' + esc(isoLabel(n.span[0]) + ' to ' + isoLabel(n.span[1])) + '</td><td class="number">' + esc(tx) + '</td>' +
+      return '<tr data-upc-id="' + esc(key) + '"' + (opened ? ' class="upc-row-open"' : '') + '><td data-sort="' + esc(n.span[0]) + '">' + esc(isoLabel(n.span[0]) + ' to ' + isoLabel(n.span[1])) + '</td><td class="number">' + esc(tx) + '</td>' +
         '<td>' + pays.length + (open ? ' ' + U().ui.page.pill(open + ' to do', 'warn') : '') + '</td><td>' + esc(first) + '</td><td>' + esc(last) + '</td>' +
         '<td>' + (n.data ? '<button type="button" class="btn btn-outline-primary-light" data-view="' + esc(n.id) + '"' + (state.busy ? ' disabled' : '') + '>' + (opened ? 'Hide' : 'View') + '</button>' : '') + '</td></tr>' +
         (opened ? '<tr data-upc-detail="' + esc(key) + '" class="upc-bank-detail-row"><td colspan="6">' + detail + '</td></tr>' : '');
@@ -938,7 +938,7 @@
     try {
       state.results = await match(state.statement, (t) => { U().ui.run.step(run, t); render(); });
       U().ui.run.end(run);
-      if (state.register) await keepRows();
+      if (state.register) await keepRows(true);
       state.scrollTo = true;
     } catch (e) {
       U().ui.run.end(run);

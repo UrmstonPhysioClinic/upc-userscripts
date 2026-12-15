@@ -1,5 +1,13 @@
 # Changelog
 
+## Remittances 0.9.2, Bank statement 0.6.1, core 0.1.115, 15 Dec 2026 (beta)
+- Remittances: a typed remittance whose last page has only a footer (Bupa's phone lines note) is read as typed, not scanned (CH, 15 Dec 2026). A remittance counts as scanned only when no page has text.
+- Remittances: one kept as scanned that is really typed is put right when it is checked again (Retry, or View of rows kept by an older version): its PDF on the profile is looked at, and the scanned mark and its warning cleared. Its history says "Typed, not scanned".
+- Remittances: "attached" comes from Halaxy. A remittance already on every one of its invoices counts as attached however it was read, so reading it again never makes it "Not attached".
+- Remittances: "As at" is when the rows were last checked in Halaxy, not when they were last saved. Rows kept by an older version are checked again on View instead of being shown with their old wording.
+- Bank statement: "As at" keeps the time of the last full check when only some rows were recorded since.
+- Core: a row opened with its details under it is one block: a pale purple background, a purple bar down the left and a purple line at its end, so the next row is clearly another item (Remittances, Bank statement).
+
 ## Remittances 0.9.0, Bank statement 0.6.0, core 0.1.114, 11 Dec 2026 (beta)
 - Remittances and Bank statement laid out so it's clear what you're looking at (CH, 11 Dec 2026):
   - View opens a remittance or statement under its own row in the list, with Hide to close it. It no longer opens at the top of the page.
