@@ -84,6 +84,10 @@ def bupa():
         c.drawString(40, yy - 40, 'Notes:')
         c.drawString(40, yy - 54, '1      This account has been assessed under the terms of the patient\'s scheme. Any outstanding treatment costs are due from the patient.')
         c.drawString(40, yy - 68, '2      The unpaid balance of the invoice includes the patient\'s excess due under the terms of their scheme.')
+        # As Bupa's: a second page with only the phone lines footer (CH, 15 Dec 2026), which must not make it a scan
+        c.showPage()
+        c.drawString(40, 780, '** Lines are open 9am to 5pm Monday to Friday.')
+        c.drawString(40, 766, 'We may record or monitor phone calls.')
     return _text_pdf(d)
 
 

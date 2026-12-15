@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.114"
+      "version": "0.1.115"
     },
     {
       "file": "accounts.user.js",
@@ -49,7 +49,7 @@
     {
       "file": "bank-statement.user.js",
       "name": "UPC Billing: Bank statement (beta)",
-      "version": "0.6.0"
+      "version": "0.6.1"
     },
     {
       "file": "booking-fee.user.js",
@@ -176,7 +176,7 @@
     {
       "file": "remittances.user.js",
       "name": "UPC Billing: Remittances (beta)",
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
     {
       "file": "review-requests.user.js",

@@ -719,6 +719,7 @@ async def main():
         check('Bupa: a row already moved (finished part-way run) is left alone, the rest proposed', [(c['lineId'], c['to']) for c in prop2.get('changes', [])] == [('b', 3200), ('c', 3200), ('d', 3200)], prop2)
         check('Bupa: each row\'s shortfall goes on the fees in its dates (Halaxy\'s a day out allowed)', [(c['lineId'], c['to']) for c in prop.get('changes', [])] == [('a', 4000), ('b', 3200), ('c', 3200), ('d', 3200)], prop)
         check('Bupa: excess read with its note', inv.get('UPC-40011', {}).get('patientShare') == 4000 and inv['UPC-40011']['reason'] == 'excess' and inv['UPC-40011']['dates'] == ['2026-09-10', '2026-09-24'], inv.get('UPC-40011'))
+        check('Bupa: a typed remittance whose last page holds only a footer is typed, not scanned (CH, 15 Dec 2026)', b['scanned'] == 0, b['scanned'])
         check('Bupa: totals cross-check', b['checks']['paidRead'] == b['checks']['paidTotal'] == 27600 and not b['notes'], b)
 
         a = await read('axa')
@@ -853,6 +854,24 @@ async def main():
             if rn.count('Checked again.') >= 1:
                 break
             await idle(pg, 500)
+        # Attached is what Halaxy shows (CH, 15 Dec 2026): this scanned one attached by hand to every invoice is attached,
+        # however it was read, and stays so
+        adate = re.search(r'\d{4}-\d\d-\d\d', got['head']).group(0)
+        ids = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr a[href*=\"/invoice/\"]')].map(a => +a.href.match(/invoice\\/(\\d+)/)[1])")
+        for i in set(ids):
+            S['attachments'].setdefault(i, []).append({'id': 990 + i, 'title': adate + '.pdf', 'category': '2', 'comments': ''})
+        await pg.click('[data-upc-remittances] [data-act=retry]')
+        await until(pg, "!!document.querySelector('[data-upc-remittances] [data-act=retry]') && !document.querySelector('[data-upc-remittances] [data-act=retry]').disabled", timeout=60)
+        btns = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-detail button')].map(b => b.textContent)")
+        for _ in range(60):
+            regn = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html'] and 'AXA' in n['html']), '')
+            if '&quot;unfiled&quot;:false' in regn or '"unfiled":false' in regn:
+                break
+            await idle(pg, 500)
+        check('a scanned remittance already on every invoice counts as attached: not "Not attached", no Attach offered', bool(ids) and not any(b.startswith('Attach remittance') for b in btns)
+              and ('&quot;unfiled&quot;:false' in regn or '"unfiled":false' in regn), (ids, btns, regn[:200]))
+        for i in set(ids):
+            S['attachments'][i] = [x for x in S['attachments'][i] if x['id'] != 990 + i]
 
         # Another PC (its own storage): a remittance another PC is waiting on for 15 days is checked here (once a day for
         # the clinic), and marked done in the shared note
@@ -962,7 +981,7 @@ async def main():
         await until(pg, "(document.querySelector('[data-upc-remittances] .upc-log') || {}).textContent && document.querySelector('[data-upc-remittances] .upc-log').textContent.includes('Checked and filed')", timeout=180)
         log5 = await pg.evaluate("document.querySelector('[data-upc-remittances] .upc-log').textContent")
         a1 = S['attachments'][101]
-        check('the copy on the invoice brought up to date in place, no second copy', len(a1) == 1 and a1[0]['title'].endswith('£ 254.00') and 'Brought the remittance attached to UPC-40001 up to date' in log5, (a1, log5[-600:]))
+        check('the copy on the invoice brought up to date in place, no second copy', len(a1) == 1 and a1[0]['title'].endswith('£ 254.00') and 'Brought the remittance attached to UPC-40001 up to date' in log5, ([(x['title'], x['comments'][:60]) for x in a1], log5[-900:]))
         keys = await pg.evaluate("Object.keys(UPC.storage('upc-remit-reg:').get('result').items).filter(k => k.startsWith('WPA remittance 2026-10-08'))")
         hist = await pg.evaluate("(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'] || { hist: [] }).hist.map(h => h[2])")
         rec5 = await pg.evaluate("UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00']")
