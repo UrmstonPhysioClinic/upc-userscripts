@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.115
+// @version      0.1.116
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.115';
+  const VERSION = '0.1.116';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3206,9 +3206,16 @@
       hideHx.textContent = '#toolbar-wrapper, .page-header-sticky, #frame { visibility: hidden !important; }';
       (document.head || document.documentElement).appendChild(hideHx);
       undo.push(() => hideHx.remove());
-      const docTitle = document.title;
-      undo.push(() => { document.title = docTitle; });
-      document.title = title + ' | Halaxy';
+      // The browser tab says which of our pages this is, as Halaxy writes its own ("Halaxy - Invoices"): "Halaxy -
+      // Remittances". Held while our page is shown, as Halaxy sets its own title again as its page loads underneath
+      // (CH, 15 Dec 2026: the tab said "Halaxy - Invoices" on Remittances); Halaxy's latest title comes back after.
+      const ours = 'Halaxy - ' + titleCase(title);
+      let theirs = document.title;
+      const holdTitle = () => { if (document.title !== ours) { theirs = document.title; document.title = ours; } };
+      holdTitle();
+      const titleWatch = new MutationObserver(holdTitle);
+      titleWatch.observe(document.head || document.documentElement, { childList: true, subtree: true, characterData: true });
+      undo.push(() => { titleWatch.disconnect(); if (document.title === ours) document.title = theirs; });
       if (menuCls) {
         // Highlight our menu item instead of the Halaxy page underneath: take the highlight off
         // other sub-items (link or its line), leave the group heading (it contains ours) alone.
