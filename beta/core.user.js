@@ -2992,6 +2992,17 @@
   const MENU_ORDER = ['To do', 'My tasks', 'Patient forms', 'Review requests', 'Missing details', 'Open-ended recalls',
     'Record retention', 'Cards on file', 'Ready to bill', 'Remittances', 'Bank statement', 'Insurer payments due', 'Old balances'];
 
+  // Browser tab title while one of our pages is shown (held by mountPage): the newest page's, and Halaxy's latest own
+  // title comes back when the last one closes. Titles of our own pages are never taken for Halaxy's.
+  const pageTitles = [];
+  let halaxyTitle = '', titleTimer = 0;
+  function holdTitle() {
+    const top = pageTitles[pageTitles.length - 1];
+    if (!top || document.title === top.title) return;
+    if (!pageTitles.some((p) => p.title === document.title)) halaxyTitle = document.title;
+    document.title = top.title;
+  }
+
   const ui = {
     nativeStyles,
     run,
@@ -3250,12 +3261,20 @@
       // (CH, 15 Dec 2026: the tab said "Halaxy - Invoices" on Remittances); Halaxy's latest title comes back after.
       // Checked once a second rather than on every change, so it can never chase anything else that sets the title
       // (16 Dec 2026: Remittances froze a PC, and a title tug-of-war was the likeliest cause).
-      const ours = 'Halaxy - ' + titleCase(title);
-      let theirs = document.title;
-      const holdTitle = () => { if (document.title !== ours) { theirs = document.title; document.title = ours; } };
+      // One holder for all our pages, newest on top: two are shown together when one opens over another (Script
+      // settings from To Do), and each page holding its own title made them chase each other (CH, 16 Dec 2026).
+      const ours = { title: 'Halaxy - ' + titleCase(title) };
+      pageTitles.push(ours);
       holdTitle();
-      const titleTimer = setInterval(holdTitle, 1000);
-      undo.push(() => { clearInterval(titleTimer); if (document.title === ours) document.title = theirs; });
+      if (!titleTimer) titleTimer = setInterval(holdTitle, 1000);
+      undo.push(() => {
+        const i = pageTitles.indexOf(ours);
+        if (i >= 0) pageTitles.splice(i, 1);
+        const was = document.title === ours.title;
+        if (pageTitles.length) { if (was) document.title = pageTitles[pageTitles.length - 1].title; else holdTitle(); return; }
+        clearInterval(titleTimer); titleTimer = 0;
+        if (was) document.title = halaxyTitle;
+      });
       if (menuCls) {
         // Highlight our menu item instead of the Halaxy page underneath: take the highlight off
         // other sub-items (link or its line), leave the group heading (it contains ours) alone.

@@ -2,7 +2,7 @@
 
 ## Remittances 0.9.7, core 0.1.119, 16 Dec 2026 (beta)
 - Remittances: "Payment overdue" only once a bank statement read runs to 10 days or more after the payment date and the money wasn't on it (CH, 16 Dec 2026: statements are read monthly, so days since the payment date said overdue too soon). Until then: "Not in the bank". The note says which statement: "not on the bank statement to 31-Dec-2026".
-- Core: the browser tab title is checked once a second instead of on every change, so it can never chase anything else that sets the title (16 Dec 2026: Remittances froze a PC for ten minutes; a title tug-of-war was the likeliest cause).
+- Core: the browser tab title is checked once a second instead of on every change, so it can never chase anything else that sets the title (16 Dec 2026: Remittances froze a PC for ten minutes; a title tug-of-war was the likeliest cause). The same tug-of-war froze the tab when Script settings was opened from To Do (CH, 16 Dec 2026): for a moment both pages were shown, each setting the title back to its own. Now one holder serves all our pages, newest on top, so a page opened over another names the tab and the one underneath gets it back when it closes.
 - Core: a page of ours that keeps changing itself (over 40 rounds of changes a second for 5 seconds) is closed, says so on screen ("<Page> stopped responding and was closed. Reload the page to open it again.") and tells the health check which page it was.
 
 ## Core 0.1.118, 16 Dec 2026

@@ -122,6 +122,17 @@ async def main():
         await idle(pg, 1300)
         tab = await pg.evaluate("document.title")
         check('the browser tab says "Halaxy - Remittances", even after Halaxy sets its own title', tab == 'Halaxy - Remittances', tab)
+        # A second page opened over this one (Script settings from To Do): two pages each setting the title back froze
+        # the tab (CH, 16 Dec 2026). The page answers, and the first page's title is back once the second closes.
+        both = await asyncio.wait_for(pg.evaluate("""(async () => {
+          const close = UPC.ui.mountPage('Script settings', document.createElement('div'));
+          const over = document.title;
+          await new Promise((ok) => setTimeout(ok, 300));
+          close();
+          await new Promise((ok) => setTimeout(ok, 1300));
+          return [over, document.title];
+        })()"""), 10)
+        check('a page opened over another names the tab without freezing; the first page title comes back', both == ['Halaxy - Script Settings', 'Halaxy - Remittances'], both)
 
         await pg.evaluate("window.__counts['upc-remit-menu'] = 0; window.__counts['upc-ob-menu'] = 7")
         await idle(pg, 2000)
