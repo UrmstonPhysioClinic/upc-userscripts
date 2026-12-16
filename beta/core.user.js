@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.119
+// @version      0.1.120
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.119';
+  const VERSION = '0.1.120';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3372,7 +3372,9 @@
       const h = window.HkUser || {};
       const named = String(h.pracName || (h.CalendarDefault || {}).pracName || '').trim();
       if (named) return named;
-      const btn = document.getElementById('activeUser');
+      // The name alone: since Halaxy's new look (8 Dec 2026) the account button also holds the initials ("CH"), and its
+      // text read "CHCarl Healy" (CH, 16 Dec 2026: To do showed no tasks for me until Check now).
+      const btn = document.getElementById('user-select-user-name') || document.getElementById('activeUser');
       if (btn && clean(btn.textContent)) return clean(btn.textContent);
       const list = (known || []).map((n) => n.toLowerCase());
       if (!list.length) return '';

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.80
+// @version      1.1.81
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.80';
+  const VERSION = '1.1.81';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -94,7 +94,9 @@
       const named = String(h.pracName || (h.CalendarDefault || {}).pracName || '').trim();
       if (named) return named;
     } catch (e) { /* fall back to the account menu */ }
-    const btn = document.getElementById('activeUser');
+    // The name alone: since Halaxy's new look (8 Dec 2026) the account button also holds the initials ("CH"), and its
+    // text read "CHCarl Healy" (CH, 16 Dec 2026: To do showed no tasks for me until Check now).
+    const btn = document.getElementById('user-select-user-name') || document.getElementById('activeUser');
     return btn ? btn.textContent.replace(/\s+/g, ' ').trim() : '';
   }
   // Shown only to the people named. Nobody signed in (the log-in page), or the name not read yet: hidden. Only if a

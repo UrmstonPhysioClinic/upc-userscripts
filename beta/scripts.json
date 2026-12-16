@@ -3,7 +3,7 @@
     {
       "file": "health-check.user.js",
       "name": "UPC System: Health check (beta)",
-      "version": "1.1.80"
+      "version": "1.1.81"
     },
     {
       "file": "block-reporting.user.js",
@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.119"
+      "version": "0.1.120"
     },
     {
       "file": "accounts.user.js",
@@ -191,7 +191,7 @@
     {
       "file": "task-stamps.user.js",
       "name": "UPC Calendar: Task stamps (beta)",
-      "version": "0.2.2"
+      "version": "0.2.3"
     },
     {
       "file": "text-boxes.user.js",
