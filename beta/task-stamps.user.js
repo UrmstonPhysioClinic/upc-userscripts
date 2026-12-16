@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Calendar: Task stamps (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.2
+// @version      0.2.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/task-stamps.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/task-stamps.user.js
@@ -44,7 +44,7 @@
   if (window.__hxTaskStamps) return;
   window.__hxTaskStamps = true;
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const RECENT = 5 * 60e3;
   // Task comments (add-task and edit-task pop-ups), and an appointment's Comments in the calendar (form#pr-appointment,
   // a plain box form[description]; capture, 11 Nov 2026). Both plain text, line breaks kept.
@@ -57,7 +57,9 @@
       const named = String(h.pracName || (h.CalendarDefault || {}).pracName || '').trim();
       if (named) return named;
     } catch (e) { /* fall back to the account menu */ }
-    const btn = document.getElementById('activeUser');
+    // The name alone: since Halaxy's new look (8 Dec 2026) the account button also holds the initials ("CH"), and its
+    // text read "CHCarl Healy" (CH, 16 Dec 2026: To do showed no tasks for me until Check now).
+    const btn = document.getElementById('user-select-user-name') || document.getElementById('activeUser');
     return btn ? btn.textContent.replace(/\s+/g, ' ').trim() : '';
   }
   function initials(name) {

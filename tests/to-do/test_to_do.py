@@ -274,6 +274,23 @@ async def main():
         look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-to-do]'); return r.classList.contains('upc-native') && !!r.querySelector('.upc-page-bar h1') && !!r.querySelector('.card .card-header h2') && !r.shadowRoot; })()")
         check('Halaxy look: title bar, cards', look)
         check('no page errors', not errors, errors)
+        # Halaxy hasn't said who is signed in yet (no HkUser): the name comes from the account button, which since the new
+        # look also holds the initials (CH, 16 Dec 2026: "CHCarl Healy" matched no tasks, so To do showed none until Check now)
+        c3 = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
+        await c3.clock.install(time=NOW.isoformat())
+        await c3.route('https://eu.halaxy.com/**', halaxy)
+        await c3.add_init_script("Object.defineProperty(window, 'HkUser', { configurable: true, set(v) {}, get() { return undefined; } });"
+                                 "document.addEventListener('DOMContentLoaded', () => { document.getElementById('headerWrapper').insertAdjacentHTML('beforeend', "
+                                 "'<div id=\"practitioner-select\"><button id=\"activeUser\" class=\"btn btn-practitioner\"><span id=\"btn-user-select-dropdown\"><div class=\"rounded-circle header-user-icon\"><span>CH</span></div><span id=\"user-select-user-name\">Carl Healy</span></span></button></div>'); });")
+        await c3.add_init_script(CORE)
+        await c3.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + SCRIPT + "\n});")
+        p3 = await c3.new_page()
+        await p3.goto('https://eu.halaxy.com/a/pr/555/task/#upc-to-do')
+        await p3.wait_for_selector('[data-upc-to-do] .card', timeout=20000)
+        await p3.clock.run_for(2000)
+        got3 = await p3.evaluate("[UPC.user.name([]), ...[...document.querySelectorAll('[data-upc-to-do] .card-header h2')].map(h => h.textContent).slice(0, 2)]")
+        check("signed-in name from the account button's name only, not its initials: my tasks show", got3 == ['Carl Healy', 'Overdue (1)', 'Today (1)'], got3)
+        await c3.close()
         # Halaxy's bell set up late (10 Dec 2026, a false alarm): reported only if still missing 30 seconds in.
         for late, want in ((5000, False), (None, True)):
             c2 = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
