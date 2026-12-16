@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Script settings (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.2
+// @version      0.3.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/script-settings.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/script-settings.user.js
@@ -32,9 +32,25 @@
   if (window.__hxScriptSettings) return;
   window.__hxScriptSettings = true;
 
-  const VERSION = '0.3.2';
+  const VERSION = '0.3.3';
   const U = () => window.UPC;
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // The page's help pop-up (core's UPC.ui.help, CH, 16 Dec 2026).
+  const HELP = [
+    '<h6>What This Page Is For</h6>',
+    '<p>Everything about the clinic scripts in one place: which scripts this PC runs and which version, the settings every PC shares, and the extra actions each script offers.</p>',
+    '<h6>This PC</h6>',
+    '<ul><li><b>Stable</b> or <b>Beta</b>: clinic PCs use Stable. Beta gets new changes first, for testing before they reach Stable.</li>',
+    '<li>Each script is listed with its version and what it is doing on the page you came from. Untick a script to switch it off on this PC only; it stops from the next page.</li>',
+    '<li><b>Check for updates now</b> fetches any new versions straight away rather than waiting. When a script changes, <b>Refresh Halaxy</b> starts using it.</li></ul>',
+    '<h6>Clinic Settings</h6>',
+    '<ul><li>Settings shared by every PC and every login: amounts, time limits, who gets the tasks scripts add, and so on. They are kept in Halaxy, on the UPC scripts (settings) organisation.</li>',
+    '<li>Change a value and press <b>Save for every PC</b> (only Carl Healy can save); other PCs pick it up within about an hour, or straight away with <b>Read again now</b>. Settings changed from the default are marked.</li></ul>',
+    '<h6>Options</h6>',
+    '<p>Extra actions the scripts offer, grouped by script, such as running a check by hand or opening a log. They are the same as the scripts\' items in the Tampermonkey menu.</p>',
+    '<h6>Related</h6>',
+    '<p>The health check (the red notice at the bottom of the page) reports scripts that stopped with an error. Problems on other logins come to you as a task in Tasks &amp; Follow-Ups.</p>',
+  ].join('');
   const STATUS = { running: 'running on this page', next: 'starts on next page', off: 'switched off', unused: 'not used on this page' };
 
   const CSS = `
@@ -345,6 +361,7 @@
       e.preventDefault();
       act(a.dataset.a, a);
     });
+    if (U().ui.help) U().ui.help.set('Script settings', HELP);
     unmountPage = U().ui.mountPage('Script settings', root);
     render();
     st = await ask('upc-loader-get');
