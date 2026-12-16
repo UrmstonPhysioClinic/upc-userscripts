@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.118
+// @version      0.1.119
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.118';
+  const VERSION = '0.1.119';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2992,6 +2992,17 @@
   const MENU_ORDER = ['To do', 'My tasks', 'Patient forms', 'Review requests', 'Missing details', 'Open-ended recalls',
     'Record retention', 'Cards on file', 'Ready to bill', 'Remittances', 'Bank statement', 'Insurer payments due', 'Old balances'];
 
+  // Browser tab title while one of our pages is shown (held by mountPage): the newest page's, and Halaxy's latest own
+  // title comes back when the last one closes. Titles of our own pages are never taken for Halaxy's.
+  const pageTitles = [];
+  let halaxyTitle = '', titleTimer = 0;
+  function holdTitle() {
+    const top = pageTitles[pageTitles.length - 1];
+    if (!top || document.title === top.title) return;
+    if (!pageTitles.some((p) => p.title === document.title)) halaxyTitle = document.title;
+    document.title = top.title;
+  }
+
   const ui = {
     nativeStyles,
     run,
@@ -3248,13 +3259,22 @@
       // The browser tab says which of our pages this is, as Halaxy writes its own ("Halaxy - Invoices"): "Halaxy -
       // Remittances". Held while our page is shown, as Halaxy sets its own title again as its page loads underneath
       // (CH, 15 Dec 2026: the tab said "Halaxy - Invoices" on Remittances); Halaxy's latest title comes back after.
-      const ours = 'Halaxy - ' + titleCase(title);
-      let theirs = document.title;
-      const holdTitle = () => { if (document.title !== ours) { theirs = document.title; document.title = ours; } };
+      // Checked once a second rather than on every change, so it can never chase anything else that sets the title
+      // (16 Dec 2026: Remittances froze a PC, and a title tug-of-war was the likeliest cause).
+      // One holder for all our pages, newest on top: two are shown together when one opens over another (Script
+      // settings from To Do), and each page holding its own title made them chase each other (CH, 16 Dec 2026).
+      const ours = { title: 'Halaxy - ' + titleCase(title) };
+      pageTitles.push(ours);
       holdTitle();
-      const titleWatch = new MutationObserver(holdTitle);
-      titleWatch.observe(document.head || document.documentElement, { childList: true, subtree: true, characterData: true });
-      undo.push(() => { titleWatch.disconnect(); if (document.title === ours) document.title = theirs; });
+      if (!titleTimer) titleTimer = setInterval(holdTitle, 1000);
+      undo.push(() => {
+        const i = pageTitles.indexOf(ours);
+        if (i >= 0) pageTitles.splice(i, 1);
+        const was = document.title === ours.title;
+        if (pageTitles.length) { if (was) document.title = pageTitles[pageTitles.length - 1].title; else holdTitle(); return; }
+        clearInterval(titleTimer); titleTimer = 0;
+        if (was) document.title = halaxyTitle;
+      });
       if (menuCls) {
         // Highlight our menu item instead of the Halaxy page underneath: take the highlight off
         // other sub-items (link or its line), leave the group heading (it contains ours) alone.
@@ -3271,13 +3291,41 @@
           if (li && !li.classList.contains('active')) { li.classList.add('active'); undo.push(() => li.classList.remove('active')); }
         });
       }
-      return () => {
+      const unmount = () => {
         while (undo.length) undo.pop()();
         shell.remove();
         if (menuCls) document.querySelectorAll('.' + menuCls).forEach((a) => a.classList.remove('active'));
       };
+      runawayGuard(shell, title, unmount, undo);
+      return unmount;
     },
   };
+
+  // A page of ours that changes itself without stopping (16 Dec 2026: Remittances froze Wendy's PC for ten minutes)
+  // is closed within seconds instead of tying up the PC: more than RUNAWAY_PER_SEC rounds of changes a second, for
+  // RUNAWAY_SECS seconds running. Closing it takes it out of the page, so nothing else on the page (Halaxy, uBlock)
+  // keeps reacting to it; the health check is told which page it was. A page redrawing itself for a countdown or a
+  // progress bar makes a few rounds a second at most.
+  const RUNAWAY_PER_SEC = 40, RUNAWAY_SECS = 5;
+  function runawayGuard(shell, title, unmount, undo) {
+    let rounds = 0, strikes = 0;
+    const mo = new MutationObserver(() => { rounds++; });
+    mo.observe(shell, { childList: true, subtree: true, attributes: true, characterData: true });
+    const timer = setInterval(() => {
+      strikes = rounds > RUNAWAY_PER_SEC ? strikes + 1 : 0;
+      const seen = rounds;
+      rounds = 0;
+      if (strikes < RUNAWAY_SECS) return;
+      unmount();
+      const name = titleCase(title);
+      try { ui.toast(name + ' stopped responding and was closed. Reload the page to open it again.', { kind: 'danger', ms: 0 }); } catch (e) { /* the message is best effort */ }
+      try {
+        document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'core.user.js',
+          message: 'The ' + name + ' page was closed: it changed itself about ' + seen + ' times a second for ' + RUNAWAY_SECS + ' seconds.' }) }));
+      } catch (e) { /* ignore */ }
+    }, 1000);
+    undo.push(() => { mo.disconnect(); clearInterval(timer); });
+  }
 
 
 
