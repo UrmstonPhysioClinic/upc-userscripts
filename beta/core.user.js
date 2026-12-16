@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.117
+// @version      0.1.118
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.117';
+  const VERSION = '0.1.118';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2537,12 +2537,15 @@
     .upc-native .upc-page-bar .upc-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .upc-native .upc-page-bar .upc-help-btn { margin-right: 0; padding-right: 0; }
     .upc-native .upc-page-bar .upc-help-btn .btn { display: inline-block; width: 2rem; height: 2rem; padding: 0; }
-    .upc-dialog .upc-help { line-height: 1.5; }
-    .upc-dialog .upc-help h6 { font-weight: 600; margin: 1.1em 0 .35em; }
-    .upc-dialog .upc-help h6:first-child { margin-top: 0; }
-    .upc-dialog .upc-help p, .upc-dialog .upc-help ul, .upc-dialog .upc-help dl { margin: 0 0 .6em; }
-    .upc-dialog .upc-help ul { padding-left: 1.25em; }
-    .upc-dialog .upc-help dl { display: grid; grid-template-columns: max-content 1fr; gap: .35em 1em; align-items: baseline; }
+    .upc-dialog .upc-help { line-height: 1.55; color: var(--vs-text, #242424); }
+    .upc-dialog .upc-help h6 { font-size: 1.05rem; font-weight: 600; color: var(--vs-heading, inherit); margin: 1.1rem 0 .5rem; padding-top: 1.1rem; border-top: 1px solid var(--vs-border, rgba(0,0,0,.1)); }
+    .upc-dialog .upc-help h6:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    .upc-dialog .upc-help p, .upc-dialog .upc-help ul, .upc-dialog .upc-help dl { margin: 0 0 .6rem; }
+    .upc-dialog .upc-help ul { padding-left: 1.2rem; }
+    .upc-dialog .upc-help li + li { margin-top: .3rem; }
+    .upc-dialog .upc-help b { font-weight: 600; }
+    .upc-dialog .upc-help dl { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .45rem 1.25rem; align-items: baseline; }
+    .upc-dialog .upc-help dt { font-weight: 600; }
     .upc-dialog .upc-help dd { margin: 0; }
     .upc-native .upc-page-bar .btn { margin: 0; }
     .upc-native .upc-page-sub { display: block; min-height: 1.5em; margin: 0 0 16px; }

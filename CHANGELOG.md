@@ -1,5 +1,8 @@
 # Changelog
 
+## Core 0.1.118, 16 Dec 2026
+- Help pop-ups easier to read (CH: "That is ugly"): section headings at card-heading size with a line between sections, and the key's terms and descriptions in two even columns.
+
 ## Help on every page, 16 Dec 2026 (Appointment recorder 0.4.15, Bank statement 0.6.2, Cards on file 0.1.5, Dictation 0.2.5, Insurer payments due 0.1.15, Missing details 0.2.12, Open-ended recalls 0.4.12, Patient forms 0.1.15, Ready to bill 0.4.18, Record retention 0.1.7, Remittances 0.9.6, Review requests 0.5.22, To do 0.2.21, Unpaid private invoices 0.3.2)
 - Every page of ours has its help (core's UPC.ui.help, Halaxy's help button at the right of the title bar): what the page is for, its cards, how to use it, and how it relates to the other pages. Remittances' status key moved from the bottom of the page into its help.
 
