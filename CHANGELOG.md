@@ -1,5 +1,9 @@
 # Changelog
 
+## Remittances 0.9.4, 16 Dec 2026 (beta)
+- Remittances reads layouts it doesn't know (CH, 16 Dec 2026: "ad-hoc remittances"): every row with one of our invoice numbers and amounts, each amount placed by the column heading above it (claim, paid, patient's share, shortfall), or with no headings the first amount as the claim and the last as paid; the date, reference and Total row too. It is always marked "Check before applying", can be corrected by hand like a scanned one, and is never attached without that check. An insurer the remittance doesn't name takes the name of the profile its invoices are billed to.
+- Remittances reads Aviva's "Provider statement" (CH, 16 Dec 2026): each invoice's claim amount, patient liability, contract shortfall and amount paid, the statement date and the total. It found no invoices on one before.
+
 ## core 0.1.116, 15 Dec 2026 (beta)
 - The browser tab names our pages as Halaxy names its own: "Halaxy - Remittances", "Halaxy - Bank Statement" (CH, 15 Dec 2026). It is held while our page is shown, as Halaxy set its own title again as its page loaded underneath ("Halaxy - Invoices" on Remittances). Halaxy's own title comes back when our page closes.
 
