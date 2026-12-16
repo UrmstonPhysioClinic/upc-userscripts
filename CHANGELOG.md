@@ -1,9 +1,12 @@
 # Changelog
 
-## Remittances 0.9.7, core 0.1.118, 16 Dec 2026 (beta)
+## Remittances 0.9.7, core 0.1.119, 16 Dec 2026 (beta)
 - Remittances: "Payment overdue" only once a bank statement read runs to 10 days or more after the payment date and the money wasn't on it (CH, 16 Dec 2026: statements are read monthly, so days since the payment date said overdue too soon). Until then: "Not in the bank". The note says which statement: "not on the bank statement to 31-Dec-2026".
 - Core: the browser tab title is checked once a second instead of on every change, so it can never chase anything else that sets the title (16 Dec 2026: Remittances froze a PC for ten minutes; a title tug-of-war was the likeliest cause).
 - Core: a page of ours that keeps changing itself (over 40 rounds of changes a second for 5 seconds) is closed, says so on screen ("<Page> stopped responding and was closed. Reload the page to open it again.") and tells the health check which page it was.
+
+## Core 0.1.118, 16 Dec 2026
+- Help pop-ups easier to read (CH: "That is ugly"): section headings at card-heading size with a line between sections, and the key's terms and descriptions in two even columns.
 
 ## Help on every page, 16 Dec 2026 (Appointment recorder 0.4.15, Bank statement 0.6.2, Cards on file 0.1.5, Dictation 0.2.5, Insurer payments due 0.1.15, Missing details 0.2.12, Open-ended recalls 0.4.12, Patient forms 0.1.15, Ready to bill 0.4.18, Record retention 0.1.7, Remittances 0.9.6, Review requests 0.5.22, To do 0.2.21, Unpaid private invoices 0.3.2)
 - Every page of ours has its help (core's UPC.ui.help, Halaxy's help button at the right of the title bar): what the page is for, its cards, how to use it, and how it relates to the other pages. Remittances' status key moved from the bottom of the page into its help.
