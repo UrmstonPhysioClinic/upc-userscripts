@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.3
+// @version      0.9.4
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.3';
+  const VERSION = '0.9.4';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -448,13 +448,86 @@
     },
   };
 
+  // Any other layout (CH, 16 Dec 2026: "ad-hoc remittances"): every row with one of our invoice numbers and amounts. Each
+  // amount goes to the column whose heading is above it (claim, paid, patient's share, shortfall); with no headings
+  // to go by, the first amount is the claim and the last what was paid. The total comes from a Total row. Always marked
+  // for checking against the paper copy.
+  const GENERIC_NOTE = 'Not a layout Remittances knows, so the amounts were placed by their column headings. Check each invoice number and amount against the paper copy before applying.';
+  function readGeneric(rows, all) {
+    const out = { items: [], totals: {}, notes: [], generic: true };
+    // Date: one on a row about the date ("Statement date", "Payment date", "Date"), else the first in the document.
+    const dateOf = (text) => {
+      let m = text.match(/\b(\d{1,2})(?:st|nd|rd|th)? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (\d{4})\b/i);
+      if (m) return isoDate(m[1] + ' ' + m[2] + ' ' + m[3]);
+      m = text.match(/\b(\d{1,2})[-/.](\d{1,2}|[A-Za-z]{3})[-/.](\d{4}|\d{2})\b/);
+      return m ? isoDate(m[1] + (/\d/.test(m[2]) ? '/' + m[2] + '/' : '-' + m[2] + '-') + m[3]) : null;
+    };
+    const dated = rows.find((r) => /\bdate\b/i.test(r.text) && !upcIn(r.text) && dateOf(r.text));
+    out.date = dated ? dateOf(dated.text) : (rows.map((r) => (upcIn(r.text) ? null : dateOf(r.text))).find(Boolean) || null);
+    const ref = all.match(/\b(?:Payment|Remittance|Our|BACS)?\s*Ref(?:erence)?\.?(?:\s*(?:No|Number)\.?)?\s*:?\s*([A-Z0-9][A-Z0-9-]{3,})/i);
+    if (ref && !UPC_RE.test(ref[1]) && /\d/.test(ref[1])) out.reference = ref[1];
+    const data = rows.filter((r) => upcIn(r.text) && !/^\s*(grand\s+)?total\b/i.test(r.text));
+    if (!data.length) return out;
+    // Column headings: the rows just above the first invoice row, words stacked over each other joined into one label.
+    const first = data[0];
+    const above = rows.filter((r) => r.page === first.page && r.yc < first.yc && first.yc - r.yc < first.h * 6 && !moneyIn(r).length);
+    const labels = [];
+    above.flatMap((r) => r.words).sort((a, b) => a.x0 - b.x0).forEach((w) => {
+      const l = labels.find((x) => w.x0 < x.x1 && w.x1 > x.x0);
+      if (l) { l.x0 = Math.min(l.x0, w.x0); l.x1 = Math.max(l.x1, w.x1); l.words.push(w); } else labels.push({ x0: w.x0, x1: w.x1, words: [w] });
+    });
+    const kind = (t) => {
+      if (/previous|reference|\bref\b|name|number|policy|member\s*no|date|code|reason|description/i.test(t) && !/paid|payable|amount|liab|excess|shortfall|claim|charge/i.test(t)) return null;
+      if (/liab|excess|contribution|co-?pay/i.test(t)) return 'patientShare';
+      if (/shortfall|disallow|reduc|deduct|not\s+covered/i.test(t)) return 'providerShortfall';
+      if (/paid|payable|benefit|settle|net/i.test(t) && !/previous/i.test(t)) return 'paid';
+      if (/claim|charge|invoiced|billed|fee|gross|amount/i.test(t)) return 'claimed';
+      return null;
+    };
+    const cols = labels.map((l) => ({ c: (l.x0 + l.x1) / 2, x0: l.x0, x1: l.x1, kind: kind(l.words.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0).map((w) => w.text).join(' ')) }))
+      .filter((l) => l.kind);
+    const byHeading = cols.some((c) => c.kind === 'paid');
+    const placeOf = (w) => {
+      const c = (w.x0 + w.x1) / 2;
+      const inside = cols.find((k) => c >= k.x0 - 4 && c <= k.x1 + 4);
+      return (inside || cols.slice().sort((a, b) => Math.abs(a.c - c) - Math.abs(b.c - c))[0]).kind;
+    };
+    data.forEach((r) => {
+      const upc = upcIn(r.text), money = moneyIn(r);
+      if (!money.length) { out.notes.push('Could not read the amounts for UPC-' + upc + '.'); return; }
+      const v = { claimed: null, paid: null, patientShare: null, providerShortfall: null };
+      if (byHeading) money.forEach((w) => { const k = placeOf(w); if (v[k] === null) v[k] = cents(w.text); });
+      else { v.claimed = cents(money[0].text); v.paid = cents(money[money.length - 1].text); }
+      if (v.paid === null) { out.notes.push('Could not tell what was paid on UPC-' + upc + '.'); return; }
+      if (v.claimed === null) v.claimed = v.paid + (v.patientShare || 0) + (v.providerShortfall || 0);
+      out.items.push({
+        invoice: 'UPC-' + upc, claimed: v.claimed, paid: v.paid, patientShare: v.patientShare, providerShortfall: v.providerShortfall, dates: datesIn(r), lines: null,
+        reason: v.patientShare ? 'excess' : (v.providerShortfall ? 'provider' : (v.paid < v.claimed ? 'other' : null)),
+        reasonText: v.patientShare ? "Patient's share" : (v.providerShortfall ? 'Shortfall' : ''),
+      });
+    });
+    // Total: a Total row's amount under the paid column, else its last amount.
+    const tot = rows.find((r) => /^\s*(grand\s+)?total\b|total\s+(paid|payment|payable|amount)|amount\s+paid|payment\s+total/i.test(r.text) && !upcIn(r.text) && moneyIn(r).length);
+    if (tot) {
+      const m = moneyIn(tot), under = byHeading ? m.filter((w) => placeOf(w) === 'paid') : [];
+      out.totals.paid = cents((under[0] || m[m.length - 1]).text);
+    }
+    return out;
+  }
+
   // Reads positioned words into a remittance and checks it against its own totals.
   function understand(words) {
     const rows = toRows(words);
     const insurer = detect(rows);
-    if (!insurer) return { insurer: null, items: [], notes: ['This does not look like a Bupa, WPA, AXA or Aviva remittance.'] };
-    const r = READERS[insurer](rows, rows.map((x) => x.text).join(' '));
-    r.insurer = insurer;
+    const all = rows.map((x) => x.text).join(' ');
+    let r = insurer ? READERS[insurer](rows, all) : null;
+    // A layout no reader knows (an insurer's new one, or another insurer): the general reader.
+    if (!r || !r.items.length) {
+      const g = readGeneric(rows, all);
+      if (g.items.length) { r = g; r.notes.unshift(GENERIC_NOTE); }
+    }
+    if (!r) return { insurer: null, items: [], notes: ['No invoice numbers found on this remittance.'] };
+    r.insurer = insurer || null;
     // Same invoice listed twice (e.g. a statement repeated): keep the first.
     const seen = new Set();
     r.items = r.items.filter((it) => (seen.has(it.invoice) ? (r.notes.push(it.invoice + ' appears more than once; only the first is used.'), false) : seen.add(it.invoice)));
@@ -785,7 +858,7 @@
     if (r) {
       // A scanned remittance's total, or one that doesn't agree with its lines, can be corrected from the paper copy.
       const totalNow = r.checks && r.checks.paidTotal !== null && r.checks.paidTotal !== undefined ? r.checks.paidTotal : null;
-      const editTotal = r.insurer && (r.scanned || !addsUp()) && !state.busy && !state.applied;
+      const editTotal = r.insurer && (r.scanned || r.generic || !addsUp()) && !state.busy && !state.applied;
       const totalPart = editTotal ? ', total paid <span class="upc-rem-fix"><input class="form-control upc-rem-total" data-total value="' + esc(plain(totalNow)) + '" inputmode="decimal" aria-label="Remittance total"> ' +
           '<button type="button" class="btn btn-outline-primary-light" data-act="settotal">Change total</button></span>'
         : totalNow !== null ? ', total paid ' + fmt(totalNow) : '';
@@ -803,7 +876,7 @@
       // A line the reading missed altogether (CH, 13 Nov 2026): added by hand from the paper copy, then checked in
       // Halaxy like any other. Offered on scanned remittances, and on any whose amounts don't add up to its total.
       const short = r.checks && r.checks.paidTotal !== null && r.checks.paidRead !== r.checks.paidTotal;
-      if (r.insurer && (r.scanned || short) && !state.busy && !state.applied) {
+      if (r.insurer && (r.scanned || r.generic || short) && !state.busy && !state.applied) {
         html += '<div class="upc-rem-add upc-gap"><b>A line missing?</b> Add it from the paper copy: ' +
           '<input class="form-control" data-add="inv" placeholder="UPC-37070" aria-label="Invoice number"> ' +
           '<label>paid <input class="form-control" data-add="paid" placeholder="70.00" inputmode="decimal" aria-label="Amount paid"></label> ' +
@@ -824,7 +897,7 @@
         let link = x.invoiceId ? '<a href="' + esc(UPC.base() + '/invoice/' + x.invoiceId) + '" target="_blank" rel="noopener">' + esc(it.invoice) + '</a>' : esc(it.invoice);
         const paidShown = fmt(it.insurerTotal !== undefined && it.insurerTotal !== null ? it.insurerTotal : it.paid);
         let paidCell = paidShown;
-        if (r.scanned && !['done', 'failed'].includes(x.status) && !state.busy) {
+        if ((r.scanned || r.generic) && !['done', 'failed'].includes(x.status) && !state.busy) {
           // Scanned: the invoice number and the amounts can be corrected against the paper copy, then checked again.
           link += '<div class="upc-rem-chg text-muted">Read as ' + esc(it.invoice) + '. Wrong? Correct the number or the amounts, then <span class="upc-rem-fix"><input class="form-control" data-num="' + i + '" value="' + esc(it.invoice) + '" aria-label="Correct invoice number"> <button type="button" class="btn btn-outline-primary-light" data-act="recheck" data-i="' + i + '">Re-Check</button></span></div>';
           paidCell = it.lines && it.lines.length > 1
@@ -952,6 +1025,11 @@
       state.results.push(await matchItem(state.remit.items[i]));
       UPC.ui.run.tick(run);
     }
+    // An insurer the remittance didn't name (general reader): the profile its invoices are billed to, when they agree.
+    if (!state.remit.insurer) {
+      const names = [...new Set(state.results.map((x) => x.funder && x.funder.billToName).filter(Boolean))];
+      if (names.length === 1) state.remit.insurer = names[0];
+    }
     // Attached is what Halaxy shows (CH, 15 Dec 2026): on every invoice already, it is attached, however it was read.
     if (!state.attached && attachable().length && attachable().every((x) => x.onInvoice)) state.attached = true;
     // When the rows were last checked in Halaxy: shown as "As at", and kept with them.
@@ -998,7 +1076,7 @@
   }
   const autoFile = () => {
     const r = state.remit, c = r && r.checks;
-    return !!r && !!r.insurer && !r.scanned && !(c && c.paidTotal !== null && c.paidRead !== c.paidTotal) && attachable().length > 0;
+    return !!r && !!r.insurer && !r.scanned && !r.generic && !(c && c.paidTotal !== null && c.paidRead !== c.paidTotal) && attachable().length > 0;
   };
 
   // A line the reading missed: added by hand, checked in Halaxy, and the totals checked again.

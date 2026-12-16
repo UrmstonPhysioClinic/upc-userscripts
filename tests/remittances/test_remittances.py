@@ -750,6 +750,30 @@ async def main():
         check('Aviva provider statement (scanned): each invoice, its claim, liability and payment, and the total (CH, 16 Dec 2026)',
               got == [('UPC-40041', 4500, 4500, 0, None), ('UPC-40042', 9000, 6500, 2500, 'excess')] and v.get('insurer') == 'Aviva' and v.get('date') == '2026-12-03'
               and (v.get('checks') or {}).get('paidTotal') == 11000 and not v.get('notes'), (got, v.get('insurer'), v.get('date'), v.get('checks'), v.get('notes')))
+        # Layouts no reader knows (CH, 16 Dec 2026: "ad-hoc remittances"): the general reader, from invented words
+        gen = await pg.evaluate("""() => {
+            const W = (lines) => lines.flatMap(([y, cells]) => cells.map(([x, t]) => ({ text: t, x0: x, x1: x + t.length * 5, y0: y, y1: y + 9, page: 1 })));
+            const head = [[40, 'Invoice'], [140, 'Treatment'], [230, 'Amount'], [300, 'Member'], [370, 'Amount']];
+            const head2 = [[40, 'No'], [140, 'date'], [230, 'charged'], [300, 'excess'], [370, 'paid']];
+            const a = upcRemittances.understand(W([[20, [[40, 'Example'], [90, 'Health'], [150, 'Payment'], [200, 'advice']]],
+              [40, [[40, 'Payment'], [85, 'date'], [120, '14/12/2026']]], [55, [[40, 'Payment'], [85, 'reference'], [140, 'PX88812']]],
+              [90, head], [100, head2],
+              [120, [[40, 'UPC-40051'], [140, '01/12/2026'], [230, '60.00'], [300, '0.00'], [370, '60.00']]],
+              [135, [[40, 'UPC-40052'], [140, '03/12/2026'], [230, '80.00'], [300, '20.00'], [370, '60.00']]],
+              [160, [[40, 'Total'], [230, '140.00'], [300, '20.00'], [370, '120.00']]]]));
+            const b = upcRemittances.understand(W([[20, [[40, 'Bupa'], [80, 'payment'], [130, 'summary']]],
+              [60, [[40, 'UPC-40053'], [200, '55.00'], [260, '45.00']]], [80, [[40, 'Total'], [260, '45.00']]]]));
+            const pick = (r) => ({ insurer: r.insurer, generic: !!r.generic, date: r.date, ref: r.reference || null, checks: r.checks, first: (r.notes || [])[0] || '',
+              items: r.items.map((i) => [i.invoice, i.claimed, i.paid, i.patientShare, i.reason]) });
+            return [pick(a), pick(b)];
+        }""")
+        a, b2 = gen
+        check('general reader: an unknown layout read by its column headings (claim, excess, paid), date, reference and total',
+              a['generic'] and a['insurer'] is None and a['date'] == '2026-12-14' and a['ref'] == 'PX88812'
+              and a['items'] == [['UPC-40051', 6000, 6000, 0, None], ['UPC-40052', 8000, 6000, 2000, 'excess']]
+              and a['checks'] == {'paidRead': 12000, 'paidTotal': 12000} and a['first'].startswith('Not a layout Remittances knows'), a)
+        check('general reader: a known insurer\'s new layout with no headings: first amount the claim, last what was paid',
+              b2['generic'] and b2['insurer'] == 'Bupa' and b2['items'] == [['UPC-40053', 5500, 4500, None, 'other']] and b2['checks']['paidTotal'] == 4500, b2)
         prop = await pg.evaluate("""(item) => upcRemittances.proposeLines({ number: 'UPC-40031', lines: [
             { lineId: '1', date: '05-Sep-2026', amount: 5500 }, { lineId: '2', date: '12-Sep-2026', amount: 4500 }, { lineId: '3', date: '19-Sep-2026', amount: 4500 }] }, item, 5500)""", it)
         check('Aviva: changes follow the per-line deductions', [(c['lineId'], c['to']) for c in prop.get('changes', [])] == [('2', 0), ('3', 3500)], prop)
