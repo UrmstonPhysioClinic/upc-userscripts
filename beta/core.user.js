@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.117
+// @version      0.1.118
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.117';
+  const VERSION = '0.1.118';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2535,6 +2535,15 @@
     .upc-native .upc-divider { display: flex; align-items: center; gap: 12px; margin: 32px 0 20px; font-weight: 600; color: var(--vs-text-muted-color, #6c757d); }
     .upc-native .upc-divider::before, .upc-native .upc-divider::after { content: ''; flex: 1; border-top: 2px solid #DCC5F9; }
     .upc-native .upc-page-bar .upc-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .upc-native .upc-page-bar .upc-help-btn { margin-right: 0; padding-right: 0; }
+    .upc-native .upc-page-bar .upc-help-btn .btn { display: inline-block; width: 2rem; height: 2rem; padding: 0; }
+    .upc-dialog .upc-help { line-height: 1.5; }
+    .upc-dialog .upc-help h6 { font-weight: 600; margin: 1.1em 0 .35em; }
+    .upc-dialog .upc-help h6:first-child { margin-top: 0; }
+    .upc-dialog .upc-help p, .upc-dialog .upc-help ul, .upc-dialog .upc-help dl { margin: 0 0 .6em; }
+    .upc-dialog .upc-help ul { padding-left: 1.25em; }
+    .upc-dialog .upc-help dl { display: grid; grid-template-columns: max-content 1fr; gap: .35em 1em; align-items: baseline; }
+    .upc-dialog .upc-help dd { margin: 0; }
     .upc-native .upc-page-bar .btn { margin: 0; }
     .upc-native .upc-page-sub { display: block; min-height: 1.5em; margin: 0 0 16px; }
     .upc-native .upc-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; }
@@ -2772,9 +2781,35 @@
       return w.split('-').map((p) => (/^[a-z]/.test(p) ? p[0].toUpperCase() + p.slice(1) : p)).join('-');
     }).join(' ');
   }
+  // Help for our pages (CH, 16 Dec 2026): a script sets its page's help once (UPC.ui.help.set('Remittances', html)), and
+  // the page's title bar then ends with Halaxy's own help button (div.context-help > a.btn, its question mark in a circle),
+  // which opens it in a pop-up. The help is the one place that says what a page is for, how to use it, how it relates to
+  // other pages and what its colours and labels mean; the page itself stays to names and results.
+  const helpPages = {};
+  const help = {
+    set(title_, html) { helpPages[titleCase(title_)] = html; },
+    has(title_) { return !!helpPages[titleCase(title_)]; },
+    button(title_) {
+      return helpPages[titleCase(title_)] ? '<div class="context-help d-inline-block upc-help-btn"><a class="btn" href="#" role="button" title="Help" aria-label="Help" data-upc-help="' + esc(titleCase(title_)) + '"></a></div>' : '';
+    },
+    open(title_) {
+      const t = titleCase(title_), html = helpPages[t];
+      if (!html) return null;
+      const d = ui.dialog({ title: t + ' Help', key: 'upc-help' });
+      if (!d) return null;
+      d.body.innerHTML = '<div class="upc-help">' + html + '</div>';
+      return d;
+    },
+  };
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('[data-upc-help]');
+    if (!a) return;
+    e.preventDefault();
+    help.open(a.getAttribute('data-upc-help'));
+  }, true);
   const page = {
     bar(title_, actions, sub) {
-      return '<div class="upc-page-bar"><h1>' + esc(titleCase(title_)) + '</h1><div class="upc-page-actions">' + (actions || '') + '</div></div>' +
+      return '<div class="upc-page-bar"><h1>' + esc(titleCase(title_)) + '</h1><div class="upc-page-actions">' + (actions || '') + help.button(title_) + '</div></div>' +
         '<div class="upc-page-sub">' + (sub || '') + '</div>';
     },
     // "Checked at 12:30 on 16-Nov-2026." for the line under the title bar.
@@ -2961,6 +2996,7 @@
     batch,
     toast,
     page,
+    help,
     list,
     // A pop-up that looks like Halaxy's own. Returns { root, body, close, setTitle }. `onClose` runs when
     // it closes; `canClose` (optional) may return false to keep it open (for example while working).
