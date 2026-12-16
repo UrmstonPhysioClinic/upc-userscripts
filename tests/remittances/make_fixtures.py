@@ -150,8 +150,27 @@ def aviva():
     return _scan_pdf(L)
 
 
+
+def aviva_provider():
+    # Aviva's "Provider statement" (CH, 16 Dec 2026), scanned; invented patients and invoices
+    L = [(40, 40, 'UK Health Chilworth House Hampshire Corporate Park', False), (480, 40, 'AVIVA', False),
+         (40, 80, 'Provider statement', False), (40, 110, 'Urmston Physio Clinic', False),
+         (40, 130, 'Provider number', False), (150, 130, '600000001', False),
+         (40, 144, 'Statement date', False), (150, 144, '3 December 2026', False),
+         (40, 170, 'Patient name', False), (215, 170, 'Patient', False), (285, 170, 'Policy', False), (335, 170, 'Claim', False),
+         (385, 170, 'Patient', False), (435, 170, 'Contract', False), (490, 170, 'Amount', False),
+         (215, 180, 'reference', False), (285, 180, 'number', False), (335, 180, 'amount', False),
+         (385, 180, 'liability', False), (435, 180, 'shortfall', False), (490, 180, 'paid', False),
+         (40, 200, 'A PATIENT', False), (215, 200, 'UPC-40041', True), (285, 200, '01111A', True),
+         (335, 200, '45.00', True), (385, 200, '0.00', True), (435, 200, '0.00', True), (490, 200, '45.00', True),
+         (40, 216, 'B PATIENT', False), (215, 216, 'UPC-40042', True), (285, 216, '02222B', True),
+         (335, 216, '90.00', True), (385, 216, '25.00', True), (435, 216, '0.00', True), (490, 216, '65.00', True),
+         (40, 240, 'Total', False), (335, 240, '135.00', True), (385, 240, '25.00', True), (435, 240, '0.00', True), (490, 240, '110.00', True)]
+    return _scan_pdf(L)
+
+
 if __name__ == '__main__':
     import sys, pathlib
     out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '.')
-    for n, f in (('wpa', wpa), ('bupa', bupa), ('axa', axa), ('aviva', aviva)):
+    for n, f in (('wpa', wpa), ('bupa', bupa), ('axa', axa), ('aviva', aviva), ('aviva_provider', aviva_provider)):
         (out / (n + '.pdf')).write_bytes(f())

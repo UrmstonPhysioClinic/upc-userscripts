@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.2
+// @version      0.9.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
-// @description  Reports > Remittances: read an insurer remittance (Bupa, WPA, AXA, Aviva; typed or scanned PDF), match each line to its Halaxy invoice, flag differences, attach it to every matched invoice and file it on the insurer's profile as soon as it is read, list every remittance until it is settled, move excesses to the patient after one confirmation, and apply the insurer's deposit from the bank statement once everything agrees (after confirming). Never adds money itself.
+// @description  Reports > Remittances: read an insurer remittance (Bupa, WPA, AXA, Aviva statement or provider statement; typed or scanned PDF), match each line to its Halaxy invoice, flag differences, attach it to every matched invoice and file it on the insurer's profile as soon as it is read, list every remittance until it is settled, move excesses to the patient after one confirmation, and apply the insurer's deposit from the bank statement once everything agrees (after confirming). Never adds money itself.
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.2';
+  const VERSION = '0.9.3';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -365,6 +365,7 @@
     // Scanned, one statement per invoice (usually a page each): Invoice Number (UPC), then lines with
     // dates of service, Amount Invoiced, Amount Paid, Deduction amount and reason, then totals.
     Aviva(rows, all) {
+      if (/Provider\s+statement/i.test(all)) return READERS.AvivaProvider(rows, all);
       const out = { items: [], totals: { paid: 0 }, notes: [] };
       const pages = [...new Set(rows.map((r) => r.page))];
       let anyTotal = false;
@@ -419,6 +420,30 @@
         });
       });
       if (!anyTotal) delete out.totals.paid;
+      return out;
+    },
+
+    // Aviva's "Provider statement" (seen scanned, CH, 16 Dec 2026), one row per invoice: Patient name, Patient reference
+    // (our invoice number), Policy number, Claim amount, Patient liability, Contract shortfall, Amount paid; then Total.
+    AvivaProvider(rows, all) {
+      const out = { items: [], totals: {}, notes: [] };
+      const sd = all.match(/Statement\s+date\s+(\d{1,2}) (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})\b/i);
+      if (sd) out.date = isoDate(sd[1] + ' ' + sd[2].slice(0, 3) + ' ' + sd[3]);
+      const ref = all.match(/(?:Our|Payment)\s+Ref(?:erence)?:?\s*([A-Z0-9]+)/i);
+      if (ref) out.reference = ref[1];
+      rows.forEach((r) => {
+        const m = moneyIn(r).map((w) => cents(w.text));
+        if (/^Total\b/i.test(r.text)) { if (m.length) out.totals.paid = m[m.length - 1]; return; }
+        const upc = upcIn(r.text);
+        if (!upc) return;
+        if (m.length < 4) { out.notes.push('Could not read the amounts for UPC-' + upc + '.'); return; }
+        const [claimed, liability, shortfall, paid] = m.slice(-4);
+        out.items.push({
+          invoice: 'UPC-' + upc, claimed, paid, patientShare: liability, providerShortfall: shortfall, dates: [], lines: null,
+          reason: liability ? 'excess' : (shortfall ? 'provider' : (paid < claimed ? 'other' : null)),
+          reasonText: liability ? 'Patient liability' : (shortfall ? 'Contract shortfall' : ''),
+        });
+      });
       return out;
     },
   };

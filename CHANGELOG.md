@@ -1,5 +1,8 @@
 # Changelog
 
+## Remittances 0.9.3, 16 Dec 2026 (beta)
+- Remittances reads Aviva's "Provider statement" (CH, 16 Dec 2026): each invoice's claim amount, patient liability, contract shortfall and amount paid, the statement date and the total. It found no invoices on one before.
+
 ## core 0.1.116, 15 Dec 2026 (beta)
 - The browser tab names our pages as Halaxy names its own: "Halaxy - Remittances", "Halaxy - Bank Statement" (CH, 15 Dec 2026). It is held while our page is shown, as Halaxy set its own title again as its page loaded underneath ("Halaxy - Invoices" on Remittances). Halaxy's own title comes back when our page closes.
 

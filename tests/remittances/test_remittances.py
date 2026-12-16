@@ -397,7 +397,7 @@ async def main():
     tmp = HERE / '.fixtures'
     tmp.mkdir(exist_ok=True)
     pdfs = {}
-    for n in ('wpa', 'bupa', 'axa', 'aviva'):
+    for n in ('wpa', 'bupa', 'axa', 'aviva', 'aviva_provider'):
         pdfs[n] = tmp / (n + '.pdf')
         pdfs[n].write_bytes(getattr(make_fixtures, n)())
 
@@ -745,6 +745,11 @@ async def main():
         check('Aviva (scanned): invoice and totals', it.get('invoice') == 'UPC-40031' and it.get('claimed') == 14500 and it.get('paid') == 9000 and it.get('reason') == 'excess', it)
         lines = [(l['date'], l['invoiced'], l['paid'], l['deduction']) for l in it.get('lines', [])]
         check('Aviva: per-line paid and deductions in the right columns', lines == [('2026-09-05', 5500, 5500, None), ('2026-09-12', 4500, 0, 4500), ('2026-09-19', 4500, 3500, 1000)], lines)
+        v = await read('aviva_provider')
+        got = [(i['invoice'], i['claimed'], i['paid'], i['patientShare'], i['reason']) for i in v['items']]
+        check('Aviva provider statement (scanned): each invoice, its claim, liability and payment, and the total (CH, 16 Dec 2026)',
+              got == [('UPC-40041', 4500, 4500, 0, None), ('UPC-40042', 9000, 6500, 2500, 'excess')] and v.get('insurer') == 'Aviva' and v.get('date') == '2026-12-03'
+              and (v.get('checks') or {}).get('paidTotal') == 11000 and not v.get('notes'), (got, v.get('insurer'), v.get('date'), v.get('checks'), v.get('notes')))
         prop = await pg.evaluate("""(item) => upcRemittances.proposeLines({ number: 'UPC-40031', lines: [
             { lineId: '1', date: '05-Sep-2026', amount: 5500 }, { lineId: '2', date: '12-Sep-2026', amount: 4500 }, { lineId: '3', date: '19-Sep-2026', amount: 4500 }] }, item, 5500)""", it)
         check('Aviva: changes follow the per-line deductions', [(c['lineId'], c['to']) for c in prop.get('changes', [])] == [('2', 0), ('3', 3500)], prop)
