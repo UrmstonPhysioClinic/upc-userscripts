@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.17
+// @version      0.4.18
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.4.17';
+  const VERSION = '0.4.18';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -541,6 +541,22 @@
       const z = e.target.closest('[data-zero]');
       if (z) zero(z.dataset.zero, z.dataset.inv);
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Ready to bill', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Insurer patients whose unbilled fees should now be billed to their insurer, and insurer invoices made but not yet sent.</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Due to Bill</dt><dd>Patients to bill now, with the reason: the authorisation is used up, there has been no visit for a while with nothing booked, the oldest unbilled fee is old enough, or the excess timing says so. The thresholds are in Clinic settings &gt; Ready to bill.</dd>",
+      "<dt>Billed, Not Submitted</dt><dd>Insurer invoices that are made but still Active, so not yet marked Issued: submit them on the insurer's portal.</dd>",
+      "<dt>Not Due Yet</dt><dd>Unbilled fees that can wait, with why.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Invoice Funder</b> on a row opens the patient's invoice to bill it: the clinic's Invoice Funder merges the fees and bills the insurer in one go. On a Bupa or AXA invoice, Portal fill then fills the claim on the insurer's portal for you to check and submit.</li>",
+      "<li>A cancelled or did-not-attend fee that shouldn't be billed can be set to £ 0.00 from its row, after confirming.</li>",
+      "<li><b>Check now</b> works the list out again; it is also checked every 2 hours.</li></ul>",
+      "<h6>Related</h6>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>Once the insurer pays, the remittance is read on Remittances and the money comes in on Bank Statements.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Ready to bill', root, MENU_CLS);
     render();
     const r = store.get('result', null);

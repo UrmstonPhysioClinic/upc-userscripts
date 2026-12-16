@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.20
+// @version      0.2.21
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,7 +38,7 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.20';
+  const VERSION = '0.2.21';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
@@ -782,6 +782,18 @@
       const id = e.dataTransfer.getData('text/plain');
       if (id) act('move', [id], Number(d.dataset.day));
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('To do', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Your Halaxy tasks in one place, by when they are due, with a card for each of our lists that has something waiting (Ready to bill, Remittances, Missing details and so on).</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>List</b> groups tasks as Overdue, Today, This week, Later and No date. <b>Week</b> shows them by day: drag a task to another day to move its due date (<b>Previous week</b>, <b>This week</b>, <b>Next week</b> move between weeks).</li>",
+      "<li><b>Done</b> marks a task done at once, with Undo; tick several and press Done for all of them.</li>",
+      "<li>Clicking a task opens Halaxy's own Edit task pop-up; <b>New task</b> opens Halaxy's add task.</li>",
+      "<li>A list's card opens its page.</li></ul>",
+      "<h6>Related</h6>",
+      "<p>Tasks don't show in Halaxy's bell while To do is on: they are here instead. Scripts add tasks only when something goes wrong.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('To do', root, MENU_CLS);
     render();
     refresh(false, true);

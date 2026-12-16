@@ -981,8 +981,10 @@ async def main():
         await until(pg, row + " && " + row + ".querySelector('[data-act=hold]')", timeout=60)
         txt = await pg.evaluate(row + ".cells[5].innerText.replace(/\\s+/g, ' ')")
         check('a moved excess still unpaid: Patient owes excess, with Hold excess', txt == 'Patient owes excess UPC-30005', txt)
-        key = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-key tr')].map(r => r.cells[0].innerText.trim())")
-        check('a key of every status under the lists (CH, 16 Dec 2026)', key == ['Not attached', 'Excess to move', 'Needs checking', 'Deposit to apply', 'Payment overdue', 'Not in the bank',
+        await pg.evaluate("document.querySelector('[data-upc-remittances] .upc-page-bar [data-upc-help]').click()")
+        key = await pg.evaluate("[...[...document.querySelectorAll('[data-upc-dialog=\"upc-help\"] .upc-help dl')].pop().querySelectorAll('dt')].map(d => d.innerText.trim())")
+        await pg.evaluate("document.querySelector('[data-upc-dialog=\"upc-help\"] [data-upc-close]').click()")
+        check('a key of every status in the page\'s help (CH, 16 Dec 2026)', key == ['Not attached', 'Excess to move', 'Needs checking', 'Deposit to apply', 'Payment overdue', 'Not in the bank',
               'Patient owes excess', 'Excess held', 'Settled', 'Not checked yet'], key)
         await pg.click(".upc-rem-list [data-act=hold][data-pid='205']")
         await until(pg, row + " && " + row + ".querySelector('[data-act=back]') && !!document.querySelector('.upc-toast')", timeout=30)

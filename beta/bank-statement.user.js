@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.1
+// @version      0.6.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.6.1';
+  const VERSION = '0.6.2';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -1111,6 +1111,21 @@
       const p = e.target.dataset && e.target.dataset.pick;
       if (p && state.results) { const [k, j] = p.split(':').map(Number); state.results[k].pick = j; render(); }
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Bank statement', [
+      "<h6>What This Page Is For</h6>",
+      "<p>The only place insurer money enters Halaxy. Upload a Starling statement PDF and each insurer payment on it is recorded as a deposit on the insurer's profile, dated the day it reached the bank.</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Upload statement</b> (top right): choose the PDF. It is read on this PC and never uploaded anywhere. The running balance is checked, and so is whether the statement, or part of it, was read before.</li>",
+      "<li>Each insurer payment shows what it matches: already in Halaxy, a deposit already added, or the unpaid insurer invoices it pays.</li>",
+      "<li><b>Record</b> on a row, or the button that records them all, adds the deposits after confirming. A deposit is applied to its invoices straight away only when a remittance already names them and the amounts agree; otherwise it waits for that remittance on Remittances.</li>",
+      "<li>Payments dated before 1 November 2026 are never in Record all: check each one, then record it on its own.</li></ul>",
+      "<h6>Statements Read</h6>",
+      "<p>Every statement read, newest first. <b>View</b> shows its insurer payments as they were left, under its row, with Check now. <b>Delete</b> takes it off the list only: deposits and payments stay, and reading it again brings it back.</p>",
+      "<h6>Related</h6>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>A deposit still waiting for its remittance 10 days after the bank date shows \"No remittance yet\" and is counted on the menu.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Bank statement', root, MENU_CLS);
     render();
     loadList();

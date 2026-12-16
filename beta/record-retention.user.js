@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Record retention (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.6
+// @version      0.1.7
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
@@ -42,7 +42,7 @@
   if (window.__hxRecordRetention) return;
   window.__hxRecordRetention = true;
 
-  const VERSION = '0.1.6';
+  const VERSION = '0.1.7';
   const ROUTE = 'upc-record-retention';
   const MENU_CLS = 'upc-rr8-menu';
   const FRESH = 7 * 24 * 3600e3;
@@ -385,6 +385,16 @@
     });
     const r = store.get('result', null);
     ((r && r.gone) || []).forEach((id) => { if (!done.has(id)) done.set(id, 'ok'); });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Record retention', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Patients whose records are past the time the clinic keeps them, to set to Deleted. A record is kept 8 years after the last appointment (or after it was made, if never seen); a child's record not before their 25th birthday (26th if they were 17 at the last appointment).</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Due</dt><dd>Past the rule: ready to set to Deleted. This is the count on the menu and on To do.</dd><dt>No Date of Birth</dt><dd>Can't be worked out without one: check the record.</dd><dt>Deceased</dt><dd>For you to decide.</dd><dt>No Appointments</dt><dd>Records made but never seen.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<ul><li>Tick patients and press <b>Set to Deleted</b>, or <b>Set all to Deleted</b> for a card, after confirming. They go to Halaxy in batches; each row then shows Deleted or Not changed.</li>",
+      "<li>The list is checked about once a week by one PC for the clinic, and with <b>Check now</b>.</li></ul>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Record retention', root, MENU_CLS);
     render();
     // Read again when this PC's list is over a week old, or another PC has checked or set records to Deleted since.

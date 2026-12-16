@@ -1,5 +1,8 @@
 # Changelog
 
+## Help on every page, 16 Dec 2026 (Appointment recorder 0.4.15, Bank statement 0.6.2, Cards on file 0.1.5, Dictation 0.2.5, Insurer payments due 0.1.15, Missing details 0.2.12, Open-ended recalls 0.4.12, Patient forms 0.1.15, Ready to bill 0.4.18, Record retention 0.1.7, Remittances 0.9.6, Review requests 0.5.22, To do 0.2.21, Unpaid private invoices 0.3.2)
+- Every page of ours has its help (core's UPC.ui.help, Halaxy's help button at the right of the title bar): what the page is for, its cards, how to use it, and how it relates to the other pages. Remittances' status key moved from the bottom of the page into its help.
+
 ## Core 0.1.117, Script settings 0.3.3, 16 Dec 2026
 - Help on our pages (CH): a page whose script sets its help (`UPC.ui.help.set(title, html)`) gets Halaxy's own help button (question mark in a circle) at the right of its title bar; it opens the help in a pop-up. Script settings has its help; the other pages follow in their own chats.
 
