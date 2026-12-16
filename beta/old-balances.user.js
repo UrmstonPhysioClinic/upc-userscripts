@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Unpaid private invoices (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.1
+// @version      0.3.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
@@ -34,7 +34,7 @@
   if (window.__hxOldBalances) return;
   window.__hxOldBalances = true;
 
-  const VERSION = '0.3.1';
+  const VERSION = '0.3.2';
   const ROUTE = 'upc-old-balances';
   const MENU_CLS = 'upc-ob-menu';
   const DAY = 864e5;
@@ -217,6 +217,19 @@
       const k = e.target.closest('[data-a=bulk]');
       if (k) writeOffTicked(k.dataset.list);
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Unpaid Private Invoices', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Every unpaid invoice billed to a patient, oldest first, grouped by age, to chase or write off. Insurer invoices appear only once they are over 6 years old.</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Over 6 Years</dt><dd>Too old to recover: write them off.</dd><dt>Over 4 Weeks</dt><dd>Overdue: chase the patient.</dd><dt>Between 1 and 4 Weeks</dt><dd>Recently due.</dd><dt>This Week</dt><dd>Billed in the last week.</dd><dt>Insurers Over 6 Years</dt><dd>Insurer invoices too old to recover.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Write off</b> on a row sets that invoice to Write-off, after confirming. Tick several rows to write them off together; they are done one at a time, and you can carry on meanwhile.</li>",
+      "<li><b>Check now</b> reads the list again (it is kept for an hour).</li></ul>",
+      "<h6>Related</h6>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>An excess the insurer left the patient to pay is billed from Remittances and shows here until it is paid.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Unpaid Private Invoices', root, MENU_CLS);
     render();
     const r = store.get('result', null);

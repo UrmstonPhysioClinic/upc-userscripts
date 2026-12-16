@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Insurer payments due (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.14
+// @version      0.1.15
 // @upc-was      funder-chaser.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/insurer-payments-due.user.js
@@ -31,7 +31,7 @@
   if (window.__hxFunderChaser) return;
   window.__hxFunderChaser = true;
 
-  const VERSION = '0.1.14';
+  const VERSION = '0.1.15';
   const ROUTE = 'upc-funder-chaser';
   const MENU_CLS = 'upc-fc-menu';
   const ALLOWED = () => rule('insurerPayments.people', ['Carl Healy']);
@@ -208,6 +208,18 @@
     root.className = 'upc-native';
     root.setAttribute('data-upc-funder-chaser', '');
     root.addEventListener('click', (e) => { if (e.target.closest('[data-a=refresh]')) run(); });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Insurer payments due', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Insurer invoices marked Issued that still aren't paid a while after their invoice date (30 days unless changed in Clinic settings), oldest first, to chase with the insurer.</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li>Each row is one invoice, with every fee on it counted. Active invoices (not submitted yet) show greyed: they are on Ready to bill under Billed, Not Submitted.</li>",
+      "<li>Open the invoice to check it, then chase the insurer. Nothing on this page changes Halaxy.</li>",
+      "<li>The list is worked out by one PC for the clinic, twice a day, and shared, so every PC shows the same.</li></ul>",
+      "<h6>Related</h6>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>An invoice leaves this list once the insurer's payment is applied (Bank Statements and Remittances).</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Insurer payments due', root, MENU_CLS);
     render();
     const r = store.get('result', null);

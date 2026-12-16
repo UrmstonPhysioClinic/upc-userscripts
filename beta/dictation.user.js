@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Dictation (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.4
+// @version      0.2.5
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/dictation.user.js
@@ -47,7 +47,7 @@
   if (window.__hxDictation) return;
   window.__hxDictation = true;
 
-  const VERSION = '0.2.4';
+  const VERSION = '0.2.5';
   const ROUTE = 'upc-dictation';
   const MENU_CLS = 'upc-dict-menu';
   const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -827,6 +827,15 @@ self.onmessage = async (e) => {
     page.root.addEventListener('keyup', onKeyUp);
     page.root.addEventListener('pointerdown', onPointer);
     window.addEventListener('pointerup', onPointer);
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Dictation Test', [
+      "<h6>What This Page Is For</h6>",
+      "<p>A place to try and compare the speech models dictation uses. In a clinical note, hold the ` key and speak: the model, running on this PC, types the words where you held it while you carry on typing.</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Model</b>: choose one and press <b>Load model</b> (the first load downloads it to this PC).</li>",
+      "<li><b>Test Phrases</b>: <b>Start test</b> takes you through phrases in the clinic's own words, to say aloud; <b>Results</b> and <b>Scores</b> compare how each model did.</li>",
+      "<li><b>Try It</b>: speak freely to see how it does.</li></ul>",
+    ].join(''));
     page.unmount = U().ui.mountPage('Dictation Test', page.root, MENU_CLS);
     build();
     render();

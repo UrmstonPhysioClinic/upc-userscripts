@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Cards on file (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.4
+// @version      0.1.5
 // @upc-was      stored-cards.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/cards-on-file.user.js
@@ -34,7 +34,7 @@
   if (window.__hxStoredCards) return;
   window.__hxStoredCards = true;
 
-  const VERSION = '0.1.4';
+  const VERSION = '0.1.5';
   const ROUTE = 'upc-cards-on-file';
   const MENU_CLS = 'upc-sc-menu';
   const DAY = 864e5;
@@ -233,6 +233,14 @@
       if (e.target.closest('[data-a=refresh]')) run();
       if (e.target.closest('[data-a=bulk]')) removeTicked();
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Cards on file', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Payment cards saved on patients who no longer need one: nothing booked, nothing owed (by them or their insurer), and no appointment for a few weeks (Clinic settings &gt; Cards on file). Removing them keeps card details only where they are needed.</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li>Tick cards and press <b>Remove</b>, after confirming; they are removed one at a time and each row shows the result. The same card saved twice shows twice: tick both.</li>",
+      "<li><b>Check now</b> works the list out again.</li></ul>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Cards on file', root, MENU_CLS);
     render();
     const r = store.get('result', null);
