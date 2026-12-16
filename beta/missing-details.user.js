@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Missing details (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.11
+// @version      0.2.12
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
@@ -44,7 +44,7 @@
   if (window.__hxMissingDetails) return;
   window.__hxMissingDetails = true;
 
-  const VERSION = '0.2.11';
+  const VERSION = '0.2.12';
   const ROUTE = 'upc-missing-details';
   const MENU_CLS = 'upc-md-menu';
   const ADMINS = () => rule('missingDetails.people', ['Carl Healy', 'Wendy Pritchard']);   // who sees the page (CH, 15 Nov 2026: CH and WP)
@@ -375,6 +375,17 @@
     root.className = 'upc-native';
     root.setAttribute('data-upc-missing-details', '');
     root.addEventListener('click', (e) => { if (e.target.closest('[data-a=refresh]')) { U().calendar.forget(); store.set('result', null); run(); } });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Missing details', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Patients missing details Halaxy needs: first and last name, date of birth, address or a phone number. Everyone also sees a banner on that patient's pages, and a marker on their appointments in the calendar, until the details are saved.</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Ongoing Patients</dt><dd>Booked soon or seen recently (Clinic settings &gt; Missing details) and missing something: fix these first.</dd><dt>Not Seen Yet</dt><dd>New patients before their first visit.</dd><dt>No Email Address</dt><dd>Can't be sent forms or reminders.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<p>Open the patient, add the missing details and save: they leave the list on the next check. Nothing on this page changes Halaxy.</p>",
+      "<h6>Related</h6>",
+      "<p>Patient forms can't send to patients without an email address.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Missing details', root, MENU_CLS);
     render();
     const r = store.get('result', null);

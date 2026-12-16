@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Open-ended recalls (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.11
+// @version      0.4.12
 // @upc-was      check-ins.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/open-ended-patients.user.js
@@ -41,7 +41,7 @@
   if (window.__hxCheckIns) return;
   window.__hxCheckIns = true;
 
-  const VERSION = '0.4.11';
+  const VERSION = '0.4.12';
   const ROUTE = 'upc-check-ins';
   const MENU_CLS = 'upc-ci-menu';
   const ALLOWED = () => rule('openEnded.people', ['Carl Healy']);
@@ -493,6 +493,18 @@
       const u = e.target.closest('[data-a=undo]');
       if (u) undo(u.dataset.id);
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Open-ended recalls', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Patients whose last note left treatment open (\"book again if needed\", \"open return\" and the like), last seen a few weeks to a few months ago (Clinic settings &gt; Open-ended recalls), with nothing booked: a gentle recall may bring them back.</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Open-ended</dt><dd>Left open in the last note.</dd><dt>Cancelled, Not Rebooked</dt><dd>Cancelled their last appointment and haven't booked again.</dd><dt>Recalled</dt><dd>Sent the recall this episode.</dd><dt>Not Recalled</dt><dd>Marked <b>Don't send</b>.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Send recall</b> schedules the \"Recall - Open-ended\" email, after confirming; each patient gets it once per episode of treatment. <b>Don't send</b> leaves a patient out, with Undo.</li>",
+      "<li>A patient leaves the list once they book or the time window passes.</li></ul>",
+      "<h6>Related</h6>",
+      "<p>Review requests lists patients who finished with a good outcome; Patient statuses discharges patients with nothing booked after 6 weeks.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Open-ended recalls', root, MENU_CLS);
     render();
     const r = store.get('result', null);

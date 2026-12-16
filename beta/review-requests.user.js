@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Review requests (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.21
+// @version      0.5.22
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/review-requests.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/review-requests.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReviewRequests) return;
   window.__hxReviewRequests = true;
 
-  const VERSION = '0.5.21';
+  const VERSION = '0.5.22';
   const ROUTE = 'upc-review-requests';
   const MENU_CLS = 'upc-rr-menu';
   const ALLOWED = () => rule('reviewRequests.people', ['Carl Healy']);   // CH, 10 Nov 2026: just me for now
@@ -569,6 +569,19 @@
       const u = e.target.closest('[data-undo]');
       if (u) undoSkip(u.dataset.undo);
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Review requests', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Patients who have finished treatment with a good outcome, found in their notes, Progress Update form or Feedback Request survey, ready to be asked for a review.</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Good Outcome</dt><dd>Clearly finished and happy: ready to ask.</dd><dt>Worth a Look</dt><dd>Probably finished well, but something needs checking (shown in red, such as a score against it).</dd><dt>Asked</dt><dd>Sent the Review Request.</dd><dt>Not Asked</dt><dd>Marked not to ask this time.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Check first</b> links open the notes the decision is based on.</li>",
+      "<li><b>Send review request</b> adds the Review Request follow-up, sent at the time set in Clinic settings, after confirming. <b>Don't ask this time</b> marks the patient \"No review request\".</li>",
+      "<li>Patients are listed once there has been no visit for a while, and drop off after a few weeks; under-16s are left out (Clinic settings &gt; Review requests).</li></ul>",
+      "<h6>Related</h6>",
+      "<p>Feedback alerts turns survey answers that need a look into tasks; Open-ended recalls lists patients who may want to come back.</p>",
+    ].join(''));
     state.unmount = U().ui.mountPage('Review requests', root, MENU_CLS);
     render();
     const r = store.get('result', null);

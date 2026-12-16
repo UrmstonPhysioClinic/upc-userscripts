@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.6
+// @version      0.9.7
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.6';
+  const VERSION = '0.9.7';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -1765,9 +1765,10 @@
     return '<div class="upc-rem-list">' + card('Needs Action', mine.length, '', table('remit-mine', mine)) + card('In Progress', waiting.length, '', table('remit-waiting', waiting)) +
       (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
   }
-  // The page's help (CH, 16 Dec 2026: Halaxy's help button; the key of statuses lives here, not on the page).
-  function helpHtml() {
-    const key = [
+  // What each status means (CH, 16 Dec 2026: "a key of all the possible statuses"), in the page's help pop-up since
+  // the same day (core's UPC.ui.help), not at the bottom of the page.
+  function keyDl() {
+    const rows = [
       ['file', 'Read from a scan, or from a layout Remittances doesn\'t know. Check it against the paper copy, then attach it to its invoices.'],
       ['move', 'The insurer paid less than billed. Move the difference to the patient.'],
       ['check', 'An invoice on the remittance doesn\'t match Halaxy.'],
@@ -1778,18 +1779,7 @@
       ['held', 'The patient\'s excess is on hold while they sort it out with the insurer.'],
       ['settled', 'The insurer\'s invoices and the patients\' excesses are all paid.'],
     ].map(([k, t]) => [STATUS[k], t]).concat([[NOT_YET, 'Not checked in Halaxy since it was read. Check now checks it.']]);
-    return [
-      '<h6>What This Page Is For</h6>',
-      '<p>Every insurer remittance read, from upload until the insurer\'s money and any patient excesses are all paid.</p>',
-      '<h6>How to Use It</h6>',
-      '<ul><li><b>Upload remittance</b> reads a remittance PDF (typed or scanned) and matches each line to its invoice in Halaxy.</li>',
-      '<li><b>View</b> opens a remittance under its row, where you can move excesses to patients, apply the insurer\'s payment and correct what was read. <b>Delete</b> takes it off the list; nothing in Halaxy changes.</li>',
-      '<li><b>Needs Action</b> lists what you can do something about now, <b>In Progress</b> what is waiting on someone else, and <b>Settled</b> the last 90 days.</li></ul>',
-      '<h6>Related</h6>',
-      '<p><b>Bank Statements</b> records insurer payments as deposits, which this page applies to the invoices.</p>',
-      '<h6>Statuses</h6>',
-      '<dl>' + key.map(([st, t]) => '<dt>' + UPC.ui.page.pill(st[0], st[1]) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>',
-    ].join('');
+    return '<dl>' + rows.map(([st, t]) => '<dt>' + UPC.ui.page.pill(st[0], st[1]) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>';
   }
 
   // Held excess (CH, 7 Dec 2026). Per patient invoice an excess went to, while it is unpaid: Hold Excess (anyone; it can
@@ -2151,7 +2141,23 @@
     sh = root;
     bind();
     render();
-    if (UPC.ui.help) UPC.ui.help.set('Remittances', helpHtml());
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (UPC.ui.help) UPC.ui.help.set('Remittances', ([
+      "<h6>What This Page Is For</h6>",
+      "<p>Every insurer remittance (Bupa, WPA, AXA, Aviva), from reading it to the moment everything it pays is settled: matched to its invoices, excesses moved to patients, and the insurer's payment applied once it is in the bank.</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li><b>Upload remittance</b> (top right): choose the PDF, typed or scanned. Each line is matched to its invoice and differences are flagged; invoice numbers, amounts and the total can be corrected, and a missing line added, by hand.</li>",
+      "<li>A typed remittance that adds up is attached to its invoices and filed on the insurer's profile at once. A scanned one, or one that doesn't add up, is filed on the profile and waits for <b>Attach</b> after you check it against the paper copy.</li>",
+      "<li>The button under a remittance shows its next step: <b>Apply excess fixes</b> moves what the insurer didn't pay to the patient (and adds a task to bill them); <b>Attach remittance</b> attaches a checked one to its invoices; <b>Apply payment</b> applies the insurer's deposit, recorded on Bank Statements, once it matches the remittance total. Each asks first. <b>Retry</b> checks every invoice again after anything fails.</li>",
+      "<li><b>Hold excess</b> pauses an excess the patient is sorting out with the insurer; <b>Release</b> or <b>Move back</b> follow.</li>",
+      "<li>On the list, <b>View</b> shows a remittance again as read, under its row; <b>Open PDF</b> opens the copy on the insurer's profile; <b>Delete</b> takes it off the list only (nothing in Halaxy changes).</li></ul>",
+      "<h6>The List</h6>",
+      "<dl><dt>Needs Action</dt><dd>Something for you to do now; this is the count on the menu and on To do.</dd><dt>In Progress</dt><dd>Waiting for money or for the patient.</dd><dt>Settled</dt><dd>Everything paid, for 90 days.</dd></dl>",
+      "<h6>Status Key</h6>",
+      "{KEY}",
+      "<h6>Related</h6>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+    ].join('')).replace('{KEY}', keyDl()));
     state.unmount = UPC.ui.mountPage('Remittances', root, MENU_CLS);
     // The list as every PC sees it, checked again when the last check is over 10 minutes old.
     freshReg(60e3).catch(() => {}).then(() => {

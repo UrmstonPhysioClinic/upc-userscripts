@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Patient forms (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.14
+// @version      0.1.15
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
@@ -52,7 +52,7 @@
   if (window.__hxPatientForms) return;
   window.__hxPatientForms = true;
 
-  const VERSION = '0.1.14';
+  const VERSION = '0.1.15';
   // Sending and reminders held (0.1.1): 0.1.0 read the form history as a table, but Halaxy lays it out in divs (live,
   // 17 Nov 2026), so it saw no forms and sent Progress Updates the campaign had already sent. 0.1.2 reads the divs and
   // stops if any sent form can't be read. While held, Check now works out what would happen (reads only).
@@ -563,6 +563,18 @@
       if (b.dataset.a === 'refresh') check();
       if (b.dataset.a === 'skip') { b.disabled = true; try { await shared().write({ ['a.' + b.dataset.id]: 'skip' }); } catch (x) { error = x.message || String(x); } render(); }
     });
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Patient forms', [
+      "<h6>What This Page Is For</h6>",
+      "<p>Today's and tomorrow's appointments and their pre-appointment forms. Halaxy's early-morning campaigns send most forms; this script sends the right form to bookings they miss (Initial Assessment by insurer, Progress Update, or the Follow-up Form before the last funded appointment) and an evening reminder for any form not filled in.</p>",
+      "<h6>How to Use It</h6>",
+      "<ul><li>The Form column shows what was sent and when, or what will be: Scheduled, Sent, Filled in, Waiting for a fee, No email address, No form for this fee.</li>",
+      "<li>The Reminder column shows the evening reminder: scheduled, cancelled once the form is filled in, or none.</li>",
+      "<li><b>Don't send</b> stops a form for that appointment. <b>Check now</b> looks again straight away.</li>",
+      "<li>Which bookings get forms, and the send and reminder times, are in Clinic settings &gt; Patient forms.</li></ul>",
+      "<h6>Related</h6>",
+      "<p>Missing details lists patients with no email address.</p>",
+    ].join(''));
     unmount = U().ui.mountPage('Patient forms', root, MENU_CLS);
     render();
     const last = store().get('last', null);

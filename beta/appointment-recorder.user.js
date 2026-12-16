@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.14
+// @version      0.4.15
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.14';
+  const VERSION = '0.4.15';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -2178,6 +2178,15 @@
     page.root = document.createElement('div');
     page.root.className = 'upc-native';
     page.root.addEventListener('click', onPageClick);
+    // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
+    if (U().ui.help) U().ui.help.set('Recordings', [
+      "<h6>What This Page Is For</h6>",
+      "<p>The sessions recorded with <b>Start appointment</b> on a clinical note. Recordings are saved on the PC that made them, every few seconds, and a copy goes to Halaxy for 2 days so another PC can pick it up.</p>",
+      "<h6>The Cards</h6>",
+      "<dl><dt>Recordings on This PC</dt><dd>Each with the patient, practitioner, length, its note, whether its copy is in Halaxy, Heidi, and until when it is kept.</dd><dt>In Halaxy From Other PCs</dt><dd>Copies made on other PCs in the last 2 days.</dd></dl>",
+      "<h6>How to Use It</h6>",
+      "<p>From a recording's row: open its note, <b>Download</b> it, <b>Send to Heidi</b>, or <b>Delete</b> it. Recordings are kept 14 days, then deleted.</p>",
+    ].join(''));
     page.unmount = U().ui.mountPage('Recordings', page.root, MENU_CLS);
     renderPage();
     loadRecs().then(renderPage);
