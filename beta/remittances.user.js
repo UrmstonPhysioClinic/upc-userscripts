@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.4
+// @version      0.9.5
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.4';
+  const VERSION = '0.9.5';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -824,6 +824,7 @@
     .upc-rem .upc-rem-runlog { padding-left: 20px; margin: 0; font-size: .9em; }
     .upc-rem .upc-rem-pdf { margin-left: 8px; }
     .upc-rem .upc-rem-acts .btn { margin: 0 6px 6px 0; }
+    .upc-rem .upc-rem-key-pill { width: 1%; white-space: nowrap; }
     .upc-rem .upc-rem-detail-bar { float: right; margin-left: 12px; }
     .upc-rem .upc-rem-detail-bar .btn { margin-left: 6px; }
     .upc-rem .upc-rem-sub { font-size: 1rem; font-weight: 600; margin: 16px 0 8px; }
@@ -1651,13 +1652,20 @@
   }
 
   // Where each remittance still open stands. Shared, so every PC shows it without checking again.
-  let refreshing = null;
+  // Asked for while a check is running (a remittance just read, CH, 16 Dec 2026: it stayed "Not checked yet"), another
+  // check follows it, so what was added meanwhile is included. Skipped while Halaxy asked us to wait: tried again after.
+  let refreshing = null, again = false;
   function refresh() {
-    if (!refreshing) refreshing = checkAll().finally(() => { refreshing = null; });
+    if (refreshing) { again = true; return refreshing; }
+    refreshing = checkAll().finally(() => {
+      refreshing = null;
+      if (again) { again = false; refresh().catch(() => {}); }
+    });
     return refreshing;
   }
   async function checkAll() {
-    if (UPC.http.pausedFor() > 0) return;
+    const wait = UPC.http.pausedFor();
+    if (wait > 0) { setTimeout(() => refresh().catch(() => {}), wait + 1000); return; }
     view.checking = true; view.error = '';
     if (state.unmount && !state.busy) render();
     try {
@@ -1720,9 +1728,10 @@
   // for whoever may apply them. The rest is waiting.
   const myCodes = () => [].concat(canMove() ? ['file', 'move', 'check'] : [], canApply() ? ['deposit', 'late'] : []);
   const forMe = (r) => { const c = myCodes(); return Object.values(r.items).filter((x) => !x.settled && x.state && c.includes(x.state.code)); };
+  const NOT_YET = ['Not checked yet', 'wait'];
   const STATUS = { file: ['Not attached', 'warn'], move: ['Excess to move', 'warn'], check: ['Needs checking', 'err'], deposit: ['Deposit to apply', 'info'], late: ['Payment overdue', 'warn'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
   function rowHtml(x) {
-    const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : ['Not checked', 'wait'];
+    const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : NOT_YET;
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
     const hist = (x.hist || []).map((h) => esc(UPC.dayLabel(h[0]) + ' ' + h[2] + (h[1] && h[1] !== 'UPC scripts' ? ' by ' + h[1] : ''))).join('<br>');
     return '<tr data-upc-id="' + esc(x.key) + '"' + (x.key === state.key && state.remit ? ' class="upc-row-open"' : '') + '><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
@@ -1743,7 +1752,23 @@
       rows.map(withDetail).join('') + '</tbody></table></div>';
     const card = UPC.ui.page.card;
     return '<div class="upc-rem-list">' + card('Needs Action', mine.length, '', table('remit-mine', mine)) + card('In Progress', waiting.length, '', table('remit-waiting', waiting)) +
-      (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
+      (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>' + keyHtml();
+  }
+  // What each status means (CH, 16 Dec 2026: "a key of all the possible statuses at the bottom of the page").
+  function keyHtml() {
+    const rows = [
+      ['file', 'Read from a scan, or from a layout Remittances doesn\'t know. Check it against the paper copy, then attach it to its invoices.'],
+      ['move', 'The insurer paid less than billed. Move the difference to the patient.'],
+      ['check', 'An invoice on the remittance doesn\'t match Halaxy.'],
+      ['deposit', 'The payment is on the insurer\'s profile. Apply it to the invoices.'],
+      ['late', 'Not in the bank ' + LINGER_DAYS() + ' days after the payment date.'],
+      ['bank', 'Waiting for the payment to reach the bank.'],
+      ['patient', 'The insurer has paid. The patient\'s excess is unpaid.'],
+      ['held', 'The patient\'s excess is on hold while they sort it out with the insurer.'],
+      ['settled', 'The insurer\'s invoices and the patients\' excesses are all paid.'],
+    ].map(([k, t]) => [STATUS[k], t]).concat([[NOT_YET, 'Not checked in Halaxy since it was read. Check now checks it.']]);
+    return '<div class="card upc-rem-key"><div class="card-header"><h2>Status Key</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0"><tbody>' +
+      rows.map(([st, t]) => '<tr><td class="upc-rem-key-pill">' + UPC.ui.page.pill(st[0], st[1]) + '</td><td>' + esc(t) + '</td></tr>').join('') + '</tbody></table></div></div>';
   }
 
   // Held excess (CH, 7 Dec 2026). Per patient invoice an excess went to, while it is unpaid: Hold Excess (anyone; it can
@@ -1754,7 +1779,7 @@
     return x.state.pats.map((p) => {
       const k = ' data-key="' + esc(x.key) + '" data-pid="' + esc(p.id) + '"';
       if (view.backing === x.key + '|' + p.id) return UPC.ui.run.inline('Moving back...');
-      if (!heldOf(x, p.id)) return '<button type="button" class="btn btn-outline-primary-light" data-act="hold"' + k + '>Hold Excess' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>';
+      if (!heldOf(x, p.id)) return '<button type="button" class="btn btn-outline-primary-light" data-act="hold"' + k + '>Hold excess' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>';
       return '<button type="button" class="btn btn-outline-primary-light" data-act="release"' + k + '>Release' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' +
         (canMove() ? '<button type="button" class="btn btn-outline-primary" data-act="back"' + k + '>Move back' + (x.state.pats.length > 1 ? ' ' + esc(p.n) : '') + '</button>' : '');
     }).join('');

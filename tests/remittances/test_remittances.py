@@ -980,7 +980,10 @@ async def main():
         row = "[...document.querySelectorAll('.upc-rem-list table[data-upc-list] > tbody > tr:not([data-upc-detail])')].find(r => r.innerText.includes('UPC-40005'))"
         await until(pg, row + " && " + row + ".querySelector('[data-act=hold]')", timeout=60)
         txt = await pg.evaluate(row + ".cells[5].innerText.replace(/\\s+/g, ' ')")
-        check('a moved excess still unpaid: Patient owes excess, with Hold Excess', txt == 'Patient owes excess UPC-30005', txt)
+        check('a moved excess still unpaid: Patient owes excess, with Hold excess', txt == 'Patient owes excess UPC-30005', txt)
+        key = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-key tr')].map(r => r.cells[0].innerText.trim())")
+        check('a key of every status under the lists (CH, 16 Dec 2026)', key == ['Not attached', 'Excess to move', 'Needs checking', 'Deposit to apply', 'Payment overdue', 'Not in the bank',
+              'Patient owes excess', 'Excess held', 'Settled', 'Not checked yet'], key)
         await pg.click(".upc-rem-list [data-act=hold][data-pid='205']")
         await until(pg, row + " && " + row + ".querySelector('[data-act=back]') && !!document.querySelector('.upc-toast')", timeout=30)
         got = await pg.evaluate("[" + row + ".cells[5].innerText.replace(/\\s+/g, ' '), " + row + ".cells[6].innerText, document.querySelector('.upc-toast').innerText, [..." + row + ".querySelectorAll('button')].map(b => b.textContent)]")
