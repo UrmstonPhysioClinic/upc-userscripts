@@ -471,6 +471,15 @@ async def main():
         await other.goto('https://eu.halaxy.com/a/pr/555/patient/9002/clinical/category/note/id/7002')
         await until(other, "!!document.querySelector('.upc-rec-strip') && /Another appointment/.test(document.querySelector('.upc-rec-strip').textContent)")
         check('another note\'s page: says another appointment is being recorded, with Show Recorder', await other.evaluate("!document.querySelector('.upc-rec-strip [data-a=start]') && !!document.querySelector('.upc-rec-strip [data-a=show]')"))
+        # Another patient's note opened while a recording runs on (CH, 16 Dec 2026): asked at once.
+        await until(other, "!!document.querySelector('[data-upc-dialog=upc-rec-takeover]')")
+        tk = await other.evaluate("(() => { const d = document.querySelector('[data-upc-dialog=upc-rec-takeover]'); return [d.textContent, [...d.querySelectorAll('button')].map((b) => b.textContent.trim()), !!d.querySelector('input.upc-rec-cut')]; })()")
+        check('... another patient\'s note: "Still Recording" asked at once, with the time to move from, "Leave it running" and "Finish previous and start this"',
+              'Still Recording' in tk[0] and 'Patient 9001 has been recording since' in tk[0] and 'Leave it running' in tk[1] and 'Finish previous and start this' in tk[1] and tk[2], tk)
+        await other.click('[data-upc-dialog=upc-rec-takeover] [data-upc-close].btn')
+        await idle(other, 1500)
+        tk2 = await other.evaluate("[!!document.querySelector('[data-upc-dialog=upc-rec-takeover]'), !!document.querySelector('.upc-rec-strip [data-a=takeover]'), /Patient 9001, since/.test(document.querySelector('.upc-rec-strip').textContent)]")
+        check('Leave it running: not asked again on that note; the strip names the recording and keeps Finish previous and start this', tk2 == [False, True, True], tk2)
         # Two more Halaxy tabs stay open, as on the PCs: every tab hears "finished" at once (CH, 25 Nov 2026: copies attached twice)
         await other.goto('https://eu.halaxy.com/a/pr/555/patient/')
         third = await ctx.new_page()
@@ -796,6 +805,22 @@ async def main():
         await idle(pc2, 25000)
         check('... and no more checks once it has closed', await pc2.evaluate("__mic.calls.length") == c1)
 
+        # ---- Finish previous and start this, on that PC (CH, 16 Dec 2026)
+        await pc2.goto('https://eu.halaxy.com/a/pr/555/patient/9005/clinical/category/note/id/7005')
+        await until(pc2, "!!document.querySelector('.upc-rec-strip [data-a=start]')")
+        await pc2.click('.upc-rec-strip [data-a=start]')
+        await until(pc2, "!!document.querySelector('.upc-rec-strip [data-a=finish]')", timeout=30)
+        rid_a = await pc2.evaluate("upcAppointmentRecorder.db.recs().then((r) => r.find((x) => x.noteId === '7005').id)")
+        await idle(pc2, 70000)
+        pb = await ctx2.new_page()
+        await pb.goto('https://eu.halaxy.com/a/pr/555/patient/9006/clinical/category/note/id/7006')
+        await until(pb, "!!document.querySelector('[data-upc-dialog=upc-rec-takeover]')")
+        await pb.click('[data-upc-dialog=upc-rec-takeover] [data-a=take]')
+        await until(pb, "!!document.querySelector('.upc-rec-strip [data-a=finish]') && !document.querySelector('[data-upc-dialog=upc-rec-takeover]')", timeout=30)
+        tko = await pb.evaluate('''(a) => upcAppointmentRecorder.db.recs().then((rs) => { const A = rs.find((x) => x.id === a), B = rs.find((x) => x.noteId === '7006'); const S = UPC.storage('upc-rec:');
+          return [A.status, !!S.get('cut:' + a, null), B && B.status, B && (S.get('lead:' + B.id, null) || {}).from === a]; })''', rid_a)
+        check('Finish previous and start this: the running recording is finished and cut, and this appointment\'s recording starts with what it took in after the cut',
+              tko == ['finished', True, 'recording', True], tko)
         check('no page errors on the other PC', not errors2, errors2)
         await ctx2.close()
 
@@ -834,6 +859,21 @@ async def main():
         }"""
         jr = await pg.evaluate(js_join)
         check('a recording in two parts is joined into one Ogg file holding both (2 s and 3 s)', jr[0] == 'OggS' and 4.9 <= jr[1] <= 6.2 and jr[2] == 'audio/ogg' and jr[3].endswith('.ogg'), jr)
+        # Finish previous and start this (CH, 16 Dec 2026): the 6 s recording cut at 4 s, its last 2 s put before the next one's 3 s.
+        js_cut = js_join.replace("const a = await make(2), b = await make(3);", "const a = await make(6), b = await make(3);").replace(
+            "await A.db.putRec(rec);\n          const one = await A.joined(rec);", '''const ra = { id: 'rcutA', noteId: '7011', patientId: '9011', startedAt: t0, status: 'finished', beat: t0 + 6000, parts: [{ n: 1, mime: 'audio/ogg', ext: 'ogg', startedAt: t0, endedAt: t0 + 6000, chunks: 1, bytes: a.size }] };
+          const rb = { id: 'rcutB', noteId: '7012', patientId: '9012', startedAt: t0 + 7000, status: 'finished', beat: t0 + 10000, parts: [{ n: 1, mime: 'audio/ogg', ext: 'ogg', startedAt: t0 + 7000, endedAt: t0 + 10000, chunks: 1, bytes: b.size }] };
+          await A.db.addChunk('rcutA', 1, 0, a); await A.db.addChunk('rcutB', 1, 0, b); await A.db.putRec(ra); await A.db.putRec(rb);
+          UPC.storage('upc-rec:').set('cut:rcutA', { at: t0 + 4000, before: t0 + 7000 });
+          UPC.storage('upc-rec:').set('lead:rcutB', { from: 'rcutA', at: t0 + 4000, before: t0 + 7000 });
+          const dur = async (r) => Math.round((await new OfflineAudioContext(1, 16000, 16000).decodeAudioData(await (await A.joined(r)).arrayBuffer())).duration * 10) / 10;
+          return [await dur(ra), await dur(rb), A.lengthOf(ra), (await A.segmentsOf(rb)).map((x) => x.id)];
+          const one = await A.joined(rec);''')
+        jc = await pg.evaluate(js_cut)
+        check('moved to the next appointment: the recording ends at the cut (4 s of 6), and the next starts with what it took in after it (2 s, then its own 3 s)',
+              3.6 <= jc[0] <= 4.7 and 4.9 <= jc[1] <= 6.4 and jc[2] == 4000 and jc[3] == ['rcutA', 'rcutB'], jc)
+        cd = await pg.evaluate("(() => { const f = upcAppointmentRecorder.cutDefault, m = 60e3; return [f({ recStart: 0, seen: 50 * m, booked: 45 * m, now: 52 * m }), f({ recStart: 0, seen: 50 * m, booked: 55 * m, now: 58 * m }), f({ recStart: 0, seen: 50 * m, booked: 55 * m, now: 53 * m }), f({ recStart: 10 * m, seen: 10 * m, booked: null, now: 30 * m })]; })()")
+        check('the time to move from, first guess: the later of the note opened and the booked start, never after now, at least a minute into the recording', cd == [3000000, 3300000, 3180000, 660000], cd)
 
         # ---- copies older than 2 days
         S['files'].insert(0, {'id': 701, 'title': 'Recording 2026-11-20 09:00 DL', 'comments': 'Appointment recorder; note 1; patient 2; 30:00, 09:00 to 09:30'})

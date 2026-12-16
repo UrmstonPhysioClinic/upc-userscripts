@@ -1,8 +1,14 @@
 # Changelog
 
+## Appointment recorder 0.4.16, 16 Dec 2026 (beta)
+- A recording left running into the next session (RH, CH, 16 Dec 2026: a recording not finished took in the next patient, and Start stays shut while it runs).
+  - **Asked at once:** opening another patient's note while a recording runs shows "Still Recording": "<patient> has been recording since 10:02. Finish it and start recording this appointment?", with the time to move from, "Leave it running" and "Finish previous and start this". Asked once per recording and note; the button stays on the note.
+  - **The move:** the running recording is finished and everything after the time chosen is cut from it and put at the start of this appointment's recording, so neither note has the other patient's session. First guess for the time: the later of the note being opened and this appointment's booked start. Done when the recording is joined for Heidi or Download; kept on the PC that made the recordings.
+  - Recordings help covers it.
 
 ## Core 0.1.120, Health check 1.1.81, Task stamps 0.2.3, 16 Dec 2026 (beta)
 - The signed-in person's name is read from the account button's name alone. Since Halaxy's new look the button also holds the initials, so before Halaxy had said who was signed in the name read "CHCarl Healy": To do showed no tasks for me until Check now (CH, 16 Dec 2026), the health check could stay hidden and a task stamp could take the wrong initials.
+
 ## Remittances 0.9.7, core 0.1.119, 16 Dec 2026 (beta)
 - Remittances: "Payment overdue" only once a bank statement read runs to 10 days or more after the payment date and the money wasn't on it (CH, 16 Dec 2026: statements are read monthly, so days since the payment date said overdue too soon). Until then: "Not in the bank". The note says which statement: "not on the bank statement to 31-Dec-2026".
 - Core: the browser tab title is checked once a second instead of on every change, so it can never chase anything else that sets the title (16 Dec 2026: Remittances froze a PC for ten minutes; a title tug-of-war was the likeliest cause). The same tug-of-war froze the tab when Script settings was opened from To Do (CH, 16 Dec 2026): for a moment both pages were shown, each setting the title back to its own. Now one holder serves all our pages, newest on top, so a page opened over another names the tab and the one underneath gets it back when it closes.

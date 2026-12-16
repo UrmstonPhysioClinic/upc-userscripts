@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.15
+// @version      0.4.16
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.15';
+  const VERSION = '0.4.16';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -992,7 +992,13 @@
   const anyLive = () => [...live.values()].find(fresh) || null;
   const upKey = (r, p) => 'up:' + r.id + '|' + p.n;   // the Halaxy copy of each part, per PC (localStorage, not IndexedDB:
   const upOf = (r, p) => store.get(upKey(r, p), { state: 'waiting', tries: 0 });   // the recorder window writes recs)
-  const lengthOf = (r) => (r.parts || []).reduce((a, p) => a + ((p.endedAt || r.beat || Date.now()) - p.startedAt), 0);
+  // A recording that ran on into the next appointment and was moved there (Finish previous and start this, CH, 16 Dec
+  // 2026): cut:<id> { at, before } ends the parts started before 'before' at 'at'; lead:<id> { from, at, before } puts
+  // that recording's audio from 'at' (its parts started before 'before') at the start of this one. Kept on this PC.
+  const cutOf = (id) => store.get('cut:' + id, null);
+  const leadOf = (id) => store.get('lead:' + id, null);
+  const lengthOf = (r) => { const c = cutOf(r.id); return (r.parts || []).reduce((a, p) => { const end = p.endedAt || r.beat || Date.now(); return a + Math.max(0, (c && p.startedAt <= c.before ? Math.min(end, c.at) : end) - p.startedAt); }, 0); };
+  const forget = (r) => { (r.parts || []).forEach((p) => store.del(upKey(r, p))); store.del('cut:' + r.id); store.del('lead:' + r.id); };
 
   let recsSig = '';
   async function loadRecs() {
@@ -1274,7 +1280,7 @@
     for (const r of recs) {
       if (r.status === 'recording' || Date.now() - (r.endedAt || r.beat || r.startedAt) < KEEP_LOCAL_MS) continue;
       await db.delRec(r.id);
-      (r.parts || []).forEach((p) => store.del(upKey(r, p)));
+      forget(r);
     }
     await loadRecs();
   }
@@ -1366,11 +1372,26 @@
     }
     return new Worker(encoderUrl);
   }
+  // The recording's audio as one file: its parts in turn (a cut one ended at the cut), with audio moved from another
+  // recording placed by its time. One part, nothing cut or moved: that part as it is.
+  async function segmentsOf(r) {
+    const cut = cutOf(r.id), lead = leadOf(r.id);
+    const segs = [];
+    (r.parts || []).filter((p) => p.chunks || p.bytes).forEach((p) => {
+      const to = cut && p.startedAt <= cut.before ? cut.at : null;
+      if (to == null || to > p.startedAt) segs.push({ id: r.id, p, from: null, to });
+    });
+    const src = lead ? await db.rec(lead.from) : null;   // deleted from this PC: nothing to move
+    if (src) (src.parts || []).filter((p) => (p.chunks || p.bytes) && p.startedAt <= lead.before && (p.endedAt || src.beat || 0) > lead.at)
+      .forEach((p) => segs.push({ id: src.id, p, from: lead.at > p.startedAt ? lead.at : null, to: null }));
+    return segs.sort((a, b) => (a.from || a.p.startedAt) - (b.from || b.p.startedAt));
+  }
   async function joined(r) {
-    const parts = (r.parts || []).filter((p) => p.chunks || p.bytes);
-    if (!parts.length) throw new (U().Error)('Nothing was recorded.');
-    if (parts.length === 1) return db.partBlob(r.id, parts[0].n, parts[0].mime);
-    if (lengthOf(r) > JOIN_MAX_MS) throw new (U().Error)('This recording is too long to join here.');
+    const segs = await segmentsOf(r);
+    if (!segs.length) throw new (U().Error)('Nothing was recorded.');
+    if (segs.length === 1 && segs[0].from == null && segs[0].to == null) return db.partBlob(segs[0].id, segs[0].p.n, segs[0].p.mime);
+    const span = segs.reduce((a, x) => a + ((x.to || x.p.endedAt || Date.now()) - (x.from || x.p.startedAt)), 0);
+    if (span > JOIN_MAX_MS) throw new (U().Error)('This recording is too long to join here.');
     const RATE = 16000, SIZE = 4096;
     const w = await encoder();
     const pages = [];
@@ -1383,10 +1404,13 @@
       w.postMessage({ command: 'init', encoderSampleRate: RATE, originalSampleRate: RATE, numberOfChannels: 1, encoderApplication: 2048, encoderBitRate: 16000, encoderComplexity: 5 });
       await isReady;
       w.postMessage({ command: 'getHeaderPages' });
-      for (const p of parts) {
-        const blob = await db.partBlob(r.id, p.n, p.mime);
+      for (const x of segs) {
+        const blob = await db.partBlob(x.id, x.p.n, x.p.mime);
         const audio = await new OfflineAudioContext(1, RATE, RATE).decodeAudioData(await blob.arrayBuffer());
-        const ch = audio.getChannelData(0);
+        const all = audio.getChannelData(0);
+        const a = x.from != null ? Math.max(0, Math.round((x.from - x.p.startedAt) / 1000 * RATE)) : 0;
+        const b = x.to != null ? Math.min(all.length, Math.round((x.to - x.p.startedAt) / 1000 * RATE)) : all.length;
+        const ch = all.subarray(Math.min(a, all.length), Math.max(a, b));
         for (let i = 0; i < ch.length; i += SIZE) {
           const c = new Float32Array(SIZE);
           c.set(ch.subarray(i, i + SIZE));
@@ -1399,7 +1423,7 @@
     return new Blob(pages, { type: 'audio/ogg' });
   }
   async function download(r) {
-    const several = (r.parts || []).filter((p) => p.chunks || p.bytes).length > 1;
+    const several = (r.parts || []).filter((p) => p.chunks || p.bytes).length > 1 || !!cutOf(r.id) || !!leadOf(r.id);
     const busy = several ? U().ui.toast('Joining the parts into one file...', { kind: 'info', ms: 0 }) : null;
     try {
       const blob = await joined(r);
@@ -1446,7 +1470,8 @@
       background: rgba(255, 255, 255, .85); }
     .upc-rec-cover .card-body { display: flex; align-items: center; gap: 16px; }
   `;
-  let strip = null, stripKey = '', stripTimer = null;
+  let strip = null, stripKey = '', stripTimer = null, noteSeen = null;
+  const takeAsked = new Set();
 
   function noteIds() {
     const m = location.pathname.match(/\/patient\/(\d+)\/clinical\/category\/note\/id\/(\d+)/) || location.pathname.match(/\/patient\/(\d+)\/clinical\/(\d+)\/?$/);
@@ -1481,7 +1506,7 @@
     const st = stripState();
     if (!st) return;
     const { mine, other, saved, remote } = st;
-    const key = JSON.stringify([mine ? [mine.id, mine.status, mine.micId, mine.devices, mine.quiet, mine.ok, mine.error, mine.long, mine.stuck] : null, other ? other.id : null,
+    const key = JSON.stringify([mine ? [mine.id, mine.status, mine.micId, mine.devices, mine.quiet, mine.ok, mine.error, mine.long, mine.stuck] : null, other ? [other.id, other.status] : null,
       saved ? [saved.id, saved.status, (saved.parts || []).length, copyPill(saved), heidiOf(saved.id), !!saved.heidiNote] : null, remote ? [remote.id, remote.length] : null]);
     coverEditor();
     if (!force && key === stripKey) { timeNow(); return; }
@@ -1495,7 +1520,9 @@
         (mine.status === 'finishing' ? 'Finishing...' : 'Finish appointment') + '</button>';
       if (mine.error) h += '</div><div class="alert alert-danger upc-err">' + esc(mine.error) + '</div><div>';
     } else if (other) {
-      h += '<span class="text-muted">Another appointment is being recorded on this PC.</span><button type="button" class="btn btn-outline-primary" data-a="show">Show recorder</button>';
+      h += '<span class="text-muted">Another appointment is being recorded on this PC' + (other.patient ? ' (' + esc(other.patient) + ', since ' + esc(hm(other.startedAt)) + ')' : '') + '.</span>' +
+        '<button type="button" class="btn btn-outline-primary" data-a="show">Show recorder</button>' +
+        (other.status === 'recording' ? '<button type="button" class="btn btn-primary" data-a="takeover"><i class="icon icon-mic"></i> Finish previous and start this</button>' : '');
     } else {
       h += micSelect(savedDevices(), savedMic()) +
         '<button type="button" class="btn btn-primary" data-a="start"><i class="icon icon-mic"></i> ' + ((saved || remote) && Date.now() - (saved || remote).startedAt < CONTINUE_MS ? 'Continue recording' : 'Start appointment') + '</button>';
@@ -1513,6 +1540,12 @@
     strip.innerHTML = h + '</div>';
     timeNow();
     if (lastLv) drawBars(lastLv);
+    // A note for another patient opened while a recording runs on (CH, 16 Dec 2026: a recording left running took in the
+    // next session): asked at once, once per recording and note.
+    if (other && other.status === 'recording' && other.patientId && String(other.patientId) !== String(st.ids.patientId)) {
+      const k = other.id + '|' + st.ids.noteId;
+      if (!takeAsked.has(k)) { takeAsked.add(k); offerTakeover(); }
+    }
   }
   function timeNow() {
     const el = strip && strip.querySelector('[data-upc-rec-time]');
@@ -1551,6 +1584,7 @@
       strip.addEventListener('change', onStripChange);
     }
     if (strip.isConnected && strip.nextElementSibling === host) return;
+    if (!noteSeen || noteSeen.noteId !== ids.noteId) noteSeen = { noteId: ids.noteId, at: Date.now() };
     host.parentNode.insertBefore(strip, host);
     renderStrip(true);
     pendingHere();
@@ -1576,6 +1610,7 @@
       if (REC.heidi) { try { const w = heidiWindow(); if (w) preOpened = { w, id: st.mine.id, at: Date.now() }; } catch (x) { /* opened later */ } }
       bc.postMessage({ t: 'cmd', id: st.mine.id, do: 'finish' });
     }
+    if (a.dataset.a === 'takeover' && st.other) offerTakeover();
     if (a.dataset.a === 'show') { const w = window.open('', WIN); if (w && !(ours(w) && w.__upcRecorder)) w.close(); else if (w) w.focus(); }
     if (st.saved && heidiClick(a, st.saved)) return;
     if (!st.saved && st.remote && heidiClick(a, st.remote)) return;
@@ -1619,22 +1654,30 @@
   const msOf = (v) => (typeof v === 'number' || /^\d+$/.test(String(v)) ? Number(v) * 1000 : Date.parse(v));
   // The practitioner's appointments today (one calendar read for them alone), this one (this patient's, nearest the
   // recording's start), their next, and what is known of why it started late.
-  async function planFor(facts, recId, recStart) {
+  async function dayAppts(practitioner, at) {
     const pracs = await U().http.json('/lookup/practitioner?clinic=&include_id=&type=');
-    const name = U().clean(facts.practitioner || '').toLowerCase();
+    const name = U().clean(practitioner || '').toLowerCase();
     const p = (Array.isArray(pracs) ? pracs : []).find((x) => U().clean(x.name || '').toLowerCase() === name);
     const pid = String(p ? p.id : ((window.HkUser || {}).pracID || ''));
-    if (!pid || !facts.patientId) return null;
-    const d0 = new Date(recStart);
+    if (!pid) return null;
+    const d0 = new Date(at);
     d0.setHours(0, 0, 0, 0);
     const qs = new URLSearchParams({ start: Math.floor(d0.getTime() / 1000), end: Math.floor(d0.getTime() / 1000) + 86400 });
     qs.append('practitioners[0][id]', pid);
     const cal = await U().http.json('/calendar/json?' + qs.toString());
-    const evs = ((cal && cal.payload && cal.payload.events) || [])
+    return ((cal && cal.payload && cal.payload.events) || [])
       .filter((e) => e && e.type === 'appointment' && String(e.practitionerID) === pid && !/cancel|did-not-attend|declined|rejected/i.test(e.appointmentStatus || ''))
       .map((e) => ({ id: e.id, patient: String(e.linkPaGId || ''), start: msOf(e.start), end: msOf(e.end), arrived: /^arrived$/i.test(U().clean(e.appointmentStatus || '')) }));
-    const appt = evs.filter((e) => e.patient === String(facts.patientId) && e.end > e.start && e.start - 90 * 60e3 <= recStart && recStart <= e.end + 30 * 60e3)
-      .sort((a, b) => Math.abs(a.start - recStart) - Math.abs(b.start - recStart))[0];
+  }
+  // This patient's appointment nearest the time (from 90 minutes before it starts to 30 after it ends).
+  const apptAt = (evs, patientId, at) => evs.filter((e) => e.patient === String(patientId) && e.end > e.start && e.start - 90 * 60e3 <= at && at <= e.end + 30 * 60e3)
+    .sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0] || null;
+  async function planFor(facts, recId, recStart) {
+    if (!facts.patientId) return null;
+    const evs = await dayAppts(facts.practitioner, recStart);
+    if (!evs) return null;
+    const name = U().clean(facts.practitioner || '').toLowerCase();
+    const appt = apptAt(evs, facts.patientId, recStart);
     if (!appt) return null;
     const next = evs.filter((e) => e.id !== appt.id && e.start > appt.start).sort((a, b) => a.start - b.start)[0];
     const seen = U().storage('upc-arrivals:').get('state', null);
@@ -1659,14 +1702,16 @@
     }
     return false;
   }
-  async function startRecording(st) {
-    try { await startRecordingNow(st); } catch (e) {
+  async function startRecording(st, opts) {
+    try { await startRecordingNow(st, opts); } catch (e) {
       U().ui.toast('The recorder window could not start: ' + (e.message || e), { kind: 'danger', ms: 0 });
       tellHealthCheck(e);
     }
   }
-  async function startRecordingNow(st) {
-    if (anyLive()) { U().ui.toast('Another appointment is being recorded on this PC.', { kind: 'warning' }); return; }
+  async function startRecordingNow(st, opts) {
+    opts = opts || {};
+    const busy = anyLive();
+    if (busy && busy.id !== opts.after) { U().ui.toast('Another appointment is being recorded on this PC.', { kind: 'warning' }); return; }
     const w = window.open('', WIN, 'popup=yes,width=540,height=460');
     if (!w) { U().ui.toast('Firefox blocked the recorder window. Allow pop-ups for Halaxy, then press Start Appointment again.', { kind: 'danger', ms: 0 }); return; }
     // Heidi's window opened too, so Heidi loads during the appointment (CH, 26 Nov 2026); an open one is left as it is.
@@ -1687,6 +1732,7 @@
     const cfg = Object.assign({}, REC, { id: prev ? prev.id : 'r' + Date.now().toString(36), noteId: st.ids.noteId, patientId: st.ids.patientId,
       patient: facts.patient || '', practitioner: facts.practitioner || U().user.name(), noteDate: facts.noteDate || '', by: U().user.name(), device: savedMic(),
       noSoundAlarm: rule('recorder.noSoundAlarm', 'on') === 'on' });
+    if (opts.lead) store.set('lead:' + cfg.id, opts.lead);
     try {
       if (w.closed) return;
       openRecorder(w, cfg);
@@ -1714,6 +1760,92 @@
     s.textContent = 'const makeDb = ' + makeDb.toString() + ';\nconst makeClips = ' + makeClips.toString() + ';\nconst ALARM = ' + ALARM.toString() + ';\n(' + RECORDER.toString() + ')(' + JSON.stringify(cfg) + ', makeDb);';
     d.head.appendChild(s);
     try { w.focus(); } catch (e) { /* fine */ }
+  }
+
+  // ---- Finish previous and start this (CH, 16 Dec 2026: a recording not finished went on into the next session, and
+  // Start stays shut while it runs). Asked on the new note: the running recording is finished, and what it took in from
+  // the time chosen (the later of the note being opened and this appointment's booked start, as a first guess) is cut
+  // from it and put at the start of this appointment's recording, so neither patient's note has the other's session.
+  // The cut is kept on this PC with both recordings (cut:/lead:), and made when the recording is joined for Heidi or
+  // Download. The new recording starts once the old window has gone (the recorder window has one name).
+  function cutDefault(p) {   // { recStart, seen, booked, now }: a first guess, a minute after the recording began at the earliest
+    return Math.min(p.now, Math.max(p.recStart + 60e3, p.seen || 0, p.booked || 0));
+  }
+  async function bookedStart(ids) {
+    const facts = await noteFacts(ids.noteId);
+    const evs = await dayAppts(facts.practitioner, Date.now());
+    const a = evs && apptAt(evs, ids.patientId, Date.now());
+    return a ? a.start : null;
+  }
+  let takeDlg = null;
+  function offerTakeover() {
+    const st = stripState();
+    const other = st && st.other;
+    if (takeDlg || !other || other.status !== 'recording') return;
+    const dlg = U().ui.dialog({ title: 'Still Recording', key: 'upc-rec-takeover', onClose: () => { takeDlg = null; } });
+    if (!dlg) return;
+    takeDlg = dlg;
+    const first = cutDefault({ recStart: other.startedAt, seen: noteSeen && noteSeen.noteId === st.ids.noteId ? noteSeen.at : Date.now(), now: Date.now() });
+    dlg.body.innerHTML = '<p>' + esc(other.patient || 'Another appointment') + ' has been recording since ' + esc(hm(other.startedAt)) + '. Finish it and start recording this appointment?</p>' +
+      '<div class="form-group"><label for="upc-rec-cut">Move to this appointment from</label><input type="time" id="upc-rec-cut" class="form-control upc-rec-cut" value="' + hm(first) + '"></div>' +
+      '<div class="upc-rec-take-msg"></div>' +
+      '<div class="text-right"><button type="button" class="btn btn-outline-primary" data-upc-close>Leave it running</button> <button type="button" class="btn btn-primary" data-a="take">Finish previous and start this</button></div>';
+    const input = dlg.body.querySelector('.upc-rec-cut');
+    let touched = false;
+    input.addEventListener('input', () => { touched = true; });
+    input.addEventListener('change', () => { touched = true; });
+    try { U().ui.datePicker(input, { enableTime: true, noCalendar: true, dateFormat: 'H:i', altInput: false, time_24hr: true, minDate: null, maxDate: null, defaultDate: hm(first), onChange: () => { touched = true; } }); } catch (e) { /* the plain time box */ }
+    bookedStart(st.ids).then((booked) => {
+      if (!booked || touched || !input.isConnected) return;
+      const v = hm(cutDefault({ recStart: other.startedAt, seen: first, booked, now: Date.now() }));
+      if (input._flatpickr) input._flatpickr.setDate(v, false); else input.value = v;
+    }).catch(() => { /* the first guess stays */ });
+    dlg.body.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-a=take]');
+      if (!b) return;
+      const msg = dlg.body.querySelector('.upc-rec-take-msg');
+      const m = /^(\d{1,2}):(\d{2})/.exec(input.value || '');
+      const at = m ? new Date(new Date().setHours(Number(m[1]), Number(m[2]), 0, 0)).getTime() : NaN;
+      const now = Date.now();
+      if (!(at > other.startedAt && at <= now)) { msg.innerHTML = '<div class="alert alert-danger upc-err">Choose a time between ' + esc(hm(other.startedAt + 60e3)) + ' and ' + esc(hm(now)) + '.</div>'; return; }
+      msg.innerHTML = '';
+      b.disabled = true;
+      b.textContent = 'Finishing...';
+      try {
+        await takeOver(stripState(), other, at);
+        if (takeDlg === dlg) dlg.close();
+      } catch (x) {
+        msg.innerHTML = '<div class="alert alert-danger upc-err">' + esc(x.message || x) + '</div>';
+        b.disabled = false;
+        b.textContent = 'Finish previous and start this';
+      }
+    });
+  }
+  async function takeOver(st, other, at) {
+    if (!st || !st.ids) throw new Error('Open the note again, then press Finish previous and start this.');
+    const before = Date.now();
+    store.set('cut:' + other.id, { at, before });   // before the finish: every tab sends it to Heidi as soon as it has finished
+    bc.postMessage({ t: 'cmd', id: other.id, do: 'finish' });
+    let r = null;
+    for (let i = 0; i < 80; i++) {
+      r = await db.rec(other.id);
+      if (r && r.status !== 'recording') break;
+      await U().sleep(250);
+    }
+    if (!r || r.status === 'recording') {
+      store.del('cut:' + other.id);
+      throw new Error('The previous recording didn\'t finish. Finish it in its window, then press Start appointment.');
+    }
+    // Its window closes itself a moment after finishing; one still open is closed here, so this one can start.
+    for (let i = 0; i < 40; i++) {
+      let w = null;
+      try { w = window.open('', WIN, 'popup=yes,width=540,height=460'); } catch (e) { /* blocked */ }
+      if (!w) break;
+      if (!(ours(w) && w.__upcRecorder && w.__upcRecorder.id === other.id)) break;
+      try { w.close(); } catch (e) { /* closing */ }
+      await U().sleep(250);
+    }
+    await startRecordingNow(st, { after: other.id, lead: { from: other.id, at, before } });
   }
 
   // The recorder window reloaded: it is now a Halaxy page, and the recording has stopped.
@@ -2167,7 +2299,7 @@
         if (!ev.target.closest('[data-a=yes]')) return;
         dlg.close();
         await db.delRec(r.id);
-        (r.parts || []).forEach((p) => store.del(upKey(r, p)));
+        forget(r);
         await loadRecs();
       });
     }
@@ -2186,6 +2318,8 @@
       "<dl><dt>Recordings on This PC</dt><dd>Each with the patient, practitioner, length, its note, whether its copy is in Halaxy, Heidi, and until when it is kept.</dd><dt>In Halaxy From Other PCs</dt><dd>Copies made on other PCs in the last 2 days.</dd></dl>",
       "<h6>How to Use It</h6>",
       "<p>From a recording's row: open its note, <b>Download</b> it, <b>Send to Heidi</b>, or <b>Delete</b> it. Recordings are kept 14 days, then deleted.</p>",
+      "<h6>A Recording Left Running</h6>",
+      "<p>If a recording is still running when another patient's note is opened, the note asks whether to finish it and start recording the new appointment (<b>Finish previous and start this</b>, also on the note). Everything recorded after the time chosen moves from the old recording to the start of the new one, so each patient's note gets only their own session. The move is kept on the PC that made the recordings.</p>",
     ].join(''));
     page.unmount = U().ui.mountPage('Recordings', page.root, MENU_CLS);
     renderPage();
@@ -2270,5 +2404,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
-  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, micCheck, finishPlan, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
+  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, micCheck, finishPlan, cutDefault, segmentsOf, lengthOf, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
 })();
