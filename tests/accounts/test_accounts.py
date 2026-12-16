@@ -119,7 +119,7 @@ async def main():
         check('a tab opens its page (one page, one row of tabs)', one == [1, 1], one)
         # The browser tab names our page as Halaxy writes its own, and keeps it when Halaxy sets its title again (CH, 15 Dec 2026)
         await pg.evaluate("document.title = 'Halaxy - Invoices'")
-        await idle(pg, 300)
+        await idle(pg, 1300)
         tab = await pg.evaluate("document.title")
         check('the browser tab says "Halaxy - Remittances", even after Halaxy sets its own title', tab == 'Halaxy - Remittances', tab)
 
@@ -134,6 +134,13 @@ async def main():
         check('off the pages: no tabs, Accounts not highlighted', gone == [False, False], gone)
         tab = await pg.evaluate("document.title")
         check('off our pages, Halaxy\'s own title is back', tab == 'Halaxy - Invoices', tab)
+        # A page that keeps changing itself is closed within seconds, said on screen and told to the health check (16 Dec 2026)
+        await pg.evaluate("""() => { window.__errs = []; document.addEventListener('upc-loader-error', (e) => window.__errs.push(JSON.parse(e.detail).message));
+            const root = document.createElement('div'); root.className = 'upc-native'; root.setAttribute('data-page', 'runaway');
+            window.__off = UPC.ui.mountPage('Runaway test', root); let n = 0; window.__spin = setInterval(() => { root.textContent = 'x' + (n++); }, 5); }""")
+        await until(pg, "!document.querySelector('[data-page=runaway]')", timeout=12)
+        ran = await pg.evaluate("(() => { clearInterval(window.__spin); return [document.body.innerText.includes('Runaway Test was closed because it kept changing itself'), window.__errs.some((m) => m.startsWith('The Runaway Test page was closed'))]; })()")
+        check('a page changing itself without stopping is closed, with a message and a health check report', ran == [True, True], ran)
         mine = [u for u in REQS[n0:] if '/communication-log/organisation/78842/' not in u]   # core reading Clinic settings
         check('nothing requested', not mine, mine)
         check('no page errors', not errors, errors)

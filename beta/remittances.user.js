@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.5
+// @version      0.9.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.5';
+  const VERSION = '0.9.6';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -1651,6 +1651,16 @@
     } catch (e) { say('The list of remittances could not be updated (' + (e.message || e) + ').', true); }
   }
 
+  // The last day covered by the bank statements read (Bank statement's shared list), or null.
+  async function statementsTo() {
+    try {
+      const st = UPC.storage('upc-rem:stmts:');
+      const d = await UPC.sharedResult('Bank statements').pull(st, 10 * 60e3);
+      const ends = Object.keys((d && d.items) || {}).map((k) => UPC.parseDay(k.split('_')[1])).filter((t) => t !== null);
+      return ends.length ? Math.max(...ends) : null;
+    } catch (e) { return null; }
+  }
+
   // Where each remittance still open stands. Shared, so every PC shows it without checking again.
   // Asked for while a check is running (a remittance just read, CH, 16 Dec 2026: it stayed "Not checked yet"), another
   // check follows it, so what was added meanwhile is included. Skipped while Halaxy asked us to wait: tried again after.
@@ -1678,6 +1688,7 @@
         const unpaid = new Set();
         (await UPC.reports.unpaidLines(UPC.dayLabel(first - 540 * DAY))).forEach((l) => { if (l.invoiceId) unpaid.add(String(l.invoiceId)); });
         const deps = {};
+        const stmtTo = await statementsTo();
         for (const x of open) {
           const owed = x.inv.filter((i) => unpaid.has(String(i.id)));
           const moved = x.moved || {};
@@ -1695,11 +1706,12 @@
               try { if (!deps[x.org]) deps[x.org] = await UPC.deposits.list(x.org); ready = deps[x.org].some((d) => d.amount === x.total && d.balance === x.total); }
               catch (e) { /* counted as not in the bank */ }
             }
-            // Not in the bank 10 days after its payment date: counted, not a task (CH, 11 Dec 2026: tasks are for when
-            // something goes wrong; too many and nothing gets done).
-            const paidOn = UPC.parseDay(x.date), late = !ready && paidOn !== null && Date.now() - paidOn >= LINGER_DAYS() * DAY;
+            // Overdue only once a bank statement read runs to 10 days after its payment date and the money wasn't on it
+            // (CH, 16 Dec 2026: statements are read monthly, so days since the payment date alone said overdue too soon).
+            // Counted, not a task (CH, 11 Dec 2026).
+            const paidOn = UPC.parseDay(x.date), late = !ready && paidOn !== null && stmtTo !== null && stmtTo >= paidOn + LINGER_DAYS() * DAY;
             st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' on the profile' }
-              : { code: late ? 'late' : 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' + (late ? ', ' + Math.floor((Date.now() - paidOn) / DAY) + ' days after the payment date' : '') };
+              : { code: late ? 'late' : 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' + (late ? ', not on the bank statement to ' + UPC.dayLabel(stmtTo) : '') };
           } else if (pats.length) st = { code: pats.every((p) => held[p.id]) ? 'held' : 'patient', note: pats.map((p) => p.n).join(', '), pats: pats.map((p) => ({ n: p.n, id: String(p.id) })) };
           else st = { code: 'settled', note: '' };
           st.at = Date.now();
@@ -1761,8 +1773,8 @@
       ['move', 'The insurer paid less than billed. Move the difference to the patient.'],
       ['check', 'An invoice on the remittance doesn\'t match Halaxy.'],
       ['deposit', 'The payment is on the insurer\'s profile. Apply it to the invoices.'],
-      ['late', 'Not in the bank ' + LINGER_DAYS() + ' days after the payment date.'],
-      ['bank', 'Waiting for the payment to reach the bank.'],
+      ['late', 'Not on a bank statement read that runs to ' + LINGER_DAYS() + ' days or more after the payment date.'],
+      ['bank', 'Waiting for the payment, or for a bank statement that would show it.'],
       ['patient', 'The insurer has paid. The patient\'s excess is unpaid.'],
       ['held', 'The patient\'s excess is on hold while they sort it out with the insurer.'],
       ['settled', 'The insurer\'s invoices and the patients\' excesses are all paid.'],

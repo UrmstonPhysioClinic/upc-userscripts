@@ -1,5 +1,10 @@
 # Changelog
 
+## Remittances 0.9.6, core 0.1.117, 16 Dec 2026 (beta)
+- Remittances: "Payment overdue" only once a bank statement read runs to 10 days or more after the payment date and the money wasn't on it (CH, 16 Dec 2026: statements are read monthly, so days since the payment date said overdue too soon). Until then: "Not in the bank". The note says which statement: "not on the bank statement to 31-Dec-2026".
+- Core: the browser tab title is checked once a second instead of on every change, so it can never chase anything else that sets the title (16 Dec 2026: Remittances froze a PC for ten minutes; a title tug-of-war was the likeliest cause).
+- Core: a page of ours that keeps changing itself (over 40 rounds of changes a second for 5 seconds) is closed, says so on screen ("<Page> was closed because it kept changing itself. Reload the page to open it again.") and tells the health check which page it was.
+
 ## Remittances 0.9.5, 16 Dec 2026 (beta)
 - A Status Key card under the lists says what each status means (CH, 16 Dec 2026).
 - "Not checked" is now "Not checked yet": a remittance whose status hasn't been worked out since it was read. A remittance read while a check was already running now gets a check of its own straight after, and a check skipped while Halaxy asked us to wait runs once the wait is over, so it no longer stays "Not checked yet" until the next Check now.
