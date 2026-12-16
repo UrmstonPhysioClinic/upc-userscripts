@@ -1,5 +1,8 @@
 # Changelog
 
+## Core 0.1.117, Script settings 0.3.3, 16 Dec 2026
+- Help on our pages (CH): a page whose script sets its help (`UPC.ui.help.set(title, html)`) gets Halaxy's own help button (question mark in a circle) at the right of its title bar; it opens the help in a pop-up. Script settings has its help; the other pages follow in their own chats.
+
 ## Remittances 0.9.5, 16 Dec 2026 (beta)
 - A Status Key card under the lists says what each status means (CH, 16 Dec 2026).
 - "Not checked" is now "Not checked yet": a remittance whose status hasn't been worked out since it was read. A remittance read while a check was already running now gets a check of its own straight after, and a check skipped while Halaxy asked us to wait runs once the wait is over, so it no longer stays "Not checked yet" until the next Check now.
