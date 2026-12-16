@@ -139,7 +139,7 @@ async def main():
             const root = document.createElement('div'); root.className = 'upc-native'; root.setAttribute('data-page', 'runaway');
             window.__off = UPC.ui.mountPage('Runaway test', root); let n = 0; window.__spin = setInterval(() => { root.textContent = 'x' + (n++); }, 5); }""")
         await until(pg, "!document.querySelector('[data-page=runaway]')", timeout=12)
-        ran = await pg.evaluate("(() => { clearInterval(window.__spin); return [document.body.innerText.includes('Runaway Test was closed because it kept changing itself'), window.__errs.some((m) => m.startsWith('The Runaway Test page was closed'))]; })()")
+        ran = await pg.evaluate("(() => { clearInterval(window.__spin); return [document.body.innerText.includes('Runaway Test stopped responding and was closed'), window.__errs.some((m) => m.startsWith('The Runaway Test page was closed'))]; })()")
         check('a page changing itself without stopping is closed, with a message and a health check report', ran == [True, True], ran)
         mine = [u for u in REQS[n0:] if '/communication-log/organisation/78842/' not in u]   # core reading Clinic settings
         check('nothing requested', not mine, mine)

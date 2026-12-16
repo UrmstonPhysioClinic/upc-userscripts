@@ -3296,7 +3296,7 @@
       if (strikes < RUNAWAY_SECS) return;
       unmount();
       const name = titleCase(title);
-      try { ui.toast(name + ' was closed because it kept changing itself. Reload the page to open it again.', { kind: 'danger', ms: 0 }); } catch (e) { /* the message is best effort */ }
+      try { ui.toast(name + ' stopped responding and was closed. Reload the page to open it again.', { kind: 'danger', ms: 0 }); } catch (e) { /* the message is best effort */ }
       try {
         document.dispatchEvent(new CustomEvent('upc-loader-error', { detail: JSON.stringify({ file: 'core.user.js',
           message: 'The ' + name + ' page was closed: it changed itself about ' + seen + ' times a second for ' + RUNAWAY_SECS + ' seconds.' }) }));

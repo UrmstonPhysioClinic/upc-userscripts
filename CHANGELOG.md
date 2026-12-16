@@ -2,8 +2,9 @@
 
 ## Remittances 0.9.6, core 0.1.118, 16 Dec 2026 (beta)
 - Remittances: "Payment overdue" only once a bank statement read runs to 10 days or more after the payment date and the money wasn't on it (CH, 16 Dec 2026: statements are read monthly, so days since the payment date said overdue too soon). Until then: "Not in the bank". The note says which statement: "not on the bank statement to 31-Dec-2026".
+- Remittances: the status key moves from the page into the page's help pop-up (Halaxy's help button), with what the page is for and how to use it.
 - Core: the browser tab title is checked once a second instead of on every change, so it can never chase anything else that sets the title (16 Dec 2026: Remittances froze a PC for ten minutes; a title tug-of-war was the likeliest cause).
-- Core: a page of ours that keeps changing itself (over 40 rounds of changes a second for 5 seconds) is closed, says so on screen ("<Page> was closed because it kept changing itself. Reload the page to open it again.") and tells the health check which page it was.
+- Core: a page of ours that keeps changing itself (over 40 rounds of changes a second for 5 seconds) is closed, says so on screen ("<Page> stopped responding and was closed. Reload the page to open it again.") and tells the health check which page it was.
 
 ## Core 0.1.117, Script settings 0.3.3, 16 Dec 2026
 - Help on our pages (CH): a page whose script sets its help (`UPC.ui.help.set(title, html)`) gets Halaxy's own help button (question mark in a circle) at the right of its title bar; it opens the help in a pop-up. Script settings has its help; the other pages follow in their own chats.

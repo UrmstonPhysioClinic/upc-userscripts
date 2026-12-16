@@ -824,7 +824,6 @@
     .upc-rem .upc-rem-runlog { padding-left: 20px; margin: 0; font-size: .9em; }
     .upc-rem .upc-rem-pdf { margin-left: 8px; }
     .upc-rem .upc-rem-acts .btn { margin: 0 6px 6px 0; }
-    .upc-rem .upc-rem-key-pill { width: 1%; white-space: nowrap; }
     .upc-rem .upc-rem-detail-bar { float: right; margin-left: 12px; }
     .upc-rem .upc-rem-detail-bar .btn { margin-left: 6px; }
     .upc-rem .upc-rem-sub { font-size: 1rem; font-weight: 600; margin: 16px 0 8px; }
@@ -1764,11 +1763,11 @@
       rows.map(withDetail).join('') + '</tbody></table></div>';
     const card = UPC.ui.page.card;
     return '<div class="upc-rem-list">' + card('Needs Action', mine.length, '', table('remit-mine', mine)) + card('In Progress', waiting.length, '', table('remit-waiting', waiting)) +
-      (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>' + keyHtml();
+      (settled.length ? card('Settled', settled.length, 'last 90 days', table('remit-settled', settled)) : '') + '</div>';
   }
-  // What each status means (CH, 16 Dec 2026: "a key of all the possible statuses at the bottom of the page").
-  function keyHtml() {
-    const rows = [
+  // The page's help (CH, 16 Dec 2026: Halaxy's help button; the key of statuses lives here, not on the page).
+  function helpHtml() {
+    const key = [
       ['file', 'Read from a scan, or from a layout Remittances doesn\'t know. Check it against the paper copy, then attach it to its invoices.'],
       ['move', 'The insurer paid less than billed. Move the difference to the patient.'],
       ['check', 'An invoice on the remittance doesn\'t match Halaxy.'],
@@ -1779,8 +1778,18 @@
       ['held', 'The patient\'s excess is on hold while they sort it out with the insurer.'],
       ['settled', 'The insurer\'s invoices and the patients\' excesses are all paid.'],
     ].map(([k, t]) => [STATUS[k], t]).concat([[NOT_YET, 'Not checked in Halaxy since it was read. Check now checks it.']]);
-    return '<div class="card upc-rem-key"><div class="card-header"><h2>Status Key</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0"><tbody>' +
-      rows.map(([st, t]) => '<tr><td class="upc-rem-key-pill">' + UPC.ui.page.pill(st[0], st[1]) + '</td><td>' + esc(t) + '</td></tr>').join('') + '</tbody></table></div></div>';
+    return [
+      '<h6>What This Page Is For</h6>',
+      '<p>Every insurer remittance read, from upload until the insurer\'s money and any patient excesses are all paid.</p>',
+      '<h6>How to Use It</h6>',
+      '<ul><li><b>Upload remittance</b> reads a remittance PDF (typed or scanned) and matches each line to its invoice in Halaxy.</li>',
+      '<li><b>View</b> opens a remittance under its row, where you can move excesses to patients, apply the insurer\'s payment and correct what was read. <b>Delete</b> takes it off the list; nothing in Halaxy changes.</li>',
+      '<li><b>Needs Action</b> lists what you can do something about now, <b>In Progress</b> what is waiting on someone else, and <b>Settled</b> the last 90 days.</li></ul>',
+      '<h6>Related</h6>',
+      '<p><b>Bank Statements</b> records insurer payments as deposits, which this page applies to the invoices.</p>',
+      '<h6>Statuses</h6>',
+      '<dl>' + key.map(([st, t]) => '<dt>' + UPC.ui.page.pill(st[0], st[1]) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>',
+    ].join('');
   }
 
   // Held excess (CH, 7 Dec 2026). Per patient invoice an excess went to, while it is unpaid: Hold Excess (anyone; it can
@@ -2142,6 +2151,7 @@
     sh = root;
     bind();
     render();
+    if (UPC.ui.help) UPC.ui.help.set('Remittances', helpHtml());
     state.unmount = UPC.ui.mountPage('Remittances', root, MENU_CLS);
     // The list as every PC sees it, checked again when the last check is over 10 minutes old.
     freshReg(60e3).catch(() => {}).then(() => {
