@@ -1,5 +1,12 @@
 # Changelog
 
+## Unpaid self-funded invoices 0.4.0, 18 Dec 2026 (beta; Accounts 0.1.3, Bank statement 0.6.4, Health check 1.1.82, Insurer payments due 0.1.17, Ready to bill 0.4.21, Remittances 0.9.9 for the new name)
+- Unpaid private invoices is now **Unpaid Self-Funded Invoices** (CH, 18 Dec 2026: "we tend to use self funded rather than private") on the tab, menu, page, To do and in Script settings.
+- Self-funded invoices only (funder blank or Self-Funded), newest first so anything missed recently is at the top: This Week, Between 1 and 4 Weeks, Over 4 Weeks, then Over 6 Years when there are any.
+- **Excesses Owed**: the excess a patient owes on a funded invoice already billed to the insurer, as before, in its own card.
+- **Funded, to Write Off**: funded invoices over 6 months old (CH: "6 months is good"), whether the fees are still on the patient's invoice (past Ready to bill's 6 months) or billed to the insurer, with Write off as before. Funded fees under 6 months old stay on Ready to bill only.
+- The count on the menu and To do is the invoices to write off. The help pop-up is rewritten to match.
+
 ## Ready to bill 0.4.20, 18 Dec 2026 (beta)
 - Each card's heading gives what its unbilled fees add up to: "Not Due Yet (9, £ 1,240.00)" (CH, 18 Dec 2026: what we have outstanding at a glance). Not-attended fees aren't included.
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.20
+// @version      0.4.21
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.4.20';
+  const VERSION = '0.4.21';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -562,7 +562,7 @@
       "<li>A cancelled or did-not-attend fee that shouldn't be billed can be set to £ 0.00 from its row, after confirming.</li>",
       "<li>The list is worked out again before it is shown when it is over 10 minutes old or Invoice Funder has billed a patient since, and stays up to date while the page is open; it is also checked every 2 hours. <b>Check now</b> works it out again straight away.</li></ul>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
       "<p>Once the insurer pays, the remittance is read on Remittances and the money comes in on Bank Statements.</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Ready to bill', root, MENU_CLS);

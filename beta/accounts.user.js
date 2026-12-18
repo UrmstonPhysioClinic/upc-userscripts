@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.2
+// @version      0.1.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
-// @description  Finances > Accounts: one menu item, with a total count, for the billing pages (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices), shown as tabs across the top of each. Reads nothing itself.
+// @description  Finances > Accounts: one menu item, with a total count, for the billing pages (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices), shown as tabs across the top of each. Reads nothing itself.
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -29,7 +29,7 @@
   if (window.__hxAccounts) return;
   window.__hxAccounts = true;
 
-  const VERSION = '0.1.2';
+  const VERSION = '0.1.3';
   const MENU_CLS = 'upc-acc-menu';
   const U = () => window.UPC;
   // In this order (CH, 7 Dec 2026). menu: the class of the page's own menu item; route: its address (#...).
@@ -38,7 +38,7 @@
     { title: 'Remittances', menu: 'upc-remit-menu', route: 'upc-remittances' },
     { title: 'Bank Statements', menu: 'upc-bank-menu', route: 'upc-bank-statement' },
     { title: 'Insurer Payments Due', menu: 'upc-fc-menu', route: 'upc-funder-chaser' },
-    { title: 'Unpaid Private Invoices', menu: 'upc-ob-menu', route: 'upc-old-balances' },
+    { title: 'Unpaid Self-Funded Invoices', menu: 'upc-ob-menu', route: 'upc-old-balances' },
   ];
 
   const CSS = `
