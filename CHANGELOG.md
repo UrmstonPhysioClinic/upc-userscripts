@@ -1,5 +1,8 @@
 # Changelog
 
+## Missing details 0.2.14, 18 Dec 2026 (beta)
+- House names (CH, 18 Dec 2026). A first line starting "The" ("The Grange"), or with a street below it ("Ivy Bank" above "Church Road"), counts as a house name, so it no longer shows "house number" missing. Patients found missing a house number under 0.2.13 are read again.
+
 ## Missing details 0.2.13, 18 Dec 2026 (beta)
 - House number (CH, 18 Dec 2026: no check for a building number). An address needs a number in its first or second line ("12 Church Road", "Flat 3"), or a house name as its first line ("Rose Cottage"). A first line that is only a street ("Church Road", "Oak Court") with no number shows "house number" missing on the banner, the calendar mark and the list.
 - Every patient is read again under the new rule (at the usual pace, shared between the PCs).
