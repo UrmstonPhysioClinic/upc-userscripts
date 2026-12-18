@@ -1,0 +1,172 @@
+"""
+Test for Accounts overview, against a mock Halaxy (invented invoices and deposits). Clock: 22-Nov-2026.
+
+Checks: one Unpaid Invoices report from 2000; each invoice counted once at its step (not billed yet, billed not
+submitted, submitted under and over 30 days, excesses owed, self-funded, to write off); paid-off invoices left out;
+deposits with a balance on each known insurer profile ("received, not yet applied"); still to come in = owed less
+those; Accounts opens on it, as its first tab; read again when another Accounts list changes; Wendy sees it; someone
+else doesn't; Halaxy look; help.
+
+Run:  python3 tests/accounts-overview/test_accounts_overview.py
+"""
+import asyncio, datetime, json, re, sys, urllib.parse
+from pathlib import Path
+from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+CORE = (ROOT / 'beta' / 'core.user.js').read_text().replace('perMinute: 45,', 'perMinute: 100000,')
+SCRIPT = (ROOT / 'beta' / 'accounts-overview.user.js').read_text()
+ACCOUNTS = (ROOT / 'beta' / 'accounts.user.js').read_text()
+sys.path.insert(0, str(ROOT / 'tests'))
+from sharednotes import serve as shared_notes
+from fakeclock import until, idle
+NOW = datetime.datetime(2026, 11, 22, 12, 0, tzinfo=datetime.timezone.utc)
+FAILS = []
+S = {}
+
+
+def check(name, ok, detail=''):
+    print(('PASS ' if ok else 'FAIL ') + name + ('' if ok else '  ' + str(detail)[:600]))
+    if not ok:
+        FAILS.append(name)
+
+
+COLS = ['Invoice / Deposit', 'Date', 'Due Date', 'Practitioner', 'Payer ID', 'Payer', 'Funder', 'Category', 'Fee', 'Quantity', 'Appointment Status', 'Invoice Status', 'Tax', 'Amount', 'Payments', 'Date', 'Method', 'Payments Inc. Fees', 'Balance']
+
+
+def row(iid, date, payer, funder, amount, balance, first=True, payer_id=None, status='Active'):
+    cell = "<a href='/a/pr/555/invoice/%d'>UPC-0%d</a>" % (iid, iid) if first else ''
+    return (cell, date if first else '', '', 'Prac One', (payer_id or 'P-000%d' % iid) if first else '', payer if first else '', funder if first else '', 'Treatment', 'Fee', '1', 'Attended', status if first else '', '£0.00', amount, '', '', '', '', balance)
+
+
+def report():
+    rows = [row(3001, '20-Nov-2026', 'Patient Self', 'Self-Funded', '£40.00', '£40.00'),                          # self-funded
+            row(3002, '01-Jan-2018', 'Patient Ancient', 'Self-Funded', '£30.00', '£30.00'),                       # self-funded over 6 years: write off
+            row(3003, '01-Nov-2026', 'Patient Unbilled', 'Bupa', '£90.00', '£90.00'),                             # funded, not billed yet
+            row(3004, '01-Mar-2026', 'Patient Stale', 'Bupa', '£50.00', '£50.00'),                                # funded, never billed, over 6 months: write off
+            row(3005, '10-Oct-2026', 'Patient Excess', 'AXA Health', '£80.00', '£50.00', status='Issued'),        # excess owed
+            row(3006, '15-Nov-2026', 'Bupa', 'Bupa', '£80.00', '£80.00', payer_id='7364'),                        # billed, not submitted
+            row(3007, '10-Nov-2026', 'Bupa', 'Bupa', '£120.00', '£120.00', payer_id='7364', status='Issued'),     # submitted, under 30 days
+            row(3008, '01-Sep-2026', 'AXA Health', 'AXA Health', '£200.00', '', payer_id='812', status='Issued'), # submitted, over 30 days (two fees)
+            row(3008, '', '', '', '£0.00', '£200.00', first=False),
+            row(3009, '01-Jan-2026', 'WPA', 'WPA', '£70.00', '£70.00', payer_id='905', status='Issued'),          # insurer's over 6 months: write off
+            row(3010, '01-Oct-2026', 'Patient Paid', 'Self-Funded', '£40.00', '£0.00')]                           # nothing to pay
+    body = ''.join('<tr>%s</tr>' % ''.join('<td>%s</td>' % x for x in r) for r in rows)
+    return ("<html><body><table class='table-report'><thead><tr><th colspan='13'>Fees &amp; Charges</th><th colspan='6'>Payments</th></tr><tr>%s</tr></thead><tbody>%s"
+            "<tr><td colspan='13'>Total</td><td>£0.00</td></tr></tbody></table></body></html>") % (''.join('<th>%s</th>' % c for c in COLS), body)
+
+
+DEPOSITS = {'71': [(120.0, 120.0), (80.0, 0.0)], '72': [(30.0, 30.0)]}
+
+
+def page_html(user):
+    return ("<!doctype html><html><head><title>Invoices | Halaxy</title></head><body style='margin:0 0 0 230px'>"
+            "<div style='position:fixed;left:0;top:0;bottom:0;width:218px'><nav id='side'><ul id='mainMenu'>"
+            "<li class='mainmenu-item active'><a class='mainmenu-link'><span class='mainmenu-link-label'>Finances</span></a>"
+            "<ul><li class='active'><a class='mainmenu-sublink active' href='/a/pr/555/invoice/'>Invoices</a></li>"
+            "<li><a class='mainmenu-sublink upc-rtb-menu' href='/a/pr/555/invoice/#upc-ready-to-bill'>Ready to bill</a></li></ul></li></ul></nav></div>"
+            "<div id='headerWrapper' style='height:50px'></div><div id='pageContent'><h1>Invoices</h1></div>"
+            "<script>window.HkUser = { linkPrG: 11, pracID: 11, pracName: %s };</script></body></html>") % json.dumps(user)
+
+
+async def halaxy(route):
+    req = route.request
+    p = urllib.parse.urlparse(req.url).path
+    if await shared_notes(route, S.setdefault('notes', [])):
+        return
+    js = lambda o: route.fulfill(body=json.dumps(o), content_type='application/json')
+    if p.endswith('/report/finance/0'):
+        S['reports'].append(urllib.parse.parse_qs(urllib.parse.urlparse(req.url).query).get('start', [''])[0])
+        return await route.fulfill(body=report(), content_type='text/html')
+    m = re.search(r'/organisation/(\d+)/balance/data$', p)
+    if m:
+        S['deps'].append(m.group(1))
+        return await js({'data': [{'id': i + 1, 'type': 'Direct Deposit', 'date': '2026-11-20T00:00:00', 'clinic': '', 'practitioner': '', 'amount': a, 'paymentFee': 0, 'total': a, 'balance': b,
+                                   'transactions': [], 'actions': ''} for i, (a, b) in enumerate(DEPOSITS.get(m.group(1), []))], '_metadata': {}})
+    await route.fulfill(body=page_html(S['user']), content_type='text/html')
+
+
+ORGS = "UPC.storage('upc-funder-orgs:').set('list', { '71': { name: 'Bupa Healthcare', insurer: 'Bupa' }, '72': { name: 'AXA Health', insurer: 'AXA' } })"
+TABLES = """[...document.querySelectorAll('[data-upc-accounts-overview] .card')].map((c) => [c.querySelector('h2').textContent,
+  [...c.querySelectorAll('tbody tr')].map((tr) => [...tr.cells].map((x) => x.textContent.trim()))])"""
+
+
+async def context(browser, user, now=NOW):
+    S.update({'user': user})
+    ctx = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
+    await ctx.clock.install(time=now.isoformat())
+    await ctx.route('https://eu.halaxy.com/**', halaxy)
+    await ctx.add_init_script(CORE)
+    for js in (SCRIPT, ACCOUNTS):
+        await ctx.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + js + "\n});")
+    return ctx
+
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()
+        S.update({'reports': [], 'deps': []})
+        ctx = await context(browser, 'Carl Healy')
+        pg = await ctx.new_page()
+        errors = []
+        pg.on('pageerror', lambda e: errors.append(str(e)))
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/')
+        await pg.wait_for_selector('a.upc-acc-menu', timeout=20000)
+        await pg.evaluate(ORGS)
+        href = await pg.evaluate("document.querySelector('a.upc-acc-menu').getAttribute('href')")
+        check('Accounts opens on the Overview (CH, 18 Dec 2026: the landing page)', href.endswith('#upc-accounts-overview'), href)
+        await pg.click('a.upc-acc-menu')
+        await until(pg, "!!document.querySelector('[data-upc-accounts-overview] .card')", timeout=30)
+        await until(pg, "!!document.querySelector('[data-upc-page] > .upc-acc-tabs .nav-link.active')", timeout=30)
+        tabs = await pg.evaluate("[...document.querySelectorAll('.upc-acc-tabs .nav-link')].map((a) => a.childNodes[0].textContent.trim())")
+        check('Overview is the first Accounts tab', tabs == ['Overview', 'Ready to Bill'], tabs)
+        cards = dict(await pg.evaluate(TABLES))
+        check('one Unpaid Invoices report from 2000', S['reports'] == ['01-Jan-2000'], S['reports'])
+        check('the deposits of each known insurer profile read once', sorted(S['deps']) == ['71', '72'], S['deps'])
+        check('summary: owed, received not yet applied, still to come in', cards.get('Summary') == [
+            ['Owed to the clinic', '6 invoices', '£ 580.00'], ['Received, not yet applied', '2 deposits', '£ 150.00'], ['Still to come in', '', '£ 430.00']], cards.get('Summary'))
+        check('each invoice counted once at its step', cards.get('Owed to the Clinic (6, £ 580.00)') == [
+            ['Owed by insurers', '4 invoices', '£ 490.00'], ['Not billed yet', '1 invoice', '£ 90.00'], ['Billed, not submitted', '1 invoice', '£ 80.00'],
+            ['Submitted, under 30 days', '1 invoice', '£ 120.00'], ['Submitted, 30 days or more', '1 invoice', '£ 200.00'],
+            ['Owed by patients', '2 invoices', '£ 90.00'], ['Excesses owed', '1 invoice', '£ 50.00'], ['Self-funded', '1 invoice', '£ 40.00']], list(cards))
+        check('to write off: funded over 6 months, self-funded over 6 years; not in the totals',
+              cards.get('To Write Off (3, £ 150.00)') == [['Funded over 6 months, self-funded over 6 years', '3 invoices', '£ 150.00']], list(cards))
+        bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-accounts-overview] .upc-page-bar'); return [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent, document.title]; })()")
+        check('title bar, Check now, browser tab', bar == ['Accounts Overview', 'Check now', 'Halaxy - Accounts Overview'], bar)
+        await pg.click('[data-upc-accounts-overview] [data-upc-help]')
+        await until(pg, "!!document.querySelector('.upc-help dl')", timeout=10)
+        helps = await pg.evaluate("[...document.querySelectorAll('.upc-help dl dt')].map((d) => d.textContent)")
+        check('help: what each figure means', 'Still to come in' in helps and 'Received, not yet applied' in helps, helps)
+        await pg.keyboard.press('Escape')
+
+        # Another Accounts list changed (e.g. a write-off on Unpaid self-funded invoices): read again before shown
+        n0 = len(S['reports'])
+        await pg.evaluate("UPC.live.touch(['upi'])")
+        await until(pg, "!document.querySelector('[data-upc-accounts-overview] [data-a=refresh]').disabled", timeout=30)
+        await idle(pg, 2000)
+        check('read again when another Accounts list changes', len(S['reports']) == n0 + 1, S['reports'][n0:])
+        look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-accounts-overview]'); return r.classList.contains('upc-native') && !r.shadowRoot && r.querySelector('table').className.startsWith('table '); })()")
+        check('Halaxy look', look)
+        check('no page errors', not errors, errors)
+        await ctx.close()
+
+        S.update({'reports': [], 'deps': []})
+        ctx = await context(browser, 'Wendy Pritchard')
+        pg = await ctx.new_page()
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-accounts-overview')
+        await until(pg, "!!document.querySelector('[data-upc-accounts-overview] .card')", timeout=30)
+        check('Wendy sees it (CH, 18 Dec 2026)', bool(S['reports']))
+        await ctx.close()
+
+        S.update({'reports': [], 'deps': []})
+        ctx = await context(browser, 'Physio One')
+        pg = await ctx.new_page()
+        await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-accounts-overview')
+        await idle(pg, 3000)
+        check('someone else: no menu item, no page, nothing read', not await pg.evaluate("!!document.querySelector('a.upc-ovw-menu, [data-upc-accounts-overview]')") and not S['reports'] and not S['deps'])
+        await browser.close()
+    print('\n' + ('All passed' if not FAILS else '%d failed' % len(FAILS)))
+    sys.exit(1 if FAILS else 0)
+
+
+asyncio.run(main())

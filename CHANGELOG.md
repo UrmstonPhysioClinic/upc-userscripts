@@ -1,5 +1,13 @@
 # Changelog
 
+## Accounts overview 0.1.0 (new), Accounts 0.1.4, core 0.1.122, Health check 1.1.83, 18 Dec 2026 (beta)
+- **Accounts Overview** (CH, 18 Dec 2026: "eyes on the money at every step"): the first Accounts tab, so Accounts opens on it. For Carl and Wendy (Clinic settings, Who sees what: Accounts overview).
+  - Summary: owed to the clinic, received but not yet applied (deposits on the insurer profiles), and still to come in (owed less those deposits).
+  - Owed to the Clinic, each invoice counted once at its step: owed by insurers (not billed yet, billed not submitted, submitted under 30 days, submitted 30 days or more) and owed by patients (excesses owed, self-funded), each with a count and amount, linking to the Accounts page it is worked on.
+  - To Write Off: funded invoices over 6 months old and self-funded over 6 years old, not in the totals.
+  - One Unpaid Invoices report and one deposit list per insurer profile; read again when over 15 minutes old or when another Accounts list changes. Reads only.
+- Core: the live list code `overview` ('ovw'), the Who sees what setting, and the menu order.
+
 ## Unpaid self-funded invoices 0.4.0, 18 Dec 2026 (beta; Accounts 0.1.3, Bank statement 0.6.4, Health check 1.1.82, Insurer payments due 0.1.17, Ready to bill 0.4.21, Remittances 0.9.9 for the new name)
 - Unpaid private invoices is now **Unpaid Self-Funded Invoices** (CH, 18 Dec 2026: "we tend to use self funded rather than private") on the tab, menu, page, To do and in Script settings.
 - Self-funded invoices only (funder blank or Self-Funded), newest first so anything missed recently is at the top: This Week, Between 1 and 4 Weeks, Over 4 Weeks, then Over 6 Years when there are any.
