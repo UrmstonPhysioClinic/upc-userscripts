@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.18
+// @version      0.4.19
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.4.18';
+  const VERSION = '0.4.19';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -61,6 +61,10 @@
     MIN_FEES_NO_EXCESS = () => rule('readyToBill.minFees', 2), ROLLING_DAYS = () => rule('readyToBill.rollingDays', 28), SOON_DAYS = () => rule('readyToBill.soonDays', 7);
   const REFRESH_EVERY = 2 * 3600e3;    // menu count
   const PAGE_FRESH = 10 * 60e3;        // the page re-checks when its results are older than this
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past PAGE_FRESH, checked again before it is shown once
+  // Invoice Funder has billed a patient (on any PC), and kept up to date while the page is open.
+  let lv = null;
+  const live = () => lv || (lv = U().live('rtb', { maxAge: PAGE_FRESH }));
   const KEY = 'upc-rtb:';
   const NOT_ATTENDED = /did not attend|did-not-attend|cancel/i;
   const MID_TREATMENT = /bupa|axa|wpa|aviva/i;
@@ -274,7 +278,7 @@
     const order = { due: 0, check: 1, held: 2, later: 3 };
     list.sort((a, b) => order[a.state] - order[b.state] || (a.oldest || 0) - (b.oldest || 0));
     const result = {
-      at: Date.now(), by: VERSION,
+      at: Date.now(), started: now, by: VERSION,
       due: list.filter((g) => g.state === 'due').length,
       unsent: [...unsent.values()].sort((a, b) => (a.when || 0) - (b.when || 0)),
       rows: list.map((g) => ({
@@ -472,10 +476,10 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = live().shown(kept);
     const head = (withAction) => '<thead><tr><th>Patient</th><th>Funder</th><th class="number">Unbilled</th><th>Oldest Fee</th><th>Status</th><th>Invoices</th>' + (withAction ? '<th></th>' : '') + '</tr></thead>';
     const bq = U().ui.batch('ready-to-bill', 'Setting fees to £ 0.00', 'set to £ 0.00', jobs.length + (jobBusy !== null ? 1 : 0), [...zeroed.values()].filter((z) => !z.ok).length);
-    let h = '<div class="upc-rtb">' + U().ui.page.bar('Ready to bill', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at))));
+    let h = '<div class="upc-rtb">' + U().ui.page.bar('Ready to bill', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : '')));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     if (r) {
       const due = r.rows.filter((x) => x.state === 'due'), rest = r.rows.filter((x) => x.state !== 'due');
@@ -507,6 +511,7 @@
     state.running = true;
     state.error = '';
     state.status = 'Checking...';
+    live().checking(true);
     render();
     try {
       if (locked()) {
@@ -523,6 +528,7 @@
       state.error = 'Could not check: ' + (e.message || e);
       tellHealthCheck(e);
     }
+    live().checking(false);
     state.running = false;
     render();
     paintBadge();
@@ -552,7 +558,7 @@
       "<h6>How to Use It</h6>",
       "<ul><li><b>Invoice Funder</b> on a row opens the patient's invoice to bill it: the clinic's Invoice Funder merges the fees and bills the insurer in one go. On a Bupa or AXA invoice, Portal fill then fills the claim on the insurer's portal for you to check and submit.</li>",
       "<li>A cancelled or did-not-attend fee that shouldn't be billed can be set to £ 0.00 from its row, after confirming.</li>",
-      "<li><b>Check now</b> works the list out again; it is also checked every 2 hours.</li></ul>",
+      "<li>The list is worked out again before it is shown when it is over 10 minutes old or Invoice Funder has billed a patient since, and stays up to date while the page is open; it is also checked every 2 hours. <b>Check now</b> works it out again straight away.</li></ul>",
       "<h6>Related</h6>",
       "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
       "<p>Once the insurer pays, the remittance is read on Remittances and the money comes in on Bank Statements.</p>",
@@ -563,12 +569,18 @@
     pullShared(0).then(() => {
       render(); paintBadge();
       const r2 = store.get('result', null);
-      if (!r2 || Date.now() - r2.at > PAGE_FRESH || r2.by !== VERSION) run();
+      if (live().due(r2) || r2.by !== VERSION) run();
       else loadDetails();
+    });
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      if (!state.running) render();
+      if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) pullShared(0).then(() => { if (root && live().due(store.get('result', null))) run(); else render(); });
     });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -576,7 +588,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U()) { console.error('[UPC ready to bill] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC ready to bill] needs the core library'); return; }
     if (!allowed()) return;
     if (!document.getElementById('upc-rtb-css')) { const st = document.createElement('style'); st.id = 'upc-rtb-css'; st.textContent = CSS; document.head.appendChild(st); }
     // Under Finances, after Remittances, opening over Halaxy's Invoices page (as Remittances does).

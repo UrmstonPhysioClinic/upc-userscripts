@@ -368,6 +368,14 @@ async def main():
         await pg.wait_for_function("!document.querySelector('[data-a=refresh]').disabled", timeout=60000)
         again = S['log'][n:]
         check('checking again reuses invoice details', not [x for x in again if re.search(r'/invoice/\d+$', x[1])] and any(x[1].endswith('/report/finance/0') for x in again), again)
+        # Live list (CH, 18 Dec 2026): Invoice Funder bills a patient in the second tab: the open page works the list out
+        # again at once, and doesn't show the old one meanwhile
+        n = len(S['log'])
+        await pg2.evaluate("UPC.live.touch([UPC.live.codes.readyToBill])")
+        await pg.wait_for_function("document.querySelector('[data-a=refresh]').disabled", timeout=10000)
+        hidden = await pg.evaluate("!document.querySelector('[data-upc-ready-to-bill] .card')")
+        await pg.wait_for_function("!document.querySelector('[data-a=refresh]').disabled", timeout=60000)
+        check('billed elsewhere: the open page checks again without showing the old list', hidden and any(x[1].endswith('/report/finance/0') for x in S['log'][n:]), (hidden, S['log'][n:]))
         await ctx.close()
 
         # Scenario 2: Monday 30 Nov 2026 (the last working day): nothing special any more (rolling, CH 14 Nov 2026)

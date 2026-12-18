@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Invoice Funder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.8.9
+// @version      0.8.10
 // @upc-was      bill-funder.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/invoice-funder.user.js
@@ -41,7 +41,7 @@
   if (window.__upcBillFunder) return;
   window.__upcBillFunder = true;
 
-  const VERSION = '0.8.9';
+  const VERSION = '0.8.10';
   const MAX_AGE_DAYS = 183;   // about 6 months
   const NOT_ATTENDED = /cancel|did-not-attend|dna|reject|declin|reschedul/i;
   const DAY = 86400e3;
@@ -409,6 +409,7 @@
           U().ui.run.tick(st.prog);
         }
         U().ui.run.end(st.prog, 'Done.');
+        if (U().live) U().live.touch([U().live.codes.readyToBill]);   // its cancelled and did-not-attend fees changed
         st.phase = 'done';
         render();
       }
@@ -427,6 +428,9 @@
           U().ui.run.end(st.prog);
           st.phase = 'failed';
         }
+        // Ready to bill and Unpaid private invoices are worked out again before they are next shown, on every PC (core's
+        // UPC.live; CH, 18 Dec 2026), whether billing finished or stopped part-way.
+        if (U().live) U().live.touch([U().live.codes.readyToBill, U().live.codes.unpaidPrivate]);
         render();
       }
     });
