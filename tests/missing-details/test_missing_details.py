@@ -181,10 +181,11 @@ async def main():
             "<input name='patientdetailmain[linkPaG][linkpagaddresses][0][address][postcode]' value='M41 0AA'></form>", 'text/html');
           const got = (l, c, l2) => { const m = window.upcMissingDetails.detailsFrom(form(l, c, l2)).missing; return m.includes('address') ? 'address' : m.includes('number') ? 'number' : 'ok'; };
           return [['Urmston', 'Trafford'], ['Rosemount', 'Manchester'], ['Bolton', 'Bolton'], ['12 Test Road', 'Urmston'], ['Flat 2, Urmston', 'Manchester'],
-                  ['Test Road', 'Urmston'], ['Test St.', 'Urmston'], ['Oak Court', 'Urmston'], ['Oak Court', 'Urmston', 'Flat 3'], ['Rose Cottage', 'Urmston', 'Test Lane'], ['12a', 'Urmston', 'Test Road']].map((x) => got(...x));
+                  ['Test Road', 'Urmston'], ['Test St.', 'Urmston'], ['Oak Court', 'Urmston'], ['Oak Court', 'Urmston', 'Flat 3'], ['Rose Cottage', 'Urmston', 'Test Lane'], ['12a', 'Urmston', 'Test Road'],
+                  ['The Grange', 'Urmston'], ['Ivy Bank', 'Urmston', 'Test Road'], ['Ivy Bank', 'Urmston', 'Urmston'], ['Test Road', 'Urmston', 'Flixton']].map((x) => got(...x));
         })()''')
-        check('address: a place name alone missing; a house name or a numbered street fine; a street with no house number: house number missing',
-              addr == ['address', 'ok', 'address', 'ok', 'ok', 'number', 'number', 'number', 'ok', 'ok', 'ok'], addr)
+        check('address: a place name alone missing; a house name or a numbered street fine; a street with no house number: house number missing; a house name starting "The" or above a street: fine',
+              addr == ['address', 'ok', 'address', 'ok', 'ok', 'number', 'number', 'number', 'ok', 'ok', 'ok', 'ok', 'ok', 'number', 'number'], addr)
         check('what is missing, and the email as well where it is missing', by.get('Patient B', ['', ''])[1].startswith('date of birth, phone number') and by['Patient C'][1].startswith('address')
               and by['Patient H'][1].startswith('first name, last name'), need)
         check('next appointment with the practitioner, and last seen', '18-Nov-2026 10:00 with Physio Two' in by.get('Patient B', ['', '', '', ''])[2] and by.get('Patient B', ['', '', '', ''])[3] == '27-Oct-2026'
