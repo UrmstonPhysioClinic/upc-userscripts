@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.7
+// @version      0.9.8
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.7';
+  const VERSION = '0.9.8';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -840,11 +840,12 @@
     const r = state.remit;
     const fixes = state.results.filter((x) => x.status === 'fix');
     const listed = cachedReg();
+    rowHtml.stale = !regCurrent(listed);
     const checkBtn = '<button type="button" class="btn btn-outline-primary" data-act="check"' + (view.checking ? ' disabled' : '') + '>' + (view.checking ? 'Checking...' : 'Check now') + '</button>';
     // Upload opens a pop-up to drop or choose the PDF (CH, 11 Dec 2026: a button, not a card always on the page); the file
     // box stays in the page, so the pop-up and the page share one way in.
     const uploadBtn = '<button type="button" class="btn btn-primary" data-act="upload"' + (state.busy ? ' disabled' : '') + '>Upload remittance</button>';
-    const top = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', uploadBtn + ' ' + checkBtn, view.checking ? UPC.ui.run.inline('Checking...') : view.error ? '<span class="upc-err">' + esc(view.error) + '</span>' : UPC.ui.page.checked(listed.checked)) +
+    const top = '<div class="upc-rem">' + UPC.ui.page.bar('Remittances', uploadBtn + ' ' + checkBtn, view.checking ? UPC.ui.run.inline('Checking...') : view.error ? '<span class="upc-err">' + esc(view.error) + '</span>' : rowHtml.stale ? UPC.ui.page.outOfDate(listed.checked) : UPC.ui.page.checked(listed.checked)) +
       '<input type="file" accept="application/pdf" hidden data-upload>' +
       '<div class="upc-rem-status" aria-live="polite"></div>';
     // The remittance open now: under its own row in the list once it has one (CH, 11 Dec 2026: "opens the details
@@ -1580,6 +1581,14 @@
   // still unpaid, the insurer profile's deposits: settled once the insurer invoices and the patient invoices its excess
   // went to are all paid. Settled ones are listed for 90 days.
   const REG_V = 1, KEEP_SETTLED = 90 * DAY, STALE = 3 * 3600e3;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): each remittance's status is never shown once its check is over 10
+  // minutes old, or Bank statement has recorded payments since (on any PC): the rows stay (insurer, date, total and
+  // invoices don't change) with "Not checked yet" until they are checked again, which starts at once. Kept up to date
+  // while the page is open. What it changes in Halaxy marks Insurer payments due and Unpaid private invoices out of date.
+  let lv = null;
+  const live = () => lv || (lv = UPC.live('rem', { maxAge: 10 * 60e3 }));
+  const regCurrent = (r) => live().current({ at: r.checked, started: r.checkedFrom || r.checked });
+  const touchRelated = () => live().touch([UPC.live.codes.insurerDue, UPC.live.codes.unpaidPrivate]);
   const view = { checking: false, error: '', backing: null };
   const regStore = () => UPC.storage('upc-remit-reg:');
   const reg = () => UPC.sharedResult('Remittances');
@@ -1676,6 +1685,8 @@
     const wait = UPC.http.pausedFor();
     if (wait > 0) { setTimeout(() => refresh().catch(() => {}), wait + 1000); return; }
     view.checking = true; view.error = '';
+    const started = Date.now();
+    live().checking(true);
     if (state.unmount && !state.busy) render();
     try {
       const snap = await freshReg(0);
@@ -1719,6 +1730,7 @@
       }
       await change((r) => {
         r.checked = Date.now();
+        r.checkedFrom = started;
         Object.keys(states).forEach((k) => {
           const x = r.items[k];
           if (!x || x.settled) return;
@@ -1731,6 +1743,7 @@
       throw e;
     } finally {
       view.checking = false;
+      live().checking(false);
       if (state.unmount && !state.busy) render();
     }
   }
@@ -1742,12 +1755,12 @@
   const NOT_YET = ['Not checked yet', 'wait'];
   const STATUS = { file: ['Not attached', 'warn'], move: ['Excess to move', 'warn'], check: ['Needs checking', 'err'], deposit: ['Deposit to apply', 'info'], late: ['Payment overdue', 'warn'], bank: ['Not in the bank', 'wait'], patient: ['Patient owes excess', 'wait'], held: ['Excess held', 'warn'], settled: ['Settled', 'ok'] };
   function rowHtml(x) {
-    const st = x.settled ? STATUS.settled : x.state ? STATUS[x.state.code] : NOT_YET;
+    const st = x.settled ? STATUS.settled : x.state && !rowHtml.stale ? STATUS[x.state.code] : NOT_YET;
     const invs = (x.inv || []).map((i) => '<a href="' + esc(UPC.base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.n) + '</a>').join(', ');
     const hist = (x.hist || []).map((h) => esc(UPC.dayLabel(h[0]) + ' ' + h[2] + (h[1] && h[1] !== 'UPC scripts' ? ' by ' + h[1] : ''))).join('<br>');
     return '<tr data-upc-id="' + esc(x.key) + '"' + (x.key === state.key && state.remit ? ' class="upc-row-open"' : '') + '><td>' + esc(x.insurer) + '</td><td data-sort="' + esc(x.date) + '">' + esc(isoLabel(x.date)) + '</td><td>' + esc(x.ref || '') + '</td>' +
       '<td class="number">' + (typeof x.total === 'number' ? fmt(x.total) : '') + '</td><td>' + invs + '</td>' +
-      '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled ? ' ' + esc(x.state.note) : '') + '</td>' +
+      '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled && !rowHtml.stale ? ' ' + esc(x.state.note) : '') + '</td>' +
       '<td class="text-muted">' + hist + '</td>' +
       '<td class="upc-rem-acts"><button type="button" class="btn btn-outline-primary-light" data-act="view" data-key="' + esc(x.key) + '">' + (x.key === state.key && state.remit ? 'Hide' : 'View') + '</button>' +
       (x.file ? '<button type="button" class="btn btn-outline-primary-light" data-act="pdf" data-key="' + esc(x.key) + '">Open PDF</button>' : '') + excessActs(x) + '</td></tr>';
@@ -1778,7 +1791,7 @@
       ['patient', 'The insurer has paid. The patient\'s excess is unpaid.'],
       ['held', 'The patient\'s excess is on hold while they sort it out with the insurer.'],
       ['settled', 'The insurer\'s invoices and the patients\' excesses are all paid.'],
-    ].map(([k, t]) => [STATUS[k], t]).concat([[NOT_YET, 'Not checked in Halaxy since it was read. Check now checks it.']]);
+    ].map(([k, t]) => [STATUS[k], t]).concat([[NOT_YET, 'Not checked in Halaxy since it was read, or its last check is out of date (over 10 minutes old, or payments recorded since): it is checked again straight away.']]);
     return '<dl>' + rows.map(([st, t]) => '<dt>' + UPC.ui.page.pill(st[0], st[1]) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>';
   }
 
@@ -2058,11 +2071,11 @@
   function bind() {
     sh.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]');
-      if (act && act.dataset.act === 'apply') apply();
+      if (act && act.dataset.act === 'apply') apply().finally(touchRelated);
       if (act && act.dataset.act === 'recheck') recheck(+act.dataset.i);
       if (act && act.dataset.act === 'addline') addLine();
       if (act && act.dataset.act === 'settotal') setTotal();
-      if (act && act.dataset.act === 'retry') retry();
+      if (act && act.dataset.act === 'retry') retry().finally(touchRelated);
       if (act && act.dataset.act === 'check') refresh().catch(() => {});
       if (act && act.dataset.act === 'view') { if (act.dataset.key === state.key && state.remit) closeOpen(); else viewSaved(act.dataset.key); }
       if (act && act.dataset.act === 'upload') openUpload();
@@ -2071,7 +2084,7 @@
       if (act && act.dataset.act === 'pdf') openPdf(act.dataset.key);
       if (act && act.dataset.act === 'hold') hold(act.dataset.key, act.dataset.pid, true);
       if (act && act.dataset.act === 'release') hold(act.dataset.key, act.dataset.pid, false);
-      if (act && act.dataset.act === 'back') moveBack(act.dataset.key, act.dataset.pid);
+      if (act && act.dataset.act === 'back') moveBack(act.dataset.key, act.dataset.pid).finally(touchRelated);
     });
     sh.addEventListener('keydown', (e) => {
       const ds = e.target.dataset || {};
@@ -2159,15 +2172,25 @@
       "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
     ].join('')).replace('{KEY}', keyDl()));
     state.unmount = UPC.ui.mountPage('Remittances', root, MENU_CLS);
-    // The list as every PC sees it, checked again when the last check is over 10 minutes old.
+    // The list as every PC sees it, checked again when it is out of date (core's UPC.live), and kept so while open.
+    const due = () => { const r = cachedReg(); return Object.keys(r.items).length && !view.checking && live().due({ at: r.checked, started: r.checkedFrom || r.checked }); };
     freshReg(60e3).catch(() => {}).then(() => {
       if (!state.unmount) return;
       if (!state.busy) render();
-      if (Date.now() - (cachedReg().checked || 0) > 10 * 60e3 && Object.keys(cachedReg().items).length) refresh().catch(() => {});
+      if (due()) refresh().catch(() => {});
+    });
+    state.stopWatch = live().watch((why) => {
+      if (!state.unmount) return;
+      (why === 'storage' || why === 'change' ? Promise.resolve() : freshReg(60e3).catch(() => {})).then(() => {
+        if (!state.unmount) return;
+        if (!state.busy) render();
+        if (document.visibilityState === 'visible' && due()) refresh().catch(() => {});
+      });
     });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
   }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.120
+// @version      0.1.121
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.120';
+  const VERSION = '0.1.121';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -863,7 +863,11 @@
     });
   }
 
-  const rebate = { plan: planMove, apply: applyMove, resume: resumeMove, back: moveBack };
+  // Every rebate change moves money between a patient invoice and an insurer invoice, so Unpaid private invoices and
+  // Insurer payments due are worked out again before they are next shown, on every PC (core's live lists; CH, 18 Dec 2026),
+  // whether the change finished or stopped part-way.
+  const touchingOwed = (fn) => async function () { try { return await fn.apply(this, arguments); } finally { live.touch(['upi', 'ipd']); } };
+  const rebate = { plan: planMove, apply: touchingOwed(applyMove), resume: touchingOwed(resumeMove), back: touchingOwed(moveBack) };
 
   // ------------------------------------------------------------------ files
 
@@ -1822,6 +1826,7 @@
     const res = await http.postForm(path, pairs);
     if (!res || !['POPUP', 'REFRESH', 'OK'].includes(res.status)) http.expectRefresh(res, 'Adding the task');
     if (list && !listed(await list())) throw new UPCError('Halaxy accepted the task, but it does not show ' + where + '.');
+    live.touch(['todo']);   // To do reads the tasks again before it is next shown (CH, 18 Dec 2026)
     return true;
   }
 
@@ -2816,6 +2821,10 @@
         '<div class="upc-page-sub">' + (sub || '') + '</div>';
     },
     // "Checked at 12:30 on 16-Nov-2026." for the line under the title bar.
+    // Under the title while a list is not shown because it is out of date and can't be checked just now.
+    outOfDate(ms) {
+      return '<span class="text-muted">Out of date' + (ms ? ': checked at ' + new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' on ' + dayLabel(ms) : '') + '. Press Check now.</span>';
+    },
     checked(ms) {
       return ms ? '<span class="text-muted">Checked at ' + new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' on ' + dayLabel(ms) + '.</span>' : '';
     },
@@ -3340,7 +3349,11 @@
   function markActive() {
     const now = Date.now();
     if (now - activeMark < 30e3) return;
+    // Back at the PC after a while away (no use in any tab for 30 minutes): open pages bring themselves up to date.
+    let last = activeMark;
+    try { last = Math.max(last, Number(localStorage.getItem(BG.key)) || 0); } catch (e) { /* storage blocked */ }
     activeMark = now;
+    if (last && now - last >= BG.idleMs) setTimeout(() => document.dispatchEvent(new CustomEvent('upc-core-back')), 0);
     try { localStorage.setItem(BG.key, String(now)); } catch (e) { /* storage blocked */ }
   }
   ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove'].forEach((t) => document.addEventListener(t, markActive, { capture: true, passive: true }));
@@ -3660,6 +3673,142 @@
       release: () => claims().write({}).catch(() => {}),
     };
   }
+
+  // ------------------------------------------------------------------ live lists (CH, 18 Dec 2026)
+  // Wherever a list is looked at, it is up to date, without Check now:
+  //  - A page never shows a list past its limit (maxAge): on opening, a current list shows at once; otherwise the page
+  //    re-checks and shows the list when it has it. While a page is open it re-checks before its list goes out of date
+  //    (the list stays on screen meanwhile), and re-reads what other PCs and tabs have done every 2 minutes while someone
+  //    is using the PC, and on coming back to the tab or to the PC.
+  //  - An action (a card removed, an invoice written off, a request sent) is recorded at once for every tab on this PC
+  //    and, a few seconds later, for every PC, in the "UPC shared checks: Live" note: "<list>.<row> | <when> | <outcome>".
+  //    Every page showing that row shows it as done until a check that started after the action has been saved.
+  //  - An action that changes what another list should show (payments recorded on Bank statement change Remittances and
+  //    Insurer payments due) marks that list out of date ("t.<list>"), so it re-checks before it is shown again.
+  // Records are kept 3 days: a record matters only until every PC has checked again since, and every list re-checks
+  // within its limit (the longest, Record retention, re-checks on opening once a record is newer than its list).
+  // Times on the shared note are to the minute, so a record or mark from another PC counts against a check that started
+  // up to a minute after it (at worst, one check too many); this PC's own are to the millisecond.
+  const LIVE = { keep: 3 * 86400e3, pollMs: 2 * 60e3, flushQuietMs: 4e3, flushMaxMs: 30e3, key: 'upc-live:r', pendingKey: 'upc-live:pending' };
+  const liveNote = () => shared('Live', { keep: LIVE.keep, file: 'core.user.js' });
+  // Records not yet on the shared note, kept in this PC's storage too: a page that reloads straight after an action
+  // (Rebate sync) sends them from the next page instead of losing them.
+  const livePending = (() => { try { return JSON.parse(localStorage.getItem('upc-live:pending') || '{}') || {}; } catch (e) { return {}; } })();
+  const liveKeepPending = () => { try { if (Object.keys(livePending).length) localStorage.setItem(LIVE.pendingKey, JSON.stringify(livePending)); else localStorage.removeItem(LIVE.pendingKey); } catch (e) { /* storage blocked */ } };
+  let liveFlushT = 0, liveFirstAt = 0;
+  function liveLocal() { try { return JSON.parse(localStorage.getItem(LIVE.key) || '{}') || {}; } catch (e) { return {}; } }
+  function liveRecord(keys, value) {
+    const now = Date.now(), all = liveLocal();
+    Object.keys(all).forEach((k) => { if (!(now - all[k].at < LIVE.keep)) delete all[k]; });
+    keys.forEach((k) => { all[k] = { at: now, v: value }; livePending[k] = { value, at: now }; });
+    liveKeepPending();
+    try { localStorage.setItem(LIVE.key, JSON.stringify(all)); } catch (e) { /* storage blocked: this tab still knows */ }
+    liveMem = all;
+    // Shared with the other PCs in one save once actions stop for a few seconds (a batch of twenty is one save).
+    if (!liveFirstAt) liveFirstAt = now;
+    clearTimeout(liveFlushT);
+    liveFlushT = setTimeout(liveFlush, Math.max(0, Math.min(LIVE.flushQuietMs, liveFirstAt + LIVE.flushMaxMs - now)));
+    liveTell();
+  }
+  let liveMem = null;
+  async function liveFlush() {
+    liveFirstAt = 0;
+    const out = Object.assign({}, livePending);
+    Object.keys(livePending).forEach((k) => delete livePending[k]);
+    liveKeepPending();
+    if (!Object.keys(out).length) return;
+    try { await liveNote().write(out); } catch (e) {
+      Object.keys(out).forEach((k) => { if (!(k in livePending)) livePending[k] = out[k]; });
+      liveKeepPending();
+      liveFlushT = setTimeout(liveFlush, 60e3);
+      console.warn('[UPC live]', e);
+    }
+  }
+  if (Object.keys(livePending).length) liveFlushT = setTimeout(liveFlush, 8e3);   // left by the last page
+  window.addEventListener('pagehide', () => { if (Object.keys(livePending).length) liveFlush(); });
+  // One record's time and outcome, this PC's (exact) before the shared note's (to the minute: up to 60 s later).
+  function liveGet(k) {
+    const mine = (liveMem || (liveMem = liveLocal()))[k];
+    if (mine) return { at: mine.at, v: mine.v, exact: true };
+    const r = liveNote().cached()[k];
+    return r && r.at !== null ? { at: r.at, v: r.value, exact: false } : null;
+  }
+  // True when something recorded at rec happened after a check that started at `from`.
+  // (A check started in the same millisecond as a mark on this PC started after it: the mark is what started it.)
+  const liveAfter = (rec, from) => !!rec && (rec.exact ? rec.at > from : rec.at + 60e3 > from);
+  const liveListeners = new Set();
+  function liveTell(why) { liveListeners.forEach((fn) => { try { fn(why || 'change'); } catch (e) { console.warn('[UPC live]', e); } }); }
+  window.addEventListener('storage', (e) => { if (e.key === LIVE.key) { liveMem = null; liveTell('storage'); } });
+
+  // A list: code (short, letters only: 'cof'), opts { maxAge (ms a check counts as current), related (codes of lists
+  // its actions change) }. A result is the page's stored object with at (finished) and, from 0.1.121, started.
+  function live(code, opts) {
+    opts = opts || {};
+    const maxAge = opts.maxAge || 10 * 60e3;
+    let checkFrom = 0;
+    const from = (r) => (r && (r.started || r.at)) || 0;
+    const h = {
+      code,
+      maxAge,
+      // When the list was last marked out of date (0 if never).
+      changedAt() { const t = liveGet('t.' + code); return t ? t : null; },
+      // The list counts as current: checked within its limit, and nothing has changed it since that check started.
+      current(r) {
+        if (!r || !r.at) return false;
+        if (liveAfter(liveGet('t.' + code), from(r))) return false;
+        return Date.now() - r.at < maxAge || (!!checkFrom && checkFrom - r.at < maxAge);
+      },
+      // The result to show (null: the page shows that it is checking, or that the list is out of date).
+      shown(r) { return h.current(r) ? r : null; },
+      // A check should start now: no current list, or it goes out of date within the next poll.
+      due(r) { return !h.current(r) || (!checkFrom && Date.now() - r.at > maxAge - LIVE.pollMs); },
+      // A check has started or ended (the list on screen stays while a check that started when it was current runs).
+      checking(on) { checkFrom = on ? Date.now() : 0; },
+      // Records actions on rows (keys as the page knows them), outcome a short word ('ok', 'sent', 'skip').
+      done(keys, outcome) { liveRecord((keys || []).map((k) => code + '.' + k), outcome || 'ok'); },
+      // { key: outcome } for this list's rows acted on since the check behind r started.
+      doneOf(r) {
+        const out = {}, since = from(r), pre = code + '.';
+        const mine = liveMem || (liveMem = liveLocal()), theirs = liveNote().cached();
+        new Set(Object.keys(mine).concat(Object.keys(theirs))).forEach((k) => {
+          if (!k.startsWith(pre)) return;
+          const rec = liveGet(k);
+          if (liveAfter(rec, since)) out[k.slice(pre.length)] = rec.v;
+        });
+        return out;
+      },
+      // Marks lists out of date (default: the related lists).
+      touch(codes) { const cs = codes || opts.related || []; if (cs.length) liveRecord(cs.map((c) => 't.' + c), 'x'); },
+      // While the page is open: fn(why) on an action in any tab, on a new read of the other PCs' actions, on coming
+      // back to the tab or the PC, and every 2 minutes while the page is seen and the PC in use. Returns stop.
+      watch(fn) {
+        let busy = false;
+        const tick = async (why) => {
+          // Opening the page, or coming back to it, is someone using it; the 2-minute re-read waits for someone at the PC.
+          if (busy || document.visibilityState !== 'visible' || (why === 'poll' && !background.active()) || http.pausedFor() > 0) return;
+          busy = true;
+          try { await liveNote().read(why === 'poll' ? LIVE.pollMs - 10e3 : 30e3); } catch (e) { /* this PC's records still apply */ }
+          busy = false;
+          fn(why);
+        };
+        const onTell = (why) => fn(why);
+        const onVis = () => { if (document.visibilityState === 'visible') tick('focus'); };
+        const onBack = () => tick('back');
+        liveListeners.add(onTell);
+        document.addEventListener('visibilitychange', onVis);
+        document.addEventListener('upc-core-back', onBack);
+        const t = setInterval(() => tick('poll'), LIVE.pollMs);
+        tick('open');
+        return () => { liveListeners.delete(onTell); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('upc-core-back', onBack); clearInterval(t); };
+      },
+    };
+    return h;
+  }
+  // Marks lists out of date from a script that has no list of its own (Invoice Funder, Rebate sync).
+  live.touch = (codes) => { if (codes && codes.length) liveRecord(codes.map((c) => 't.' + c), 'x'); };
+  // The lists and what changes them, so every script names them the same way.
+  live.codes = { cardsOnFile: 'cof', unpaidPrivate: 'upi', recordRetention: 'rr', reviewRequests: 'rq', openEnded: 'oer', patientForms: 'pf',
+    readyToBill: 'rtb', insurerDue: 'ipd', remittances: 'rem', bankStatement: 'bank', missingDetails: 'md', toDo: 'todo' };
 
   // ------------------------------------------------------------------ note facts
 
@@ -4100,7 +4249,7 @@
   setInterval(paintCounts, 15000);
 
   window.UPC = Object.freeze({
-    version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, settings, load, ui,
+    version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, live, settings, load, ui,
     user, storage, calendar, arrivals, wording, background,
   });
 })();

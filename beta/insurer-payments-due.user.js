@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Insurer payments due (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.15
+// @version      0.1.16
 // @upc-was      funder-chaser.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/insurer-payments-due.user.js
@@ -31,7 +31,7 @@
   if (window.__hxFunderChaser) return;
   window.__hxFunderChaser = true;
 
-  const VERSION = '0.1.15';
+  const VERSION = '0.1.16';
   const ROUTE = 'upc-funder-chaser';
   const MENU_CLS = 'upc-fc-menu';
   const ALLOWED = () => rule('insurerPayments.people', ['Carl Healy']);
@@ -42,6 +42,10 @@
   const LOOK_BACK_MONTHS = 18;         // how far back the report is read
   const REFRESH_EVERY = 12 * 3600e3;   // menu count: twice a day (it reads 18 months of the Unpaid Invoices report)
   const PAGE_FRESH = 10 * 60e3;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past PAGE_FRESH, worked out again before it is shown once
+  // Bank statement, Remittances or Rebate sync have changed what is paid (on any PC), and kept up to date while open.
+  let lv = null;
+  const live = () => lv || (lv = U().live('ipd', { maxAge: PAGE_FRESH }));
   const KEY = 'upc-fc:';
 
   const U = () => window.UPC;
@@ -68,6 +72,7 @@
   // ------------------------------------------------------------------ the check
 
   async function check(say) {
+    const started = Date.now();
     const tell = say || (() => {});
     tell('Reading Halaxy\'s Unpaid Invoices report...');
     const from = new Date(today());
@@ -89,7 +94,7 @@
     const rows = [...invoices.values()].filter((i) => i.when !== null && i.when <= cutoff && (i.balance === null || i.balance > 0))
       .map((i) => Object.assign(i, { days: Math.floor((today() - i.when) / DAY), issued: /issued/i.test(i.status) }))
       .sort((a, b) => a.when - b.when);
-    const result = { at: Date.now(), by: VERSION, rows, overdue: rows.filter((r) => r.issued).length };
+    const result = { at: Date.now(), started, by: VERSION, rows, overdue: rows.filter((r) => r.issued).length };
     store.set('result', result);
     pushShared(result);
     return result;
@@ -156,8 +161,8 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
-    let h = '<div class="upc-fc">' + U().ui.page.bar('Insurer payments due', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
+    const kept = store.get('result', null), r = live().shown(kept);
+    let h = '<div class="upc-fc">' + U().ui.page.bar('Insurer payments due', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     if (r) {
       const due = r.rows.filter((x) => x.issued), active = r.rows.filter((x) => !x.issued);
@@ -180,6 +185,7 @@
     state.running = true;
     state.error = '';
     state.status = 'Checking...';
+    live().checking(true);
     render();
     try {
       if (locked()) {
@@ -196,6 +202,7 @@
       state.error = 'Could not check: ' + (e.message || e);
       tellHealthCheck(e);
     }
+    live().checking(false);
     state.running = false;
     render();
     paintBadge();
@@ -215,7 +222,7 @@
       "<h6>How to Use It</h6>",
       "<ul><li>Each row is one invoice, with every fee on it counted. Active invoices (not submitted yet) show greyed: they are on Ready to bill under Billed, Not Submitted.</li>",
       "<li>Open the invoice to check it, then chase the insurer. Nothing on this page changes Halaxy.</li>",
-      "<li>The list is worked out by one PC for the clinic, twice a day, and shared, so every PC shows the same.</li></ul>",
+      "<li>The list is worked out by one PC for the clinic, twice a day, and shared, so every PC shows the same. It is worked out again before it is shown when it is over 10 minutes old or payments have been recorded since, and stays up to date while the page is open.</li></ul>",
       "<h6>Related</h6>",
       "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
       "<p>An invoice leaves this list once the insurer's payment is applied (Bank Statements and Remittances).</p>",
@@ -226,11 +233,17 @@
     pullShared(0).then(() => {
       render(); paintBadge();
       const r2 = store.get('result', null);
-      if (!r2 || Date.now() - r2.at > PAGE_FRESH || r2.by !== VERSION) run();
+      if (live().due(r2) || r2.by !== VERSION) run();
+    });
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      if (!state.running) render();
+      if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) pullShared(0).then(() => { if (root && live().due(store.get('result', null))) run(); else render(); });
     });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -238,7 +251,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U()) { console.error('[UPC insurer payments due] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC insurer payments due] needs the core library'); return; }
     if (!allowed()) return;
     if (!document.getElementById('upc-fc-css')) { const st = document.createElement('style'); st.id = 'upc-fc-css'; st.textContent = CSS; document.head.appendChild(st); }
     // Under Finances, opening over Halaxy's Invoices page (as Ready to bill does).

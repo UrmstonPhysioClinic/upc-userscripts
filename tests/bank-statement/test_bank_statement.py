@@ -545,6 +545,8 @@ async def main():
         except Exception:
             print("rows when recording stalled:", S['added'], await pg.evaluate("[...document.querySelectorAll('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').slice(0, 300))"))
             raise
+        marks = await pg.evaluate("Object.keys(JSON.parse(localStorage.getItem('upc-live:r') || '{}')).sort()")
+        check('payments recorded: Remittances, Insurer payments due and Unpaid private invoices marked out of date (CH, 18 Dec 2026)', marks == ['t.ipd', 't.rem', 't.upi'], marks)
         rows = await pg.evaluate(ROWS)
         acts = {(r['cells'][1], r['cells'][3]): r['cells'][5] for r in rows}
         check('applied where a remittance names the invoices, added elsewhere', acts.get(('Bupa', '£ 120.00')) == 'Deposit applied' and acts.get(('Vitality', '£ 55.00')) == 'Deposit applied' and acts.get(('Simplyhealth', '£ 33.00')) == 'Deposit applied'

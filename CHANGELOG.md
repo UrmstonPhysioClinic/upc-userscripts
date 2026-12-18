@@ -1,5 +1,14 @@
 # Changelog
 
+
+## Core 0.1.121, Cards on file 0.1.6, Unpaid private invoices 0.3.3, Record retention 0.1.8, Review requests 0.5.23, Open-ended recalls 0.4.13, Patient forms 0.1.16, Ready to bill 0.4.19, Invoice Funder 0.8.10, Insurer payments due 0.1.16, Remittances 0.9.8, Bank statement 0.6.3, Missing details 0.2.15, To do 0.2.22, 18 Dec 2026 (beta)
+Live lists (CH, 18 Dec 2026: "wherever a user looks, they are not looking at outdated information, and are not required to press Check now").
+- **Never stale on opening:** a page shows its list only while it is current (its usual limit: 5 minutes for To do, 10 for Ready to bill, Insurer payments due and Remittances, 15 for Patient forms, 30 for Review requests, Open-ended recalls and Missing details, an hour for Unpaid private invoices, a day for Cards on file, a week for Record retention). Otherwise it checks again first and shows the progress bar, not the old list. Remittances keeps its rows (an open remittance sits under its row) and shows "Not checked yet" until each status is checked again.
+- **Actions show everywhere at once:** a card removed, an invoice written off, records set to Deleted, a review request sent or not asked: shown as done in every tab and on every PC (a shared note, "UPC shared checks: Live", lines kept 3 days), including after reopening the page. Before, Cards on file, Unpaid private invoices and Review requests forgot them on a reload until the next check, and Review requests offered Send review request again.
+- **Related pages:** recording payments on Bank statement makes Remittances, Insurer payments due and Unpaid private invoices check again before they are next shown; Invoice Funder does the same for Ready to bill and Unpaid private invoices; a rebate change (Rebate sync, Remittances) for Unpaid private invoices and Insurer payments due; a task added by any script for To do. On any PC.
+- **While open:** every page re-reads what other tabs and PCs have done every 2 minutes while someone is using the PC, and on coming back to the tab or the PC, and checks again before its list goes out of date (the list stays on screen meanwhile). Bank statement reads its register again each time too. Missing details drops a patient once their page has been opened after saving the details, on any PC.
+- Changes made in Halaxy directly still show at the next check, which each page's limit bounds.
+
 ## Missing details 0.2.14, 18 Dec 2026 (beta)
 - House names (CH, 18 Dec 2026). A first line starting "The" ("The Grange"), or with a street below it ("Ivy Bank" above "Church Road"), counts as a house name, so it no longer shows "house number" missing. Patients found missing a house number under 0.2.13 are read again.
 

@@ -16,6 +16,8 @@ from playwright.async_api import async_playwright
 ROOT = Path(__file__).resolve().parents[2]
 CORE = (ROOT / 'beta' / 'core.user.js').read_text().replace('perMinute: 45,', 'perMinute: 100000,')
 SCRIPT = (ROOT / 'beta' / 'old-balances.user.js').read_text()
+sys.path.insert(0, str(ROOT / 'tests'))
+from sharednotes import serve as shared_notes, text as note_text
 NOW = datetime.datetime(2026, 11, 22, 12, 0, tzinfo=datetime.timezone.utc)
 FAILS = []
 S = {}
@@ -70,6 +72,8 @@ def page_html(user):
 async def halaxy(route):
     req = route.request
     p = urllib.parse.urlparse(req.url).path
+    if await shared_notes(route, S.setdefault('notes', [])):
+        return
     js = lambda o: route.fulfill(body=json.dumps(o), content_type='application/json')
     if p.endswith('/report/finance/0'):
         S['reports'].append(urllib.parse.parse_qs(urllib.parse.urlparse(req.url).query).get('start', [''])[0])
@@ -161,6 +165,30 @@ async def main():
         await pg.click('[data-upc-ob-confirm] [data-c=yes]')
         await pg.wait_for_function("[...document.querySelectorAll('[data-upc-old-balances] tbody tr .upc-pill.upc-pill-ok')].length === 4", timeout=30000)
         check('both written off, one after the other; ticks cleared', [x[0] for x in S['posts']][2:] == [2058, 2059] and not await pg.evaluate("!!document.querySelector('[data-upc-bulk-for=month]')"), S['posts'])
+        # Live list (CH, 18 Dec 2026): the write-offs are shared with the other PCs. Another PC with the list from before
+        # them shows them as written off (once it has read the shared note), without checking again.
+        # (sent a few seconds after the last action: the clock moved on, then waited for the note to be saved)
+        live = ''
+        for _ in range(40):
+            await pg.clock.run_for(2000)
+            await asyncio.sleep(0.25)
+            live = note_text(S['notes'], 'UPC shared checks: Live')
+            if all(('upi.%d |' % i) in live for i in (1001, 1002, 2058, 2059)):
+                break
+        check('the write-offs shared in one note line each', all(('upi.%d |' % i) in live for i in (1001, 1002, 2058, 2059)), live)
+        kept = await pg.evaluate("Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('upc-ob:')).map((k) => [k, localStorage.getItem(k)]))")
+        n0 = len(S['reports'])
+        ctx2 = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
+        await ctx2.clock.install(time=(NOW + datetime.timedelta(minutes=5)).isoformat())
+        await ctx2.route('https://eu.halaxy.com/**', halaxy)
+        await ctx2.add_init_script("(() => { const k = %s; Object.keys(k).forEach((x) => localStorage.setItem(x, k[x])); })()" % json.dumps(kept))
+        await ctx2.add_init_script(CORE)
+        await ctx2.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + SCRIPT + "\n});")
+        pg2 = await ctx2.new_page()
+        await pg2.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-old-balances')
+        await pg2.wait_for_function("[...document.querySelectorAll('[data-upc-old-balances] tbody tr .upc-pill.upc-pill-ok')].length === 4", timeout=20000)
+        check('another PC: the written-off invoices show as written off, without checking again', len(S['reports']) == n0, S['reports'][n0:])
+        await ctx2.close()
         look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-old-balances]'); return r.classList.contains('upc-native') && !r.shadowRoot && r.querySelector('table').className.startsWith('table table-striped table-bordered'); })()")
         check('Halaxy look', look)
         check('no page errors', not errors, errors)

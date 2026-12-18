@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Cards on file (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.5
+// @version      0.1.6
 // @upc-was      stored-cards.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/cards-on-file.user.js
@@ -34,11 +34,15 @@
   if (window.__hxStoredCards) return;
   window.__hxStoredCards = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   const ROUTE = 'upc-cards-on-file';
   const MENU_CLS = 'upc-sc-menu';
   const DAY = 864e5;
   const FRESH = 24 * 3600e3;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past its limit, a removed card shows as removed on every
+  // PC and after opening the page again, and the page keeps itself up to date while open.
+  let lv = null;
+  const live = () => lv || (lv = U().live('cof', { maxAge: FRESH }));
   const U = () => window.UPC;
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const PEOPLE = () => rule('storedCards.people', ['Carl Healy']);
@@ -111,11 +115,17 @@
       due.push({ key: c.patientId + '-' + c.last4 + '-' + i, patientId: c.patientId, patient: c.patient, status: c.status, last4: c.last4, type: c.type, expiry: c.expiry, expiryText: c.expiryText, last });
     });
     due.sort((a, b) => a.last - b.last);
-    const result = { at: now, by: VERSION, after, cut, total: cards.length, kept, unknown, rows: due };
+    const result = { at: now, started: now, by: VERSION, after, cut, total: cards.length, kept, unknown, rows: due };
     store.set('result', result);
-    const a = document.querySelector('a.' + MENU_CLS);
-    if (a && U().todo) U().todo.publish('stored-cards', { title: 'Cards on file', cls: MENU_CLS, href: a.getAttribute('href'), count: due.length, rows: due.slice(0, 3).map((x) => x.patient + ', ' + x.type + ' ending ' + x.last4) });
+    publish();
     return result;
+  }
+  // The count on To do: cards still to remove (removed ones, here or on another PC, left out).
+  function publish() {
+    const r = store.get('result', null), a = document.querySelector('a.' + MENU_CLS);
+    if (!r || !a || !U().todo) return;
+    const gone = live().doneOf(r), left = r.rows.filter((x) => !gone[x.key]);
+    U().todo.publish('stored-cards', { title: 'Cards on file', cls: MENU_CLS, href: a.getAttribute('href'), count: left.length, rows: left.slice(0, 3).map((x) => x.patient + ', ' + x.type + ' ending ' + x.last4) });
   }
 
   // ------------------------------------------------------------------ remove (queued)
@@ -138,6 +148,8 @@
       // Funding tab read afresh each time, so ticking every copy removes every copy.
       await U().patient.deleteCard(j.patientId, on[0].id);
       done.set(j.key, 'ok');
+      live().done([j.key]);
+      publish();
     } catch (e) {
       done.set(j.key, e.message || String(e));
       state.errors.push('Not changed: ' + j.patient + ', card ending ' + j.last4 + ' (' + (e.message || e) + ')');
@@ -174,11 +186,11 @@
 
   // ------------------------------------------------------------------ the page
 
-  function table(rows) {
+  function table(rows, gone) {
     const base = U().base();
     return '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="due" data-upc-pick><thead><tr><th>Patient</th><th>Status</th><th>Card</th><th>Expires</th><th>Last Appointment</th><th data-upc-nosort></th></tr></thead><tbody>' +
       rows.map((x) => {
-        const q = queuedOf(x.key), d = done.get(x.key);
+        const q = queuedOf(x.key), d = done.get(x.key) || (gone[x.key] ? 'ok' : undefined);
         const act = q === 'busy' ? U().ui.run.inline('') : q === 'queued' ? 'Queued' : d === 'ok' ? '<span class="upc-ok">Removed</span>' : d ? '<span class="upc-err">Not changed</span>' : '';
         return '<tr data-upc-id="' + esc(x.key) + '"' + (q || d === 'ok' ? ' data-upc-nopick' : '') + '><td><a href="' + esc(base + '/patient/' + x.patientId + '/funding') + '" target="_blank" rel="noopener">' + esc(x.patient) + '</a></td>' +
           '<td>' + esc(x.status) + '</td><td>' + esc(x.type + ' ending ' + x.last4) + '</td><td class="upc-sc-date" data-sort="' + esc(x.expiry || 0) + '">' + esc(x.expiryText) + '</td>' +
@@ -195,14 +207,14 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = live().shown(kept), gone = r ? live().doneOf(r) : {};
     const btn = '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>';
     const bq = U().ui.batch('stored-cards', 'Removing cards', 'removed', jobs.length + (jobBusy !== null ? 1 : 0), state.errors.length);
-    let h = '<div class="upc-sc">' + U().ui.page.bar('Cards on file', btn, bq || (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
+    let h = '<div class="upc-sc">' + U().ui.page.bar('Cards on file', btn, bq || (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     if (r) {
-      h += U().ui.page.card('No longer needed', r.rows.length, '', bulk(r.rows) + table(r.rows));
+      h += U().ui.page.card('No longer needed', r.rows.length, '', bulk(r.rows) + table(r.rows, gone));
       h += '<p class="text-muted">Nothing booked or owed, last appointment before ' + esc(label(r.cut)) + '. ' + r.kept + ' of ' + r.total + ' cards kept' +
         (r.unknown ? '; ' + r.unknown + ' for patients not in the patient list left out' : '') + '.</p>';
     }
@@ -217,8 +229,10 @@
     state.error = '';
     state.status = 'Reading the Credit Card Expiry report...';
     if (!jobs.length && jobBusy === null) { state.errors = []; done.clear(); }
+    live().checking(true);
     render();
     try { await check((t) => { state.status = t; render(); }); } catch (e) { state.error = 'Could not check: ' + (e.message || e); tellHealthCheck(e); }
+    live().checking(false);
     state.running = false;
     render();
   }
@@ -244,10 +258,17 @@
     state.unmount = U().ui.mountPage('Cards on file', root, MENU_CLS);
     render();
     const r = store.get('result', null);
-    if (!r || Date.now() - r.at > FRESH || r.by !== VERSION) run();
+    if (live().due(r) || r.by !== VERSION) run();
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      publish();
+      if (!state.running) render();
+      if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) run();
+    });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -255,7 +276,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U() || !U().reports.storedCards || !U().patient.listAll) { console.error('[UPC cards on file] needs the core library'); return; }
+    if (!U() || !U().reports.storedCards || !U().patient.listAll || !U().live) { console.error('[UPC cards on file] needs the core library'); return; }
     U().user.whenAllowed(PEOPLE(), () => {
       if (!document.getElementById('upc-cards-css')) { const st = document.createElement('style'); st.id = 'upc-cards-css'; st.textContent = CSS; document.head.appendChild(st); }
       U().ui.ensureMenuItem('Cards on file', (section) => {

@@ -325,6 +325,13 @@ async def main():
         lb = next((r['when'] for r in rows0 if r['who'] == 'Patient B'), None)
         check('Don\'t ask this time: noted for every PC with the visit it applies to; nothing changed on the patient', any(l.startswith('skip.102 | ') and l.endswith(' | ' + datetime.datetime.strptime(lb, '%d-%b-%Y').strftime('%Y-%m-%d')) for l in lines)
               and not [x for x in S['writes'] if x[0] == 'edit'], (lines, lb, [x[:2] for x in S['writes']]))
+        # Live list (CH, 18 Dec 2026): opened again (reloaded) before the next check, the request sent is still shown as sent, and
+        # Send review request is not offered for Patient A again
+        await pg.reload()
+        await pg.wait_for_selector('[data-upc-review-requests] .card', timeout=20000)
+        dn = await pg.evaluate(DONE)
+        asked = [r[0] for k, v in dn.items() if k.startswith('Asked') for r in v]
+        check('opened again: the sent request still shows under Asked, no Send button for it', 'Patient A' in asked and not await pg.evaluate("!!document.querySelector(\"[data-send='101']\")"), dn)
         check('no page errors', not errors, errors)
 
         # Check again: results kept, notes not read again

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Open-ended recalls (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.12
+// @version      0.4.13
 // @upc-was      check-ins.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/open-ended-patients.user.js
@@ -41,7 +41,7 @@
   if (window.__hxCheckIns) return;
   window.__hxCheckIns = true;
 
-  const VERSION = '0.4.12';
+  const VERSION = '0.4.13';
   const ROUTE = 'upc-check-ins';
   const MENU_CLS = 'upc-ci-menu';
   const ALLOWED = () => rule('openEnded.people', ['Carl Healy']);
@@ -51,6 +51,10 @@
   const AFTER_DAYS = () => rule('openEnded.afterDays', 21);   // CH, 11 Nov 2026: 3 weeks after the last visit
   const UP_TO_DAYS = () => rule('openEnded.upToDays', 91);    // not further back than about 3 months
   const REFRESH_EVERY = 12 * 3600e3, PAGE_FRESH = 30 * 60e3, KEEP = 7 * DAY;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past its limit, and kept up to date while open (recalls
+  // sent or not sent on any PC are already in the shared "Open-ended recalls" note, read again on each re-read).
+  let lv = null;
+  const live = () => lv || (lv = U().live('oer', { maxAge: PAGE_FRESH }));
   const KEY = 'upc-ci:';
   const RULES = 5;   // bump when the wording list changes, so patients are read again
 
@@ -132,6 +136,7 @@
   }
 
   async function check(say) {
+    const now0 = Date.now();
     unpaid = null;
     say = say || (() => {});
     const now = Date.now(), day0 = today();
@@ -198,7 +203,7 @@
     Object.keys(cache).forEach((k) => { if (now - cache[k].at > KEEP) delete cache[k]; });
     store.set('cache', cache);
     rows.sort((a, b) => (a.error ? 1 : 0) - (b.error ? 1 : 0) || a.lastSeen - b.lastSeen);
-    const result = { at: Date.now(), by: VERSION, rows, counts, listed: rows.filter((r) => !r.error).length };
+    const result = { at: Date.now(), started: now0, by: VERSION, rows, counts, listed: rows.filter((r) => !r.error).length };
     store.set('result', result);
     pushShared(result);
     return result;
@@ -261,10 +266,10 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = live().shown(kept);
     const base = U().base();
     const bq = U().ui.batch('open-ended-recalls', 'Working through the list', 'done', state.queue.length + (state.busy ? 1 : 0), state.errors.length);
-    let h = '<div class="upc-ci">' + U().ui.page.bar('Open-ended recalls', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at))));
+    let h = '<div class="upc-ci">' + U().ui.page.bar('Open-ended recalls', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : '')));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     if (r) {
@@ -457,6 +462,7 @@
     state.error = '';
     if (!state.busy && !state.queue.length) state.errors = [];
     state.status = 'Checking...';
+    live().checking(true);
     render();
     try {
       if (locked()) {
@@ -473,6 +479,7 @@
       state.error = 'Could not check: ' + (e.message || e);
       tellHealthCheck(e);
     }
+    live().checking(false);
     state.running = false;
     render();
     paintBadge();
@@ -511,11 +518,22 @@
     Promise.all([pullShared(0), recalls().read(10 * 60e3).catch(() => {})]).then(() => {
       render(); paintBadge();
       const r2 = store.get('result', null);
-      if (!r2 || Date.now() - r2.at > PAGE_FRESH || r2.by !== VERSION) run();
+      if (live().due(r2) || r2.by !== VERSION) run();
+    });
+    state.stopWatch = live().watch((why) => {
+      if (!root) return;
+      const reread = why === 'storage' || why === 'change' ? Promise.resolve() : recalls().read(60e3).catch(() => {});
+      reread.then(() => {
+        if (!root) return;
+        paintBadge();
+        if (!state.running) render();
+        if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) pullShared(0).then(() => { if (root && live().due(store.get('result', null))) run(); else render(); });
+      });
     });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -523,7 +541,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U()) { console.error('[UPC open-ended patients] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC open-ended patients] needs the core library'); return; }
     if (!allowed()) return;
     if (!document.getElementById('upc-check-ins-css')) { const st = document.createElement('style'); st.id = 'upc-check-ins-css'; st.textContent = CSS; document.head.appendChild(st); }
     // Under Patients, opening over Halaxy's Patient List (as Review requests does).

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Missing details (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.14
+// @version      0.2.15
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
@@ -46,7 +46,7 @@
   if (window.__hxMissingDetails) return;
   window.__hxMissingDetails = true;
 
-  const VERSION = '0.2.14';
+  const VERSION = '0.2.15';
   const ROUTE = 'upc-missing-details';
   const MENU_CLS = 'upc-md-menu';
   const ADMINS = () => rule('missingDetails.people', ['Carl Healy', 'Wendy Pritchard']);   // who sees the page (CH, 15 Nov 2026: CH and WP)
@@ -234,6 +234,7 @@
   const startMs = (e) => (typeof e.start === 'number' ? e.start * 1000 : Date.parse(e.start));
   const live = (e) => !/cancel|reject|declin|did-not-attend/i.test(e.appointmentStatus || '');
   async function sweep(say) {
+    const sweepFrom = Date.now();
     say = say || (() => {});
     const now = Date.now(), day0 = today();
     say('Reading the calendar...');
@@ -289,7 +290,7 @@
     const rows = list.map((p) => Object.assign({}, p, k[p.id] || {}, { id: p.id, name: (k[p.id] && k[p.id].name) || p.name, prac: pracs[String(p.nextPrac)] || '' }))
       .filter((p) => p.missing && !SKIP_STATUS.test(p.status || '') && (p.missing.length || !p.email))
       .sort((a, b) => (a.next || Infinity) - (b.next || Infinity) || (b.lastSeen || 0) - (a.lastSeen || 0));
-    const result = { at: Date.now(), by: VERSION, rows, unchecked: list.filter((p) => !k[p.id]).length, count: rows.filter((r) => r.missing.length && r.seen).length };
+    const result = { at: Date.now(), started: sweepFrom, by: VERSION, rows, unchecked: list.filter((p) => !k[p.id]).length, count: rows.filter((r) => r.missing.length && r.seen).length };
     store.set('result', result);
     return result;
   }
@@ -319,10 +320,22 @@
 
   // ------------------------------------------------------------------ Patients > Missing details (CH and WP)
 
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown when over 30 minutes old, and up to date while open. A
+  // patient whose details were read since the list was made (their page opened after saving, on any PC: the shared note)
+  // shows as they are now: gone from the list once nothing is missing.
+  let lv = null;
+  const lvList = () => lv || (lv = U().live('md', { maxAge: 30 * 60e3 }));
+  function withNews(r) {
+    if (!r) return r;
+    const k = known();
+    const rows = r.rows.map((x) => { const n = k[x.id]; return n && n.at > (x.at || r.started || r.at) ? Object.assign({}, x, { at: n.at, missing: n.missing, email: n.email }) : x; })
+      .filter((x) => x.missing && (x.missing.length || !x.email));
+    return Object.assign({}, r, { rows, count: rows.filter((x) => x.missing.length && x.seen !== false).length });
+  }
   function paintBadge() {
     const a = document.querySelector('a.' + MENU_CLS);
     if (!a) return;
-    const r = store.get('result', null);
+    const r = withNews(store.get('result', null));
     const n = r ? r.count : 0;
     if (U().todo) U().todo.publish('missing-details', { title: 'Missing details', cls: MENU_CLS, href: a.getAttribute('href'), count: n, rows: r ? r.rows.filter((x) => x.missing.length && x.seen !== false).slice(0, 3).map((x) => (x.name || 'Patient') + ': ' + missingText(x)) : [] });
     let b = a.querySelector('.upc-md-badge');
@@ -348,14 +361,14 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = withNews(lvList().shown(kept));
     const base = U().base();
     const next = (x) => x.next ? label(x.next) + ' ' + new Date(x.next).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + (x.prac ? ' with ' + x.prac : '') : '';
     const row = (x, seenCol) => '<tr><td><a href="' + esc(base + '/patient/' + x.id) + '" target="_blank" rel="noopener">' + esc(x.name || 'Patient') + '</a></td>' +
       '<td>' + esc(x.missing.length ? missingText(x) + (x.email ? '' : ', email') : 'email') + '</td>' +
       '<td class="upc-md-date">' + esc(next(x)) + '</td>' + (seenCol ? '<td class="upc-md-date">' + esc(x.lastSeen ? label(x.lastSeen) : '') + '</td>' : '') +
       '<td><a href="' + esc(base + '/patient/' + x.id + '/edit') + '" target="_blank" rel="noopener">Edit details</a></td></tr>';
-    let h = '<div class="upc-md">' + U().ui.page.bar('Missing details', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
+    let h = '<div class="upc-md">' + U().ui.page.bar('Missing details', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     if (r) {
       const seen = (x) => x.seen !== false;   // results from before the split: treated as ongoing
@@ -375,6 +388,7 @@
   async function run() {
     if (state.running) return;
     state.running = true; state.error = ''; state.status = 'Checking...';
+    lvList().checking(true);
     render();
     try {
       if (locked()) {
@@ -384,6 +398,7 @@
         while (locked() && Date.now() - t0 < 10 * 60e3) await U().sleep(1000);
       } else await sweepLocked((t) => { state.status = t; render(); });
     } catch (e) { state.error = 'Could not check: ' + (e.message || e); tellHealthCheck(e); }
+    lvList().checking(false);
     state.running = false;
     render();
     paintBadge();
@@ -402,17 +417,28 @@
       "<h6>The Cards</h6>",
       "<dl><dt>Ongoing Patients</dt><dd>Booked soon or seen recently (Clinic settings &gt; Missing details) and missing something: fix these first.</dd><dt>Not Seen Yet</dt><dd>New patients before their first visit.</dd><dt>No Email Address</dt><dd>Can't be sent forms or reminders.</dd></dl>",
       "<h6>How to Use It</h6>",
-      "<p>Open the patient, add the missing details and save: they leave the list on the next check. Nothing on this page changes Halaxy.</p>",
+      "<p>Open the patient, add the missing details and save: they leave the list as soon as their page is opened again after saving (on any PC), or at the next check. The list is checked again before it is shown when it is over 30 minutes old. Nothing on this page changes Halaxy.</p>",
       "<h6>Related</h6>",
       "<p>Patient forms can't send to patients without an email address.</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Missing details', root, MENU_CLS);
     render();
     const r = store.get('result', null);
-    if (!r || Date.now() - r.at > 30 * 60e3 || r.by !== VERSION) run();
+    if (lvList().due(r) || r.by !== VERSION) run();
+    state.stopWatch = lvList().watch((why) => {
+      if (!root) return;
+      const sh = shared();
+      (why === 'storage' || why === 'change' || !sh ? Promise.resolve() : sh.read(60e3).then(takeShared).catch(() => {})).then(() => {
+        if (!root) return;
+        paintBadge();
+        if (!state.running) render();
+        if (!state.running && document.visibilityState === 'visible' && lvList().due(store.get('result', null))) run();
+      });
+    });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -422,7 +448,7 @@
   // ------------------------------------------------------------------ start
 
   function start() {
-    if (!U()) { console.error('[UPC missing details] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC missing details] needs the core library'); return; }
     if (!document.getElementById('upc-missing-details-css')) { const st = document.createElement('style'); st.id = 'upc-missing-details-css'; st.textContent = CSS; document.head.appendChild(st); }
     // Everyone: the banner, kept in place as Halaxy redraws the page and moves between a patient's pages.
     let lastUrl = '';

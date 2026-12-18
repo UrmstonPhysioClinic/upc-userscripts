@@ -172,6 +172,20 @@ async def main():
         await pg.wait_for_function("document.querySelector('.upc-toast')", timeout=10000)
         msg = await pg.evaluate("document.querySelector('.upc-toast').textContent")
         check('a toast when the batch is over', msg == '4 removed. 1 not changed.', msg)
+        # Live list (CH, 18 Dec 2026): opened again, the removed cards still show as removed (not listed to remove again),
+        # without checking again, and To do counts only the card left
+        n0 = len(S['reports'])
+        await pg.reload()
+        await pg.wait_for_selector('[data-upc-stored-cards] .card', timeout=20000)
+        again = await pg.evaluate("[...document.querySelectorAll('[data-upc-list=due] tbody tr')].filter((tr) => /Removed/.test(tr.textContent)).length")
+        todo = await pg.evaluate("JSON.parse(localStorage.getItem('upc-todo:stored-cards')).o.count")
+        check('opened again: removed cards still shown as removed, not checked again; To do counts the one left', again == 4 and len(S['reports']) == n0 and todo == 1, (again, S['reports'][n0:], todo))
+        # Another page marks this list out of date (a change elsewhere): it is checked again before it is shown
+        await pg.evaluate("UPC.live.touch(['cof'])")
+        await pg.wait_for_function("document.querySelector('[data-upc-stored-cards] [data-a=refresh]').disabled", timeout=10000)
+        hidden = await pg.evaluate("!document.querySelector('[data-upc-list=due]')")
+        await pg.wait_for_function("!document.querySelector('[data-upc-stored-cards] [data-a=refresh]').disabled", timeout=30000)
+        check('marked out of date: the old list is not shown, the list is checked again', hidden and len(S['reports']) == n0 + 2, (hidden, S['reports'][n0:]))
         look = await pg.evaluate("(() => { const r = document.querySelector('[data-upc-stored-cards]'); return r.classList.contains('upc-native') && !r.shadowRoot && r.querySelector('table').className.startsWith('table table-striped table-bordered'); })()")
         check('Halaxy look', look)
         check('no page errors', not errors, errors)

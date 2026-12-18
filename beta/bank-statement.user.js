@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.2
+// @version      0.6.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.6.2';
+  const VERSION = '0.6.3';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -1023,6 +1023,9 @@
     // The statement register: what this statement was and what became of each insurer payment.
     try { U().ui.run.step(run, 'Updating the statement register...'); await writeRegister(state.statement, state.results); }
     catch (e) { U().ui.run.step(run, 'The statement register on the Starling Bank profile could not be updated (' + (e.message || e) + ').', true); }
+    // Remittances, Insurer payments due and Unpaid private invoices are worked out again before they are next shown, on
+    // every PC (core's UPC.live; CH, 18 Dec 2026).
+    if (U().live) U().live.touch([U().live.codes.remittances, U().live.codes.insurerDue, U().live.codes.unpaidPrivate]);
     const bad = list.filter((r) => r.error).length;
     U().ui.run.end(run, 'Finished: ' + (list.length - bad) + ' of ' + list.length + ' done' + (bad ? ', ' + bad + ' to check' : '') + '.');
     await keepRows();
@@ -1127,11 +1130,17 @@
       "<p>A deposit still waiting for its remittance 10 days after the bank date shows \"No remittance yet\" and is counted on the menu.</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Bank statement', root, MENU_CLS);
+    // The register is read again on every opening and not shown from the last visit meanwhile (core's UPC.live; CH,
+    // 18 Dec 2026), then read again while the page is open: every 2 minutes in use, and on coming back to it.
+    if (!state.busy) state.list = null;
     render();
     loadList();
+    if (U().live) state.stopWatch = U().live('bank', { maxAge: 10 * 60e3 }).watch((why) => { if (root && !state.busy && why !== 'change' && why !== 'storage') loadList(); });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
+    state.stopWatch = null;
     state.unmount();
     state.unmount = null;
     root = null;

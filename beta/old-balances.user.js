@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Unpaid private invoices (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.3.2
+// @version      0.3.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
@@ -34,11 +34,16 @@
   if (window.__hxOldBalances) return;
   window.__hxOldBalances = true;
 
-  const VERSION = '0.3.2';
+  const VERSION = '0.3.3';
   const ROUTE = 'upc-old-balances';
   const MENU_CLS = 'upc-ob-menu';
   const DAY = 864e5;
   const FRESH = 3600e3;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past its limit, a written-off invoice shows as written off on
+  // every PC and after opening the page again, and the list is checked again when Bank statement, Remittances, Invoice
+  // Funder or Rebate sync change what patients owe.
+  let lv = null;
+  const live = () => lv || (lv = U().live('upi', { maxAge: FRESH }));
   const U = () => window.UPC;
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const PEOPLE = () => rule('oldBalances.people', ['Carl Healy']);
@@ -65,6 +70,7 @@
   // ------------------------------------------------------------------ the check
 
   async function check() {
+    const started = Date.now();
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const sixMonths = new Date(today); sixMonths.setMonth(sixMonths.getMonth() - 6);
     const sixYears = new Date(today); sixYears.setFullYear(sixYears.getFullYear() - 6);
@@ -82,11 +88,17 @@
     const ageOf = (x) => (!patient(x) ? 'insurer' : x.date < sixYears.getTime() ? 'old' : x.date < month ? 'month' : x.date < week ? 'weeks' : 'week');
     const rows = [...byInv.values()].filter((x) => x.date !== null && x.balance > 0 && (patient(x) || x.date < sixYears.getTime()))
       .map((x) => Object.assign(x, { age: ageOf(x) })).sort((a, b) => a.date - b.date);
-    const result = { at: Date.now(), by: VERSION, rows, cut: sixYears.getTime() };
+    const result = { at: Date.now(), started, by: VERSION, rows, cut: sixYears.getTime() };
     store.set('result', result);
-    const a = document.querySelector('a.' + MENU_CLS), old6 = rows.filter((x) => x.age === 'old' || x.age === 'insurer');
-    if (a && U().todo) U().todo.publish('old-balances', { title: 'Unpaid private invoices', cls: MENU_CLS, href: a.getAttribute('href'), count: old6.length, rows: old6.slice(0, 3).map((x) => x.number + ', ' + x.payer + ', ' + fmt(x.balance)) });
+    publish();
     return result;
+  }
+  // The count on To do and the menu: invoices over 6 years old still to write off (written off ones left out).
+  function publish() {
+    const r = store.get('result', null), a = document.querySelector('a.' + MENU_CLS);
+    if (!r || !a || !U().todo) return;
+    const gone = live().doneOf(r), old6 = r.rows.filter((x) => (x.age === 'old' || x.age === 'insurer') && !gone[x.id]);
+    U().todo.publish('old-balances', { title: 'Unpaid private invoices', cls: MENU_CLS, href: a.getAttribute('href'), count: old6.length, rows: old6.slice(0, 3).map((x) => x.number + ', ' + x.payer + ', ' + fmt(x.balance)) });
   }
 
   // ------------------------------------------------------------------ write off (queued)
@@ -99,7 +111,7 @@
     const j = jobs.shift();
     jobBusy = j.id;
     render();
-    try { await U().invoice.setStatus(j.id, 'write-off'); done.set(j.id, 'ok'); }
+    try { await U().invoice.setStatus(j.id, 'write-off'); done.set(j.id, 'ok'); live().done([j.id]); publish(); }
     catch (e) { done.set(j.id, e.message || String(e)); state.errors.push('Not written off: ' + j.number + ' (' + (e.message || e) + ')'); tellHealthCheck(e); }
     finally { jobBusy = null; render(); pump(); }
   }
@@ -146,11 +158,11 @@
   // The cards, in order: [list id, heading]. Insurers' only when there are any.
   const LISTS = [['old', 'Over 6 Years'], ['month', 'Over 4 Weeks'], ['weeks', 'Between 1 and 4 Weeks'], ['week', 'This week'], ['insurer', 'Insurers Over 6 Years']];
 
-  function table(listId, rows) {
+  function table(listId, rows, gone) {
     const base = U().base();
     return '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="' + listId + '" data-upc-pick><thead><tr><th>Invoice</th><th>Date</th><th>Payer</th><th>Funder</th><th class="number">Balance</th><th data-upc-nosort></th></tr></thead><tbody>' +
       rows.map((x) => {
-        const q = queuedOf(x.id), d = done.get(x.id);
+        const q = queuedOf(x.id), d = done.get(x.id) || (gone[x.id] ? 'ok' : undefined);
         const P = U().ui.page;
         const act = q === 'busy' ? U().ui.run.inline('') : q === 'queued' ? P.pill('Queued', 'wait') : d === 'ok' ? P.pill('Written off')
           : (d ? P.pill('Not changed', 'err') + ' ' : '') + '<button type="button" class="btn btn-outline-primary-light" data-a="off" data-id="' + esc(x.id) + '">Write off</button>';
@@ -170,16 +182,16 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = live().shown(kept), gone = r ? live().doneOf(r) : {};
     const btn = '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>';
     const bq = U().ui.batch('old-balances', 'Writing off', 'written off', jobs.length + (jobBusy !== null ? 1 : 0), state.errors.length);
-    let h = '<div class="upc-ob">' + U().ui.page.bar('Unpaid Private Invoices', btn, bq || (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
+    let h = '<div class="upc-ob">' + U().ui.page.bar('Unpaid Private Invoices', btn, bq || (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     if (r) {
       const card = (listId, title, rows) => {
-        const total = rows.reduce((t, x) => t + (done.get(x.id) === 'ok' ? 0 : x.balance), 0);
-        return U().ui.page.card(title, rows.length, rows.length ? fmt(total) : '', bulk(listId, rows) + table(listId, rows));
+        const total = rows.reduce((t, x) => t + (done.get(x.id) === 'ok' || gone[x.id] ? 0 : x.balance), 0);
+        return U().ui.page.card(title, rows.length, rows.length ? fmt(total) : '', bulk(listId, rows) + table(listId, rows, gone));
       };
       LISTS.forEach(([id, title]) => {
         const rows = r.rows.filter((x) => x.age === id);
@@ -198,8 +210,10 @@
     state.error = '';
     state.status = 'Reading the Unpaid Invoices report...';
     if (!jobs.length && jobBusy === null) { state.errors = []; done.clear(); }
+    live().checking(true);
     render();
     try { await check(); } catch (e) { state.error = 'Could not check: ' + (e.message || e); tellHealthCheck(e); }
+    live().checking(false);
     state.running = false;
     render();
   }
@@ -225,7 +239,7 @@
       "<dl><dt>Over 6 Years</dt><dd>Too old to recover: write them off.</dd><dt>Over 4 Weeks</dt><dd>Overdue: chase the patient.</dd><dt>Between 1 and 4 Weeks</dt><dd>Recently due.</dd><dt>This Week</dt><dd>Billed in the last week.</dd><dt>Insurers Over 6 Years</dt><dd>Insurer invoices too old to recover.</dd></dl>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Write off</b> on a row sets that invoice to Write-off, after confirming. Tick several rows to write them off together; they are done one at a time, and you can carry on meanwhile.</li>",
-      "<li><b>Check now</b> reads the list again (it is kept for an hour).</li></ul>",
+      "<li>The list is read again before it is shown when it is over an hour old, or when Bank statement, Remittances, Invoice Funder or Rebate sync have changed what is owed. It stays up to date while the page is open, including invoices written off on another PC. <b>Check now</b> reads it again straight away.</li></ul>",
       "<h6>Related</h6>",
       "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
       "<p>An excess the insurer left the patient to pay is billed from Remittances and shows here until it is paid.</p>",
@@ -233,10 +247,17 @@
     state.unmount = U().ui.mountPage('Unpaid Private Invoices', root, MENU_CLS);
     render();
     const r = store.get('result', null);
-    if (!r || Date.now() - r.at > FRESH || r.by !== VERSION) run();
+    if (live().due(r) || r.by !== VERSION) run();
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      publish();
+      if (!state.running) render();
+      if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) run();
+    });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -244,7 +265,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U()) { console.error('[UPC old balances] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC old balances] needs the core library'); return; }
     U().user.whenAllowed(PEOPLE(), () => {
       if (!document.getElementById('upc-ob-css')) { const st = document.createElement('style'); st.id = 'upc-ob-css'; st.textContent = CSS; document.head.appendChild(st); }
       U().ui.ensureMenuItem('Unpaid private invoices', (section) => {
