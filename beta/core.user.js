@@ -3734,7 +3734,8 @@
     return r && r.at !== null ? { at: r.at, v: r.value, exact: false } : null;
   }
   // True when something recorded at rec happened after a check that started at `from`.
-  const liveAfter = (rec, from) => !!rec && (rec.exact ? rec.at >= from : rec.at + 60e3 > from);
+  // (A check started in the same millisecond as a mark on this PC started after it: the mark is what started it.)
+  const liveAfter = (rec, from) => !!rec && (rec.exact ? rec.at > from : rec.at + 60e3 > from);
   const liveListeners = new Set();
   function liveTell(why) { liveListeners.forEach((fn) => { try { fn(why || 'change'); } catch (e) { console.warn('[UPC live]', e); } }); }
   window.addEventListener('storage', (e) => { if (e.key === LIVE.key) { liveMem = null; liveTell('storage'); } });
