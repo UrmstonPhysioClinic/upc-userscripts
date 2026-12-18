@@ -943,6 +943,12 @@ async def main():
         check('settled once everything is paid', got[2][0] == 'Settled (1, last 90 days)' and got[2][1] == ['|Settled'], got)
         hist = await pg.evaluate("document.querySelectorAll('.upc-rem-list .card')[2].querySelector('tbody tr').cells[6].innerText")
         check('history: who read it, and when it settled', 'Read by Wendy Pritchard' in hist and 'Settled' in hist, hist)
+        # Live list (CH, 18 Dec 2026): payments recorded on Bank statement (another tab or PC): the statuses are checked
+        # again at once, and not shown meanwhile (the rows stay, "Not checked yet"); a settled one stays Settled
+        await pg.evaluate("UPC.live.touch([UPC.live.codes.remittances])")
+        mid = await pg.evaluate("[document.querySelector('[data-upc-remittances] [data-act=check]').disabled, [...document.querySelectorAll('.upc-rem-list table[data-upc-list] > tbody > tr:not([data-upc-detail])')].map((r) => r.cells[5].innerText.trim().split(/\\s{2,}|\\n/)[0])]")
+        await until(pg, "!document.querySelector('[data-upc-remittances] [data-act=check]').disabled && !document.querySelector('.upc-rem-list').innerText.includes('Not checked')", timeout=60)
+        check('payments recorded elsewhere: checked again at once; meanwhile no old status shown, Settled kept', mid[0] and all(x.startswith('Not checked yet') or x.startswith('Settled') for x in mid[1]) and len(mid[1]) == 5, mid)
         await idle(pg, 6000)
         badge = await pg.evaluate("(document.querySelector('.upc-remit-menu .upc-remit-badge') || {}).textContent")
         check('the menu counts what is for you', badge == '2', badge)
