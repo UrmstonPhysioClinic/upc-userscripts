@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.19
+// @version      0.4.20
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.4.19';
+  const VERSION = '0.4.20';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -483,20 +483,22 @@
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     if (r) {
       const due = r.rows.filter((x) => x.state === 'due'), rest = r.rows.filter((x) => x.state !== 'due');
-      h += '<div class="card"><div class="card-header"><h2>Due to Bill (' + due.length + ')</h2></div><div class="card-body p-0">' +
+      // Each card's heading gives what its rows add up to (CH, 18 Dec 2026: "what we have outstanding at a glance").
+      const sum = (xs) => fmt(xs.reduce((t, x) => t + (x.total || 0), 0));
+      h += '<div class="card"><div class="card-header"><h2>Due to Bill (' + due.length + (due.length ? ', ' + sum(due) : '') + ')</h2></div><div class="card-body p-0">' +
         (due.length ? '<table class="table table-striped table-bordered w-100 m-0">' + head(true) + '<tbody>' + due.map((x) => rowHtml(x, true)).join('') + '</tbody></table>'
           : '<p class="text-muted m-3">None.</p>') + '</div></div>';
       const unsent = r.unsent || [];
       if (unsent.length) {
         const base = U().base();
-        h += '<div class="card"><div class="card-header"><h2>Billed, Not Submitted (' + unsent.length + ')</h2></div><div class="card-body p-0">' +
+        h += '<div class="card"><div class="card-header"><h2>Billed, Not Submitted (' + unsent.length + ', ' + sum(unsent) + ')</h2></div><div class="card-body p-0">' +
           '<table class="table table-striped table-bordered w-100 m-0" data-upc-rtb-unsent><thead><tr><th>Invoice</th><th>Patient</th><th>Funder</th><th class="number">Fees</th><th>Invoice Date</th></tr></thead><tbody>' +
           unsent.map((x) => '<tr><td><a href="' + esc(base + '/invoice/' + x.id) + '" target="_blank" rel="noopener">' + esc(x.number) + '</a></td><td>' + esc(x.patient) + '</td><td>' + esc(x.funder) + '</td>' +
             '<td class="number">' + x.fees + ' fee' + (x.fees === 1 ? '' : 's') + '<br>' + fmt(x.total) + '</td><td class="upc-rtb-date">' + (x.when ? esc(label(x.when)) : '') + '</td></tr>').join('') +
           '</tbody></table></div></div>';
       }
       if (rest.length) {
-        h += '<div class="card"><div class="card-header"><h2>Not Due Yet (' + rest.length + ')</h2></div><div class="card-body p-0">' +
+        h += '<div class="card"><div class="card-header"><h2>Not Due Yet (' + rest.length + ', ' + sum(rest) + ')</h2></div><div class="card-body p-0">' +
           '<table class="table table-striped table-bordered w-100 m-0">' + head(false) + '<tbody>' + rest.map((x) => rowHtml(x, false)).join('') + '</tbody></table></div></div>';
       }
       h += '<p class="text-muted">Insurer fees from the last ' + WINDOW_MONTHS() + ' months not yet billed, and insurer invoices not marked Issued.</p>';

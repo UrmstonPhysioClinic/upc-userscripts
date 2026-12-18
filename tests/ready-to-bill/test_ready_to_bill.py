@@ -344,7 +344,10 @@ async def main():
         unsent = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] [data-upc-rtb-unsent] tbody tr')].map((tr) => [...tr.cells].map((td) => td.innerText.replace(/\\s+/g, ' ').trim()).concat([tr.cells[0].querySelector('a').getAttribute('href')]))")
         check('billed, not submitted: the insurer\'s Active invoice, with patient, fees and date; not the Issued one', unsent == [['UPC-581', 'Patient Y', 'Bupa', '2 fees £ 80.00', hx(S['invoices'][581]['lines'][0]['day']), '/a/pr/555/invoice/581']], unsent)
         utitle = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] .card-header h2')].map((h) => h.textContent)")
-        check('billed, not submitted: its own card, between due and not due', utitle == ['Due to Bill (7)', 'Billed, Not Submitted (1)', 'Not Due Yet (11)'], utitle)
+        check('billed, not submitted: its own card, between due and not due', [re.sub(r', £ [\d,]+\.\d\d\)$', ')', t) for t in utitle] == ['Due to Bill (7)', 'Billed, Not Submitted (1)', 'Not Due Yet (11)'], utitle)
+        sums = await pg.evaluate("""[...document.querySelectorAll('[data-upc-ready-to-bill] .card')].map((c) => [c.querySelector('h2').textContent,
+            [...c.querySelectorAll('tbody tr')].reduce((t, tr) => t + (+(((c.querySelector('[data-upc-rtb-unsent]') ? tr.cells[3] : tr.cells[2]).innerText.match(/^\\d+ fees?\\s*£ ([\\d,]+\\.\\d\\d)/) || [0, '0'])[1].replace(/,/g, ''))), 0).toFixed(2)])""")
+        check('each card heading gives what its unbilled fees add up to (not-attended fees left out) (CH, 18 Dec 2026)', all(h.endswith('£ ' + format(float(v), ',.2f') + ')') for h, v in sums), sums)
         btitle = await pg.evaluate("(document.querySelector('a.upc-rtb-menu .upc-rtb-badge') || {}).title")
         check('count says what it counts', btitle == '7 to bill, 1 to submit', btitle)
         menu = await pg.evaluate("[...document.querySelectorAll('#mainMenu a.mainmenu-sublink')].map(a => a.getAttribute('href'))")
