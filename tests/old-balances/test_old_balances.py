@@ -119,10 +119,10 @@ async def main():
         mid = [r[1] for r in cd.get('Over 4 Weeks (61, £ 1,870.00)', [])]
         check('Over 4 Weeks, newest first (CH, 18 Dec 2026); paid off left out; thousands with a comma', len(mid) == 61 and mid[0] == 'UPC-01004' and 'UPC-01005' not in mid, list(cd))
         check('1 to 4 Weeks and This Week', [r[1] for r in cd.get('Between 1 and 4 Weeks (1, £ 25.00)', [])] == ['UPC-01007'] and [r[1] for r in cd.get('This Week (1, £ 15.00)', [])] == ['UPC-01008'], list(cd))
-        check('cards newest first, then excesses owed, then funded to write off (CH, 18 Dec 2026)', list(cd) == ['This Week (1, £ 15.00)', 'Between 1 and 4 Weeks (1, £ 25.00)',
-              'Over 4 Weeks (61, £ 1,870.00)', 'Over 6 Years (2, £ 100.00)', 'Excesses Owed (1, £ 50.00)', 'Funded, to Write Off (3, £ 220.00)'], list(cd))
+        check('cards newest first, then funded to write off (CH, 18 Dec 2026)', list(cd) == ['This Week (1, £ 15.00)', 'Between 1 and 4 Weeks (1, £ 25.00)',
+              'Over 4 Weeks (61, £ 1,870.00)', 'Over 6 Years (2, £ 100.00)', 'Funded, to Write Off (3, £ 220.00)'], list(cd))
         check('self-funded cards hold only self-funded invoices', all(r[4] == 'Self-Funded' for t, rs in cards[:4] for r in rs), cards[:4])
-        check('an excess owed on a funded invoice billed to the insurer: its own card', [r[1] for r in cd.get('Excesses Owed (1, £ 50.00)', [])] == ['UPC-01011'], list(cd))
+        check('an excess owed on a funded invoice billed to the insurer: not on this page (CH, 18 Dec 2026)', 'UPC-01011' not in str(cards), list(cd))
         check('funded over 6 months old, still on the patient\'s invoice or billed to the insurer: to write off, newest first; funded under 6 months left to Ready to bill',
               [r[1] for r in cd.get('Funded, to Write Off (3, £ 220.00)', [])] == ['UPC-01009', 'UPC-01003', 'UPC-01006'] and 'UPC-01010' not in str(cards) and 'UPC-01012' not in str(cards), list(cd))
 

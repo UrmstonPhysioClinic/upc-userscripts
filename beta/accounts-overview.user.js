@@ -145,7 +145,7 @@
   const INSURERS = [['unbilled', 'Not billed yet', 'upc-ready-to-bill'], ['unsent', 'Billed, not submitted', 'upc-ready-to-bill'],
     ['waiting', 'Submitted, under 30 days', null], ['late', 'Submitted, 30 days or more', 'upc-funder-chaser']];
   // Excesses and self-funded fees are separate (CH, 18 Dec 2026: "distinct categories").
-  const EXCESS = ['excess', 'Excesses owed', 'upc-old-balances'], SELF = ['self', 'Self-funded', 'upc-old-balances'];
+  const EXCESS = ['excess', 'Excesses owed', 'upc-remittances'], SELF = ['self', 'Self-funded', 'upc-old-balances'];
 
   function render() {
     if (!root) return;
@@ -201,7 +201,7 @@
     '<dl><dt>Not billed yet</dt><dd>Funded fees still on a patient\'s invoice, under 6 months old: Ready to Bill.</dd>',
     '<dt>Billed, not submitted</dt><dd>Invoices billed to an insurer and still Active: Ready to Bill.</dd>',
     '<dt>Submitted</dt><dd>Invoices billed to an insurer and Issued, waiting for payment; 30 days or more: Insurer Payments Due.</dd>',
-    '<dt>Excesses owed</dt><dd>What patients owe on funded invoices already billed to the insurer: Unpaid Self-Funded Invoices.</dd>',
+    '<dt>Excesses owed</dt><dd>What patients owe on funded invoices already billed to the insurer: Remittances.</dd>',
     '<dt>Self-funded</dt><dd>Self-funded invoices unpaid, under 6 years old: Unpaid Self-Funded Invoices.</dd>',
     '<dt>Received, not yet applied</dt><dd>Insurer payments recorded as deposits from the bank statement, not yet applied to invoices: Bank Statements and Remittances.</dd>',
     '<dt>Still to come in</dt><dd>Owed to the clinic, less what has arrived and isn\'t applied yet. An estimate: those deposits will pay some of what is owed.</dd></dl>',
