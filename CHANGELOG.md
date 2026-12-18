@@ -1,5 +1,9 @@
 # Changelog
 
+## Missing details 0.2.13, 18 Dec 2026 (beta)
+- House number (CH, 18 Dec 2026: no check for a building number). An address needs a number in its first or second line ("12 Church Road", "Flat 3"), or a house name as its first line ("Rose Cottage"). A first line that is only a street ("Church Road", "Oak Court") with no number shows "house number" missing on the banner, the calendar mark and the list.
+- Every patient is read again under the new rule (at the usual pace, shared between the PCs).
+
 ## Appointment recorder 0.4.16, 16 Dec 2026 (beta)
 - A recording left running into the next session (RH, CH, 16 Dec 2026: a recording not finished took in the next patient, and Start stays shut while it runs).
   - **Asked at once:** opening another patient's note while a recording runs shows "Still Recording": "<patient> has been recording since 10:02. Finish it and start recording this appointment?", with the time to move from, "Leave it running" and "Finish previous and start this". Asked once per recording and note; the button stays on the note.
