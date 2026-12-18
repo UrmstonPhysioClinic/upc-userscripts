@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Unpaid self-funded invoices (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.0
+// @version      0.4.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
@@ -35,13 +35,15 @@
  *    as before. Funded to Write Off: funded invoices over 6 months old (CH: "6 months is good"), whether the fees are
  *    still on the patient's invoice (Active, past Ready to bill's 6 months) or billed to the insurer. Count: the rows to
  *    write off (funded, and self-funded over 6 years).
+ *  - 0.4.1: excesses left out (CH, 18 Dec 2026: distinct from self-funded; on Remittances and the Accounts overview);
+ *    other organisations' invoices (tenants' rent) left out of the write-off.
  */
 (() => {
   'use strict';
   if (window.__hxOldBalances) return;
   window.__hxOldBalances = true;
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const ROUTE = 'upc-old-balances';
   const MENU_CLS = 'upc-ob-menu';
   const DAY = 864e5;
@@ -52,6 +54,7 @@
   let lv = null;
   const live = () => lv || (lv = U().live('upi', { maxAge: FRESH }));
   const U = () => window.UPC;
+  const payerIsFunder = (payer, funder) => { const p = String(payer || '').toLowerCase(), f = String(funder || '').toLowerCase(); return !!p && !!f && (p.includes(f) || f.includes(p)); };
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const PEOPLE = () => rule('oldBalances.people', ['Carl Healy']);
   const allowed = () => U() && U().user && U().user.is(PEOPLE());
@@ -97,7 +100,12 @@
     const selfFunded = (x) => !x.funder || /self/i.test(x.funder);
     const ageOf = (x) => {
       if (patient(x) && selfFunded(x)) return x.date < sixYears.getTime() ? 'old' : x.date < month ? 'month' : x.date < week ? 'weeks' : 'week';
-      if (patient(x) && /issued/i.test(x.status || '')) return 'excess';
+      // Excesses (a funded patient invoice already billed) are not self-funded invoices (CH, 18 Dec 2026: "distinct
+      // categories"); they are on Remittances and the Accounts overview.
+      if (patient(x) && /issued/i.test(x.status || '')) return null;
+      // An organisation's invoice counts only when it is an insurer's own (its funder an insurer, the payer that insurer):
+      // the tenants' rent invoices are not insurer money (CH, 18 Dec 2026).
+      if (!patient(x) && !(x.funder && !selfFunded(x) && payerIsFunder(x.payer, x.funder))) return null;
       return x.date < sixMonths.getTime() ? 'writeoff' : null;
     };
     const rows = [...byInv.values()].filter((x) => x.date !== null && x.balance > 0)
@@ -170,7 +178,7 @@
   // ------------------------------------------------------------------ the page
 
   // The cards, in order: [list id, heading]. Newest first (CH, 18 Dec 2026); Over 6 Years only when there are any.
-  const LISTS = [['week', 'This Week'], ['weeks', 'Between 1 and 4 Weeks'], ['month', 'Over 4 Weeks'], ['old', 'Over 6 Years'], ['excess', 'Excesses Owed'], ['writeoff', 'Funded, to Write Off']];
+  const LISTS = [['week', 'This Week'], ['weeks', 'Between 1 and 4 Weeks'], ['month', 'Over 4 Weeks'], ['old', 'Over 6 Years'], ['writeoff', 'Funded, to Write Off']];
 
   function table(listId, rows, gone) {
     const base = U().base();
@@ -247,18 +255,17 @@
     // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
     if (U().ui.help) U().ui.help.set('Unpaid Self-Funded Invoices', [
       "<h6>What This Page Is For</h6>",
-      "<p>Every unpaid self-funded invoice, newest first, so anything missed recently is at the top. Below them, the excesses patients owe on funded invoices, and funded invoices too old to bill or chase, to write off.</p>",
+      "<p>Every unpaid self-funded invoice, newest first, so anything missed recently is at the top. Below them, funded invoices too old to bill or chase, to write off.</p>",
       "<h6>The Cards</h6>",
       "<dl><dt>This Week</dt><dd>Self-funded invoices dated in the last week.</dd><dt>Between 1 and 4 Weeks</dt><dd>Recently due.</dd><dt>Over 4 Weeks</dt><dd>Overdue: chase the patient.</dd>" +
         "<dt>Over 6 Years</dt><dd>Too old to recover: write them off. Shown only when there are any.</dd>" +
-        "<dt>Excesses Owed</dt><dd>The excess a patient owes on a funded invoice already billed to the insurer.</dd>" +
         "<dt>Funded, to Write Off</dt><dd>Funded invoices over 6 months old: fees never billed to the insurer, or billed and never paid.</dd></dl>",
       "<p>Each card's heading gives its count and total. The count on the menu and To do is the invoices to write off.</p>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Write off</b> on a row sets that invoice to Write-off, after confirming. Tick several rows to write them off together; they are done one at a time, and you can carry on meanwhile.</li>",
       "<li>The list is read again before it is shown when it is over an hour old, or when Bank statement, Remittances, Invoice Funder or Rebate sync have changed what is owed.</li></ul>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages. Funded fees under 6 months old are on <b>Ready to Bill</b>; insurer invoices unpaid after 30 days are on <b>Insurer Payments Due</b>; an excess is billed to the patient from <b>Remittances</b>.</p>",
+      "<p>One of the Accounts pages. Funded fees under 6 months old are on <b>Ready to Bill</b>; insurer invoices unpaid after 30 days are on <b>Insurer Payments Due</b>; excesses patients owe are on <b>Remittances</b>.</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Unpaid Self-Funded Invoices', root, MENU_CLS);
     render();

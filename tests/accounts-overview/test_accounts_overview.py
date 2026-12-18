@@ -50,7 +50,9 @@ def report():
             row(3008, '01-Sep-2026', 'AXA Health', 'AXA Health', '£200.00', '', payer_id='812', status='Issued'), # submitted, over 30 days (two fees)
             row(3008, '', '', '', '£0.00', '£200.00', first=False),
             row(3009, '01-Jan-2026', 'WPA', 'WPA', '£70.00', '£70.00', payer_id='905', status='Issued'),          # insurer's over 6 months: write off
-            row(3010, '01-Oct-2026', 'Patient Paid', 'Self-Funded', '£40.00', '£0.00')]                           # nothing to pay
+            row(3010, '01-Oct-2026', 'Patient Paid', 'Self-Funded', '£40.00', '£0.00'),                           # nothing to pay
+            row(3011, '01-Nov-2026', 'Tenant Ltd', '', '£500.00', '£500.00', payer_id='640', status='Issued'),    # a tenant's rent: not counted
+            row(3012, '01-Jan-2026', 'Tenant Ltd', '', '£500.00', '£500.00', payer_id='640', status='Issued')]    # an old one: not counted either
     body = ''.join('<tr>%s</tr>' % ''.join('<td>%s</td>' % x for x in r) for r in rows)
     return ("<html><body><table class='table-report'><thead><tr><th colspan='13'>Fees &amp; Charges</th><th colspan='6'>Payments</th></tr><tr>%s</tr></thead><tbody>%s"
             "<tr><td colspan='13'>Total</td><td>£0.00</td></tr></tbody></table></body></html>") % (''.join('<th>%s</th>' % c for c in COLS), body)
@@ -125,12 +127,12 @@ async def main():
         check('the deposits of each known insurer profile read once', sorted(S['deps']) == ['71', '72'], S['deps'])
         check('summary: owed, received not yet applied, still to come in', cards.get('Summary') == [
             ['Owed to the clinic', '6 invoices', '£ 580.00'], ['Received, not yet applied', '2 deposits', '£ 150.00'], ['Still to come in', '', '£ 430.00']], cards.get('Summary'))
-        check('each invoice counted once at its step', cards.get('Owed to the Clinic (6, £ 580.00)') == [
+        check('each invoice counted once at its step; invoices to write off and a tenant\'s rent left out', cards.get('Owed to the Clinic (6, £ 580.00)') == [
             ['Owed by insurers', '4 invoices', '£ 490.00'], ['Not billed yet', '1 invoice', '£ 90.00'], ['Billed, not submitted', '1 invoice', '£ 80.00'],
             ['Submitted, under 30 days', '1 invoice', '£ 120.00'], ['Submitted, 30 days or more', '1 invoice', '£ 200.00'],
-            ['Owed by patients', '2 invoices', '£ 90.00'], ['Excesses owed', '1 invoice', '£ 50.00'], ['Self-funded', '1 invoice', '£ 40.00']], list(cards))
-        check('to write off: funded over 6 months, self-funded over 6 years; not in the totals',
-              cards.get('To Write Off (3, £ 150.00)') == [['Funded over 6 months, self-funded over 6 years', '3 invoices', '£ 150.00']], list(cards))
+            ['Excesses owed', '1 invoice', '£ 50.00'], ['Self-funded', '1 invoice', '£ 40.00']], list(cards))
+        check('excesses and self-funded each on their own (CH, 18 Dec 2026); nothing to write off and no rent on the overview',
+              list(cards) == ['Summary', 'Owed to the Clinic (6, £ 580.00)'] and 'Owed by patients' not in str(cards), list(cards))
         bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-accounts-overview] .upc-page-bar'); return [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent, document.title]; })()")
         check('title bar, Check now, browser tab', bar == ['Accounts Overview', 'Check now', 'Halaxy - Accounts Overview'], bar)
         await pg.click('[data-upc-accounts-overview] [data-upc-help]')

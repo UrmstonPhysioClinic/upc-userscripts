@@ -14,12 +14,12 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.122"
+      "version": "0.1.123"
     },
     {
       "file": "accounts-overview.user.js",
       "name": "UPC Billing: Accounts overview (beta)",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "file": "accounts.user.js",
@@ -130,7 +130,7 @@
     {
       "file": "old-balances.user.js",
       "name": "UPC Billing: Unpaid self-funded invoices (beta)",
-      "version": "0.4.0"
+      "version": "0.4.1"
     },
     {
       "file": "open-ended-patients.user.js",

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.122
+// @version      0.1.123
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.122';
+  const VERSION = '0.1.123';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -3968,20 +3968,20 @@
     { key: 'bankStatement.lingerDays', script: 'Bank statement', label: 'Overdue when a deposit and its remittance are still not matched after', unit: 'days', def: 10, min: 3, max: 60 },
     { key: 'bankStatement.dueFromDay', script: 'Bank statement', label: 'Remind about last month\'s statement from day', unit: 'of the month', def: 15, min: 1, max: 28 },
     { key: 'storedCards.afterDays', script: 'Cards on file', label: 'Remove a card once the last appointment was', unit: 'days ago', def: 28, min: 7, max: 365 },
-    // People (stage 2, CH 15 Nov 2026). A page's list also decides on whose sign-in its background checks run.
-    { key: 'overview.people', script: 'Who sees what', label: 'Accounts overview', type: 'people', def: [CARL, WENDY] },
-    { key: 'readyToBill.people', script: 'Who sees what', label: 'Ready to bill', type: 'people', def: [CARL, WENDY] },
-    { key: 'missingDetails.people', script: 'Who sees what', label: 'Missing details list', type: 'people', def: [CARL, WENDY] },
-    { key: 'apptReminders.people', script: 'Who sees what', label: 'Appointment reminders run for', type: 'people', def: [CARL, WENDY] },
-    { key: 'patientForms.people', script: 'Who sees what', label: 'Patient forms list', type: 'people', def: [CARL, WENDY] },
-    { key: 'insurerPayments.people', script: 'Who sees what', label: 'Insurer payments due', type: 'people', def: [CARL] },
-    { key: 'openEnded.people', script: 'Who sees what', label: 'Open-ended recalls', type: 'people', def: [CARL] },
-    { key: 'reviewRequests.people', script: 'Who sees what', label: 'Review requests', type: 'people', def: [CARL] },
-    { key: 'feedbackAlerts.people', script: 'Who sees what', label: 'Feedback alerts', type: 'people', def: [CARL] },
-    { key: 'patientStatuses.people', script: 'Who sees what', label: 'Patient statuses', type: 'people', def: [CARL] },
-    { key: 'bankStatement.people', script: 'Who sees what', label: 'Bank statement', type: 'people', def: [CARL] },
-    { key: 'recordRetention.people', script: 'Who sees what', label: 'Record retention', type: 'people', def: [CARL] },
-    { key: 'storedCards.people', script: 'Who sees what', label: 'Cards on file', type: 'people', def: [CARL] },
+    // People (stage 2, CH 15 Nov 2026; group 'Access' from 18 Dec 2026, was 'Who sees what'). A page's list also decides on whose sign-in its background checks run.
+    { key: 'overview.people', script: 'Access', label: 'Accounts overview', type: 'people', def: [CARL, WENDY] },
+    { key: 'readyToBill.people', script: 'Access', label: 'Ready to bill', type: 'people', def: [CARL, WENDY] },
+    { key: 'missingDetails.people', script: 'Access', label: 'Missing details list', type: 'people', def: [CARL, WENDY] },
+    { key: 'apptReminders.people', script: 'Access', label: 'Appointment reminders run for', type: 'people', def: [CARL, WENDY] },
+    { key: 'patientForms.people', script: 'Access', label: 'Patient forms list', type: 'people', def: [CARL, WENDY] },
+    { key: 'insurerPayments.people', script: 'Access', label: 'Insurer payments due', type: 'people', def: [CARL] },
+    { key: 'openEnded.people', script: 'Access', label: 'Open-ended recalls', type: 'people', def: [CARL] },
+    { key: 'reviewRequests.people', script: 'Access', label: 'Review requests', type: 'people', def: [CARL] },
+    { key: 'feedbackAlerts.people', script: 'Access', label: 'Feedback alerts', type: 'people', def: [CARL] },
+    { key: 'patientStatuses.people', script: 'Access', label: 'Patient statuses', type: 'people', def: [CARL] },
+    { key: 'bankStatement.people', script: 'Access', label: 'Bank statement', type: 'people', def: [CARL] },
+    { key: 'recordRetention.people', script: 'Access', label: 'Record retention', type: 'people', def: [CARL] },
+    { key: 'storedCards.people', script: 'Access', label: 'Cards on file', type: 'people', def: [CARL] },
     { key: 'feedbackAlerts.taskFor', script: 'Who gets tasks', label: 'Feedback to look at', type: 'person', def: CARL },
     { key: 'remittances.taskFor', script: 'Who gets tasks', label: 'Remittances', type: 'person', def: CARL },
     { key: 'bankStatement.taskFor', script: 'Who gets tasks', label: 'Bank statement', type: 'person', def: CARL },
