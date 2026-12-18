@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Unpaid self-funded invoices (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.0
+// @version      0.4.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
@@ -41,7 +41,7 @@
   if (window.__hxOldBalances) return;
   window.__hxOldBalances = true;
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const ROUTE = 'upc-old-balances';
   const MENU_CLS = 'upc-ob-menu';
   const DAY = 864e5;
@@ -52,6 +52,7 @@
   let lv = null;
   const live = () => lv || (lv = U().live('upi', { maxAge: FRESH }));
   const U = () => window.UPC;
+  const payerIsFunder = (payer, funder) => { const p = String(payer || '').toLowerCase(), f = String(funder || '').toLowerCase(); return !!p && !!f && (p.includes(f) || f.includes(p)); };
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const PEOPLE = () => rule('oldBalances.people', ['Carl Healy']);
   const allowed = () => U() && U().user && U().user.is(PEOPLE());
@@ -98,6 +99,9 @@
     const ageOf = (x) => {
       if (patient(x) && selfFunded(x)) return x.date < sixYears.getTime() ? 'old' : x.date < month ? 'month' : x.date < week ? 'weeks' : 'week';
       if (patient(x) && /issued/i.test(x.status || '')) return 'excess';
+      // An organisation's invoice counts only when it is an insurer's own (its funder an insurer, the payer that insurer):
+      // the tenants' rent invoices are not insurer money (CH, 18 Dec 2026).
+      if (!patient(x) && !(x.funder && !selfFunded(x) && payerIsFunder(x.payer, x.funder))) return null;
       return x.date < sixMonths.getTime() ? 'writeoff' : null;
     };
     const rows = [...byInv.values()].filter((x) => x.date !== null && x.balance > 0)

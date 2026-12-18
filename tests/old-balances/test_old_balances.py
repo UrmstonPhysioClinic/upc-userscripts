@@ -45,6 +45,7 @@ def report():
             row(1009, '01-Mar-2026', 'Patient Funded', 'Bupa', '£100.00', '£100.00'),                    # funded fees never billed, over 6 months: to write off
             row(1010, '01-Nov-2026', 'Patient Recent', 'Bupa', '£45.00', '£45.00'),                      # funded fees not billed yet: Ready to bill's, not here
             row(1011, '10-Oct-2026', 'Patient Excess', 'AXA Health', '£80.00', '£50.00', status='Issued'),  # billed to the insurer, the excess owed
+            row(1012, '01-Jan-2026', 'Tenant Ltd', '', '£500.00', '£500.00', payer_id='640', status='Issued'),  # a tenant's rent: not here
             row(1006, '01-Jun-2018', 'Bupa', 'Bupa', '£70.00', '£70.00', payer_id='O-17'),              # an insurer's over 6 years: to write off
             row(1007, '05-Nov-2026', 'Patient Weeks', 'Self-Funded', '£25.00', '£25.00'),               # 1 to 4 weeks
             row(1008, '20-Nov-2026', 'Patient Week', 'Self-Funded', '£15.00', '£15.00'),                # this week
@@ -123,7 +124,7 @@ async def main():
         check('self-funded cards hold only self-funded invoices', all(r[4] == 'Self-Funded' for t, rs in cards[:4] for r in rs), cards[:4])
         check('an excess owed on a funded invoice billed to the insurer: its own card', [r[1] for r in cd.get('Excesses Owed (1, £ 50.00)', [])] == ['UPC-01011'], list(cd))
         check('funded over 6 months old, still on the patient\'s invoice or billed to the insurer: to write off, newest first; funded under 6 months left to Ready to bill',
-              [r[1] for r in cd.get('Funded, to Write Off (3, £ 220.00)', [])] == ['UPC-01009', 'UPC-01003', 'UPC-01006'] and 'UPC-01010' not in str(cards), list(cd))
+              [r[1] for r in cd.get('Funded, to Write Off (3, £ 220.00)', [])] == ['UPC-01009', 'UPC-01003', 'UPC-01006'] and 'UPC-01010' not in str(cards) and 'UPC-01012' not in str(cards), list(cd))
 
         bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-old-balances] .upc-page-bar'); return b && [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent]; })()")
         check('title bar: title left, Check now right; checked line under it', bar == ['Unpaid Self-Funded Invoices', 'Check now'] and 'Checked at ' in await pg.evaluate("document.querySelector('[data-upc-old-balances] .upc-page-sub').textContent"), bar)

@@ -1,5 +1,9 @@
 # Changelog
 
+## Accounts overview 0.1.1, Unpaid self-funded invoices 0.4.1, 18 Dec 2026 (beta)
+- Accounts overview: Excesses owed and Self-funded each on their own, no "Owed by patients" (CH, 18 Dec 2026: "distinct categories"). No To Write Off card: the write-off is a temporary clean-up, not for the overview; those invoices aren't counted.
+- Both: an organisation's invoice counts only when it is an insurer's own (funder an insurer, payer that insurer), so the tenants' rent invoices aren't counted as insurer money or listed to write off.
+
 ## Accounts overview 0.1.0 (new), Accounts 0.1.4, core 0.1.122, Health check 1.1.83, 18 Dec 2026 (beta)
 - **Accounts Overview** (CH, 18 Dec 2026: "eyes on the money at every step"): the first Accounts tab, so Accounts opens on it. For Carl and Wendy (Clinic settings, Who sees what: Accounts overview).
   - Summary: owed to the clinic, received but not yet applied (deposits on the insurer profiles), and still to come in (owed less those deposits).
