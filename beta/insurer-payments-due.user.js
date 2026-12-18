@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Insurer payments due (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.16
+// @version      0.1.17
 // @upc-was      funder-chaser.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/insurer-payments-due.user.js
@@ -31,7 +31,7 @@
   if (window.__hxFunderChaser) return;
   window.__hxFunderChaser = true;
 
-  const VERSION = '0.1.16';
+  const VERSION = '0.1.17';
   const ROUTE = 'upc-funder-chaser';
   const MENU_CLS = 'upc-fc-menu';
   const ALLOWED = () => rule('insurerPayments.people', ['Carl Healy']);
@@ -224,7 +224,7 @@
       "<li>Open the invoice to check it, then chase the insurer. Nothing on this page changes Halaxy.</li>",
       "<li>The list is worked out by one PC for the clinic, twice a day, and shared, so every PC shows the same. It is worked out again before it is shown when it is over 10 minutes old or payments have been recorded since, and stays up to date while the page is open.</li></ul>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
       "<p>An invoice leaves this list once the insurer's payment is applied (Bank Statements and Remittances).</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Insurer payments due', root, MENU_CLS);

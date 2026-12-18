@@ -3,7 +3,7 @@
     {
       "file": "health-check.user.js",
       "name": "UPC System: Health check (beta)",
-      "version": "1.1.81"
+      "version": "1.1.82"
     },
     {
       "file": "block-reporting.user.js",
@@ -19,7 +19,7 @@
     {
       "file": "accounts.user.js",
       "name": "UPC Billing: Accounts (beta)",
-      "version": "0.1.2"
+      "version": "0.1.3"
     },
     {
       "file": "alerts.user.js",
@@ -49,7 +49,7 @@
     {
       "file": "bank-statement.user.js",
       "name": "UPC Billing: Bank statement (beta)",
-      "version": "0.6.3"
+      "version": "0.6.4"
     },
     {
       "file": "booking-fee.user.js",
@@ -102,7 +102,7 @@
     {
       "file": "insurer-payments-due.user.js",
       "name": "UPC Billing: Insurer payments due (beta)",
-      "version": "0.1.16",
+      "version": "0.1.17",
       "was": "funder-chaser.user.js"
     },
     {
@@ -124,8 +124,8 @@
     },
     {
       "file": "old-balances.user.js",
-      "name": "UPC Billing: Unpaid private invoices (beta)",
-      "version": "0.3.3"
+      "name": "UPC Billing: Unpaid self-funded invoices (beta)",
+      "version": "0.4.0"
     },
     {
       "file": "open-ended-patients.user.js",
@@ -161,7 +161,7 @@
     {
       "file": "ready-to-bill.user.js",
       "name": "UPC Billing: Ready to bill (beta)",
-      "version": "0.4.20"
+      "version": "0.4.21"
     },
     {
       "file": "rebate-sync.user.js",
@@ -176,7 +176,7 @@
     {
       "file": "remittances.user.js",
       "name": "UPC Billing: Remittances (beta)",
-      "version": "0.9.8"
+      "version": "0.9.9"
     },
     {
       "file": "review-requests.user.js",
