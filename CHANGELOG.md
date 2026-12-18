@@ -1,5 +1,18 @@
 # Changelog
 
+## Accounts overview 0.2.0, Accounts 0.1.5, To do 0.2.23, 18 Dec 2026 (beta)
+- **Needs Attention** on the Accounts overview (CH, 18 Dec 2026: "trace the money, and be notified about and act upon individual items that need attention"): one card per kind, each item with its date, amount and where to act:
+  - Due to Bill (Ready to bill's due patients, with Invoice funder).
+  - Billed, Not Submitted: invoices billed to an insurer and still Active, due for submission at once.
+  - Insurer Payment Overdue: submitted, unpaid 30 days after their date.
+  - Remittances to Finish: not attached, excess to move, needs checking, deposit to apply, payment overdue.
+  - Bank Statements to Finish: last month's statement not read (from the 15th), payments to record or check, deposits with no remittance 10 days on.
+  - Excess Payment Not Scheduled: an excess billed to the patient with no card payment scheduled (held ones left out).
+  - Excess Unpaid After Its Card Payment: still unpaid the day after its scheduled payment.
+  - Self-Funded Unpaid: from the day after the invoice date.
+- One count: the Overview's menu item, the Accounts menu item and To do show the number of items needing attention; To do shows one Accounts card instead of one per Accounts page. Checked in the background every 2 hours (visible tab), and before it's shown when another Accounts list has changed.
+- One invoice page read per excess, to see its scheduled card payment; the rest from the Unpaid Invoices report and the Accounts pages' shared lists.
+
 ## Accounts overview 0.1.1, Unpaid self-funded invoices 0.4.1, core 0.1.123, 18 Dec 2026 (beta)
 - Clinic settings: the people settings are under "Access" (was "Who sees what").
 - Unpaid self-funded invoices: no Excesses Owed card (CH, 18 Dec 2026: distinct from self-funded; mostly paid within a week by the scheduled card payment). They show on Remittances and as a row of the Accounts overview, which links there.

@@ -19,12 +19,12 @@
     {
       "file": "accounts-overview.user.js",
       "name": "UPC Billing: Accounts overview (beta)",
-      "version": "0.1.1"
+      "version": "0.2.0"
     },
     {
       "file": "accounts.user.js",
       "name": "UPC Billing: Accounts (beta)",
-      "version": "0.1.4"
+      "version": "0.1.5"
     },
     {
       "file": "alerts.user.js",
@@ -207,7 +207,7 @@
     {
       "file": "to-do.user.js",
       "name": "UPC Schedule: To do (beta)",
-      "version": "0.2.22"
+      "version": "0.2.23"
     },
     {
       "file": "toast-alerts.user.js",
