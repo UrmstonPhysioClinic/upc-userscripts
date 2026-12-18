@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Missing details (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.13
+// @version      0.2.14
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
@@ -18,7 +18,8 @@
  *
  *  - Mandatory: first name, last name, date of birth, an address (first line and postcode) and at least one phone
  *    number. The address needs a house number (CH, 18 Dec 2026): a number in its first or second line, or a house name
- *    as its first line; a first line that is only a street ("Church Road") has "house number" missing. Email is ideal but not required (some older patients don't use it): it is mentioned, never counted.
+ *    as its first line; a first line that is only a street ("Church Road") has "house number" missing. A first line
+ *    starting "The", or with a street below it, is a house name ("The Grange", "Ivy Bank" above "Church Road"). Email is ideal but not required (some older patients don't use it): it is mentioned, never counted.
  *  - Read from the patient's Edit page (GET /patient/:id/edit, form#patientGeneralEditForm; one request, nothing saved).
  *  - Banner: on every page of a patient (profile, notes, invoices, edit) for everyone, whether or not they are booked,
  *    until the details are in. A patient known to be complete (checked in the last 30 days) costs nothing; one with gaps
@@ -45,7 +46,7 @@
   if (window.__hxMissingDetails) return;
   window.__hxMissingDetails = true;
 
-  const VERSION = '0.2.13';
+  const VERSION = '0.2.14';
   const ROUTE = 'upc-missing-details';
   const MENU_CLS = 'upc-md-menu';
   const ADMINS = () => rule('missingDetails.people', ['Carl Healy', 'Wendy Pritchard']);   // who sees the page (CH, 15 Nov 2026: CH and WP)
@@ -91,15 +92,19 @@
     // is one of the address's own town/region fields or a local place. Single-word house names still count.
     // Then a house number (CH, 18 Dec 2026): a number in the first or second line ("12 Church Road", "Flat 3"), or a
     // first line that isn't a street (a house name: "Rose Cottage"). A first line that ends like a street ("Church
-    // Road", "Oak Court") with no number in either line has the house number missing.
+    // Road", "Oak Court") with no number in either line has the house number missing, unless it starts "The" or has a
+    // street below it (CH, 18 Dec 2026: house names such as "The Grange", or "Ivy Bank" above "Church Road").
     const lines = all(/\[linkpagaddresses\]\[\d+\]\[address\]\[firstline\]$/);
     const full = lines.map((el) => {
       const line = clean(el.value), part = (f) => clean(v(el.name.replace(/\[firstline\]$/, '[' + f + ']'))).toLowerCase();
       if (!line || !part('postcode')) return null;
       const word = line.toLowerCase().replace(/[.,]/g, '').trim();
       if (/^[a-z' -]+$/.test(word) && !/\s/.test(word) && (PLACES.has(word) || ['secondline', 'city', 'region'].some((f) => part(f) === word))) return null;
-      if (/\d/.test(line + ' ' + part('secondline'))) return true;
-      return !STREETS.has(word.split(/\s+/).pop());
+      const second = part('secondline');
+      if (/\d/.test(line + ' ' + second)) return true;
+      const last = (t) => t.replace(/[.,]/g, ' ').trim().split(/\s+/).pop();
+      if (/^the\s/.test(word) || (second && STREETS.has(last(second)))) return true;
+      return !STREETS.has(last(word));
     });
     const address = full.some((x) => x !== null), number = full.some((x) => x === true);
     const phone = all(/\[linkphonepas\]\[\d+\]\[phone\]\[number\]$/).some((el) => (el.value.match(/\d/g) || []).length >= 6);
@@ -160,7 +165,9 @@
   }
   // Results from before the address rule last changed (0.2.13: house number) are read again.
   const RULES_AT = Date.UTC(2026, 11, 18, 19);
-  const fresh = (r) => r && r.at >= RULES_AT && Date.now() - r.at < (r.missing.length ? KEEP_GAPS : KEEP_COMPLETE);
+  // "House number" found before house names were allowed for (0.2.14) is read again.
+  const NUMBER_AT = Date.UTC(2026, 11, 18, 20);
+  const fresh = (r) => r && r.at >= RULES_AT && !(r.at < NUMBER_AT && r.missing.includes('number')) && Date.now() - r.at < (r.missing.length ? KEEP_GAPS : KEEP_COMPLETE);
   const missingText = (r) => r.missing.map((m) => FIELD_NAMES[m]).join(', ');
 
   function tellHealthCheck(e) {
