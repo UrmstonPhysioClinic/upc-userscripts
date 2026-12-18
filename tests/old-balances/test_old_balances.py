@@ -167,9 +167,14 @@ async def main():
         check('both written off, one after the other; ticks cleared', [x[0] for x in S['posts']][2:] == [2058, 2059] and not await pg.evaluate("!!document.querySelector('[data-upc-bulk-for=month]')"), S['posts'])
         # Live list (CH, 18 Dec 2026): the write-offs are shared with the other PCs. Another PC with the list from before
         # them shows them as written off (once it has read the shared note), without checking again.
-        await pg.clock.run_for(6000)
-        await pg.wait_for_function("!Object.keys(JSON.parse(localStorage.getItem('upc-live:r') || '{}')).length || true")
-        live = note_text(S['notes'], 'UPC shared checks: Live')
+        # (sent a few seconds after the last action: the clock moved on, then waited for the note to be saved)
+        live = ''
+        for _ in range(40):
+            await pg.clock.run_for(2000)
+            await asyncio.sleep(0.25)
+            live = note_text(S['notes'], 'UPC shared checks: Live')
+            if all(('upi.%d |' % i) in live for i in (1001, 1002, 2058, 2059)):
+                break
         check('the write-offs shared in one note line each', all(('upi.%d |' % i) in live for i in (1001, 1002, 2058, 2059)), live)
         kept = await pg.evaluate("Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('upc-ob:')).map((k) => [k, localStorage.getItem(k)]))")
         n0 = len(S['reports'])
