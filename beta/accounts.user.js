@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.4
+// @version      0.1.5
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
@@ -29,7 +29,7 @@
   if (window.__hxAccounts) return;
   window.__hxAccounts = true;
 
-  const VERSION = '0.1.4';
+  const VERSION = '0.1.5';
   const MENU_CLS = 'upc-acc-menu';
   const U = () => window.UPC;
   // In this order (CH, 7 Dec 2026). menu: the class of the page's own menu item; route: its address (#...).
@@ -74,7 +74,9 @@
     const li = a.closest('li');
     if (li) li.style.display = tabs.length ? '' : 'none';
     if (tabs.length && a.getAttribute('href') !== tabs[0].a.getAttribute('href')) a.setAttribute('href', tabs[0].a.getAttribute('href'));
-    const n = tabs.reduce((s, t) => s + countOf(t.a), 0);
+    // With the Overview, its count: every item needing attention across the pages (CH, 18 Dec 2026: one count).
+    const ovw = tabs.find((t) => t.route === 'upc-accounts-overview');
+    const n = ovw ? countOf(ovw.a) : tabs.reduce((s, t) => s + countOf(t.a), 0);
     let b = a.querySelector('.upc-acc-badge');
     if (!n) { if (b) b.remove(); } else {
       if (!b) { b = document.createElement('span'); b.className = 'upc-acc-badge'; a.appendChild(b); }

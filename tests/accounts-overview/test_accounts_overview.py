@@ -44,7 +44,9 @@ def report():
             row(3002, '01-Jan-2018', 'Patient Ancient', 'Self-Funded', '£30.00', '£30.00'),                       # self-funded over 6 years: write off
             row(3003, '01-Nov-2026', 'Patient Unbilled', 'Bupa', '£90.00', '£90.00'),                             # funded, not billed yet
             row(3004, '01-Mar-2026', 'Patient Stale', 'Bupa', '£50.00', '£50.00'),                                # funded, never billed, over 6 months: write off
-            row(3005, '10-Oct-2026', 'Patient Excess', 'AXA Health', '£80.00', '£50.00', status='Issued'),        # excess owed
+            row(3005, '10-Oct-2026', 'Patient Excess', 'AXA Health', '£80.00', '£50.00', status='Issued'),        # excess owed, card payment past, unpaid
+            row(3013, '12-Nov-2026', 'Patient Unscheduled', 'Bupa', '£60.00', '£30.00', status='Issued'),        # excess owed, no card payment scheduled
+            row(3014, '12-Nov-2026', 'Patient Held', 'Bupa', '£60.00', '£20.00', status='Issued'),               # excess owed, held: not flagged
             row(3006, '15-Nov-2026', 'Bupa', 'Bupa', '£80.00', '£80.00', payer_id='7364'),                        # billed, not submitted
             row(3007, '10-Nov-2026', 'Bupa', 'Bupa', '£120.00', '£120.00', payer_id='7364', status='Issued'),     # submitted, under 30 days
             row(3008, '01-Sep-2026', 'AXA Health', 'AXA Health', '£200.00', '', payer_id='812', status='Issued'), # submitted, over 30 days (two fees)
@@ -80,6 +82,11 @@ async def halaxy(route):
     if p.endswith('/report/finance/0'):
         S['reports'].append(urllib.parse.parse_qs(urllib.parse.urlparse(req.url).query).get('start', [''])[0])
         return await route.fulfill(body=report(), content_type='text/html')
+    m = re.search(r'/invoice/(\d+)$', p)
+    if m:
+        sched = {'3005': "<a href='/a/pr/555/invoicefunctions/payment/scheduled/9/edit'>Scheduled (15-Nov-2026 09:00)</a>"}.get(m.group(1), '')
+        S['invpages'].append(m.group(1))
+        return await route.fulfill(body='<html><body><div>UPC-0%s</div>%s</body></html>' % (m.group(1), sched), content_type='text/html')
     m = re.search(r'/organisation/(\d+)/balance/data$', p)
     if m:
         S['deps'].append(m.group(1))
@@ -89,6 +96,19 @@ async def halaxy(route):
 
 
 ORGS = "UPC.storage('upc-funder-orgs:').set('list', { '71': { name: 'Bupa Healthcare', insurer: 'Bupa' }, '72': { name: 'AXA Health', insurer: 'AXA' } })"
+SHARED = """(async () => {
+  await UPC.sharedResult('Ready to bill').push({ at: Date.now(), rows: [
+    { payer: 'Patient Due', funder: 'Bupa', state: 'due', fees: 2, total: 9000, oldest: Date.parse('2026-10-20'), lastInvoiceId: 3003 },
+    { payer: 'Patient Later', funder: 'AXA', state: 'wait', fees: 1, total: 4500, oldest: Date.parse('2026-11-20'), lastInvoiceId: 3020 }] });
+  await UPC.sharedResult('Remittances').push({ at: Date.now(), items: {
+    a: { insurer: 'Bupa', date: '2026-11-10', ref: 'R1', total: 28000, state: { code: 'move', note: '' } },
+    b: { insurer: 'AXA', date: '2026-11-12', ref: 'R2', total: 9836, state: { code: 'bank', note: '' } },
+    c: { insurer: 'WPA', date: '2026-10-01', ref: 'R3', total: 5000, settled: Date.now(), state: { code: 'move' } },
+    d: { insurer: 'Bupa', date: '2026-11-01', ref: 'R4', total: 6000, state: { code: 'patient' }, held: { '3014': [Date.now(), 'Carl Healy'] } } } });
+  await UPC.sharedResult('Bank statements').push({ v: 1, at: Date.now(), items: { '2026-10-01_2026-10-31': { at: Date.now(), who: 'Carl Healy', rows: [
+    { state: 'waiting', date: '2026-10-28', insurer: 'Bupa', ref: 'B1', amount: 12000 },
+    { state: 'done', date: '2026-10-20', insurer: 'AXA', ref: 'B2', amount: 5000 }] } } });
+})()"""
 TABLES = """[...document.querySelectorAll('[data-upc-accounts-overview] .card')].map((c) => [c.querySelector('h2').textContent,
   [...c.querySelectorAll('tbody tr')].map((tr) => [...tr.cells].map((x) => x.textContent.trim()))])"""
 
@@ -107,7 +127,7 @@ async def context(browser, user, now=NOW):
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        S.update({'reports': [], 'deps': []})
+        S.update({'reports': [], 'deps': [], 'invpages': []})
         ctx = await context(browser, 'Carl Healy')
         pg = await ctx.new_page()
         errors = []
@@ -115,6 +135,7 @@ async def main():
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/')
         await pg.wait_for_selector('a.upc-acc-menu', timeout=20000)
         await pg.evaluate(ORGS)
+        await pg.evaluate(SHARED)
         href = await pg.evaluate("document.querySelector('a.upc-acc-menu').getAttribute('href')")
         check('Accounts opens on the Overview (CH, 18 Dec 2026: the landing page)', href.endswith('#upc-accounts-overview'), href)
         await pg.click('a.upc-acc-menu')
@@ -126,13 +147,23 @@ async def main():
         check('one Unpaid Invoices report from 2000', S['reports'] == ['01-Jan-2000'], S['reports'])
         check('the deposits of each known insurer profile read once', sorted(S['deps']) == ['71', '72'], S['deps'])
         check('summary: owed, received not yet applied, still to come in', cards.get('Summary') == [
-            ['Owed to the clinic', '6 invoices', '£ 580.00'], ['Received, not yet applied', '2 deposits', '£ 150.00'], ['Still to come in', '', '£ 430.00']], cards.get('Summary'))
-        check('each invoice counted once at its step; invoices to write off and a tenant\'s rent left out', cards.get('Owed to the Clinic (6, £ 580.00)') == [
+            ['Owed to the clinic', '8 invoices', '£ 630.00'], ['Received, not yet applied', '2 deposits', '£ 150.00'], ['Still to come in', '', '£ 480.00']], cards.get('Summary'))
+        check('each invoice counted once at its step; invoices to write off and a tenant\'s rent left out', cards.get('Owed to the Clinic (8, £ 630.00)') == [
             ['Owed by insurers', '4 invoices', '£ 490.00'], ['Not billed yet', '1 invoice', '£ 90.00'], ['Billed, not submitted', '1 invoice', '£ 80.00'],
             ['Submitted, under 30 days', '1 invoice', '£ 120.00'], ['Submitted, 30 days or more', '1 invoice', '£ 200.00'],
-            ['Excesses owed', '1 invoice', '£ 50.00'], ['Self-funded', '1 invoice', '£ 40.00']], list(cards))
+            ['Excesses owed', '3 invoices', '£ 100.00'], ['Self-funded', '1 invoice', '£ 40.00']], list(cards))
         check('excesses and self-funded each on their own (CH, 18 Dec 2026); nothing to write off and no rent on the overview',
-              list(cards) == ['Summary', 'Owed to the Clinic (6, £ 580.00)'] and 'Owed by patients' not in str(cards), list(cards))
+              list(cards)[0] == 'Summary' and list(cards)[-1] == 'Owed to the Clinic (8, £ 630.00)' and 'Write Off' not in str(list(cards)) and 'Owed by patients' not in str(cards), list(cards))
+        att = {t: [r[0] for r in rs] for t, rs in cards.items() if t not in ('Summary', 'Owed to the Clinic (8, £ 630.00)')}
+        check('needs attention: one card per kind, each item once (CH, 18 Dec 2026)', att == {
+            'Due to Bill (1, £ 90.00)': ['Patient Due'], 'Billed, Not Submitted (1, £ 80.00)': ['UPC-03006'], 'Insurer Payment Overdue (1, £ 200.00)': ['UPC-03008'],
+            'Remittances to Finish (1, £ 280.00)': ['Bupa ref R1'], 'Bank Statements to Finish (1, £ 120.00)': ['Bupa ref B1'],
+            'Excess Payment Not Scheduled (1, £ 30.00)': ['UPC-03013'], 'Excess Unpaid After Its Card Payment (1, £ 50.00)': ['UPC-03005'],
+            'Self-Funded Unpaid (1, £ 40.00)': ['UPC-03001']}, att)
+        check('an excess: one invoice page read each, a held one not flagged', sorted(S['invpages']) == ['3005', '3013', '3014'], S['invpages'])
+        await until(pg, "!!document.querySelector('a.upc-acc-menu .upc-acc-badge')", timeout=15)
+        badges = await pg.evaluate("[(document.querySelector('a.upc-ovw-menu .upc-ovw-badge') || {}).textContent, (document.querySelector('a.upc-acc-menu .upc-acc-badge') || {}).textContent, (JSON.parse(localStorage.getItem('upc-todo:accounts-overview') || 'null') || {o: {}}).o.count]")
+        check('one count: Accounts and To do show the number of items needing attention', badges == ['8', '8', 8], badges)
         bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-accounts-overview] .upc-page-bar'); return [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent, document.title]; })()")
         check('title bar, Check now, browser tab', bar == ['Accounts Overview', 'Check now', 'Halaxy - Accounts Overview'], bar)
         await pg.click('[data-upc-accounts-overview] [data-upc-help]')
@@ -152,7 +183,7 @@ async def main():
         check('no page errors', not errors, errors)
         await ctx.close()
 
-        S.update({'reports': [], 'deps': []})
+        S.update({'reports': [], 'deps': [], 'invpages': []})
         ctx = await context(browser, 'Wendy Pritchard')
         pg = await ctx.new_page()
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-accounts-overview')
@@ -160,7 +191,7 @@ async def main():
         check('Wendy sees it (CH, 18 Dec 2026)', bool(S['reports']))
         await ctx.close()
 
-        S.update({'reports': [], 'deps': []})
+        S.update({'reports': [], 'deps': [], 'invpages': []})
         ctx = await context(browser, 'Physio One')
         pg = await ctx.new_page()
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-accounts-overview')

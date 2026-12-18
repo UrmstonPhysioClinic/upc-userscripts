@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.22
+// @version      0.2.23
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,7 +38,7 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.22';
+  const VERSION = '0.2.23';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
@@ -699,8 +699,11 @@
     return h + '</div>';
   }
 
+  const ACCOUNT_PAGES = ['ready-to-bill', 'remittances', 'bank-statement', 'insurer-payments-due', 'old-balances'];
   function side() {
-    const lists = U().todo.all().filter((x) => x.cls && document.querySelector('#mainMenu a.' + x.cls));
+    let lists = U().todo.all().filter((x) => x.cls && document.querySelector('#mainMenu a.' + x.cls));
+    // With the Accounts overview, one Accounts card instead of one per Accounts page (CH, 18 Dec 2026: one count).
+    if (lists.some((x) => x.key === 'accounts-overview')) lists = lists.filter((x) => !ACCOUNT_PAGES.includes(x.key));
     return lists.sort((a, b) => String(a.title).localeCompare(String(b.title))).map((x) =>
       '<div class="card"><div class="card-header"><h2>' + esc(U().ui.titleCase(x.title)) + ' (' + (x.count || 0) + ')</h2><a class="btn btn-outline-primary-light" href="' + esc(x.href) + '">Open</a></div><div class="card-body">' +
       ((x.rows || []).length ? '<ul>' + x.rows.map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul>' + ((x.count || 0) > x.rows.length ? '<p class="text-muted m-0">and ' + (x.count - x.rows.length) + ' more</p>' : '') : '<p class="text-muted m-0">None.</p>') +

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts overview (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.1
+// @version      0.2.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts-overview.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts-overview.user.js
@@ -39,7 +39,7 @@
   if (window.__hxAccountsOverview) return;
   window.__hxAccountsOverview = true;
 
-  const VERSION = '0.1.1';
+  const VERSION = '0.2.0';
   const ROUTE = 'upc-accounts-overview';
   const MENU_CLS = 'upc-ovw-menu';
   const DAY = 864e5;
@@ -87,7 +87,7 @@
     const byInv = new Map();
     lines.forEach((l) => {
       if (!l.invoiceId) return;
-      const x = byInv.get(l.invoiceId) || { id: l.invoiceId, date: U().parseDay(l.date), payerId: l.payerId, payer: l.payer, funder: l.funder, status: l.invoiceStatus, balance: null };
+      const x = byInv.get(l.invoiceId) || { id: l.invoiceId, number: l.invoice, date: U().parseDay(l.date), payerId: l.payerId, payer: l.payer, funder: l.funder, status: l.invoiceStatus, balance: null };
       if (l.balance !== null) x.balance = l.balance;   // the balance is on the invoice's last line
       byInv.set(l.invoiceId, x);
     });
@@ -108,14 +108,56 @@
       if (!issued(x)) return 'unsent';
       return x.date < month ? 'late' : 'waiting';
     };
-    const sums = {};
+    const sums = {}, att = {};
+    const item = (group, x, extra) => (att[group] || (att[group] = [])).push(Object.assign({ id: String(x.id), number: x.number, who: x.payer, date: x.date, amount: x.balance }, extra || {}));
+    const excesses = [];
     [...byInv.values()].forEach((x) => {
       if (x.date === null || !(x.balance > 0)) return;
       const k = stepOf(x);
       if (!k) return;
       const s = sums[k] || (sums[k] = { n: 0, total: 0 });
       s.n++; s.total += x.balance;
+      // Needs attention (CH, 18 Dec 2026): billed to an insurer is due for submission at once; an insurer's payment
+      // 30 days after; a self-funded invoice from the day after its date.
+      if (k === 'unsent') item('unsent', x);
+      if (k === 'late') item('late', x);
+      if (k === 'self' && x.date < today.getTime()) item('self', x);
+      if (k === 'excess') excesses.push(x);
     });
+    // An excess: not yet set up for its card payment (no payment scheduled, and not held), or scheduled and still unpaid
+    // the day after its date (CH, 18 Dec 2026: "two separate actions"). One invoice page each.
+    let held = {};
+    try {
+      const rem = await U().sharedResult('Remittances').pull(U().storage('upc-ovw:rem:'), 10 * 60e3);
+      Object.values((rem && rem.items) || {}).forEach((r) => Object.assign(held, r.held || {}));
+    } catch (e) { /* holds unknown: every unscheduled excess is listed */ }
+    for (let i = 0; i < excesses.length; i++) {
+      const x = excesses[i];
+      state.status = 'Checking excess payments (' + (i + 1) + ' of ' + excesses.length + ')...';
+      render();
+      let when = null, found = false;
+      try {
+        const doc = await U().http.html('/invoice/' + encodeURIComponent(x.id));
+        const a = [...doc.querySelectorAll('a[href*="/payment/scheduled/"], [data-modal-href*="/payment/scheduled/"]')].find((y) => /^scheduled\s*\(/i.test(U().clean(y.textContent)));
+        if (a) { found = true; const m = U().clean(a.textContent).match(/\((\d\d-[A-Za-z]{3}-\d{4})/); when = m ? U().parseDay(m[1]) : null; }
+      } catch (e) { tellHealthCheck(e); continue; }
+      if (!found) { if (!held[String(x.id)]) item('excessNew', x); } else if (when !== null && when < today.getTime()) item('excessUnpaid', x, { date: when });
+    }
+    // From the other Accounts pages' shared lists (CH: one place for everything that needs action).
+    const pull = async (name) => { try { return await U().sharedResult(name).pull(U().storage('upc-ovw:' + name.replace(/\W/g, '') + ':'), 10 * 60e3); } catch (e) { return null; } };
+    const rtb = await pull('Ready to bill');
+    ((rtb && rtb.rows) || []).filter((g) => g.state === 'due').forEach((g) => (att.bill || (att.bill = [])).push({ id: String(g.lastInvoiceId), who: g.payer, funder: g.funder, date: g.oldest, amount: g.total, fees: g.fees }));
+    const rem = await pull('Remittances');
+    Object.values((rem && rem.items) || {}).filter((r) => !r.settled && r.state && REM_CODES[r.state.code]).forEach((r) =>
+      (att.remit || (att.remit = [])).push({ who: r.insurer, ref: r.ref, date: U().parseDay(r.date), amount: r.total, status: REM_CODES[r.state.code] }));
+    const bank = await pull('Bank statements');
+    const items = (bank && bank.items) || {};
+    const ym = statementDue(Date.now());
+    if (!Object.keys(items).some((k) => covers(k.split('_'), ym))) (att.bank || (att.bank = [])).push({ who: monthName(ym) + ' statement', status: 'Not read' });
+    Object.keys(items).forEach((k) => (items[k].rows || []).forEach((r) => {
+      const st = bankStatus(r);
+      if (st) (att.bank || (att.bank = [])).push({ who: r.insurer || r.desc, ref: r.ref, date: U().parseDay(r.date), amount: r.amount, status: st });
+    }));
     // Deposits on the insurer profiles with something left to apply.
     state.status = 'Reading the deposits on the insurer profiles...';
     render();
@@ -126,9 +168,45 @@
         (await U().deposits.list(org)).forEach((d) => { if (d.balance > 0) { dep.n++; dep.total += d.balance; } });
       } catch (e) { dep.unread++; tellHealthCheck(e); }
     }
-    const result = { at: Date.now(), started, by: VERSION, sums, dep, profiles: orgs.length };
+    const result = { at: Date.now(), started, by: VERSION, sums, dep, profiles: orgs.length, att };
     store.set('result', result);
+    paintBadge();
     return result;
+  }
+
+  // Remittance statuses that need action (Remittances' own names).
+  const REM_CODES = { file: 'Not attached', move: 'Excess to move', check: 'Needs checking', deposit: 'Deposit to apply', late: 'Payment overdue' };
+  // Bank statement: last month's statement from the 15th (its own setting), and its rows still to finish.
+  const DUE_FROM_DAY = () => rule('bankStatement.dueFromDay', 15);
+  const LINGER_DAYS = () => rule('bankStatement.lingerDays', 10);
+  const statementDue = (now) => { const d = new Date(now); const back = d.getDate() >= DUE_FROM_DAY() ? 1 : 2; const m = new Date(d.getFullYear(), d.getMonth() - back, 1); return m.getFullYear() + '-' + String(m.getMonth() + 1).padStart(2, '0'); };
+  const monthName = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5) - 1, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' });
+  const covers = (sp, ym) => {
+    const last = new Date(+ym.slice(0, 4), +ym.slice(5), 0);
+    const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return !!sp && sp.length === 2 && sp[0] <= iso(last) && sp[1] >= iso(new Date(last.getTime() - 7 * DAY));
+  };
+  const bankStatus = (r) => {
+    if (['deposit', 'matched', 'apply'].includes(r.state) || (r.state === 'choose' && r.pick !== null)) return 'To record';
+    if ((r.state === 'check' || r.state === 'noorg') && !r.tasked) return 'To check';
+    if (r.state === 'waiting' && !r.error && Date.now() - Date.parse(r.date + 'T00:00:00') >= LINGER_DAYS() * DAY) return 'No remittance yet';
+    return null;
+  };
+
+  // The count on the menu (and Accounts', and To do): every item needing attention.
+  const attCount = (r) => Object.values((r && r.att) || {}).reduce((t, xs) => t + xs.length, 0);
+  function paintBadge() {
+    const a = document.querySelector('a.' + MENU_CLS);
+    const r = store.get('result', null);
+    if (!a) return;
+    const n = attCount(r);
+    if (U().todo) U().todo.publish('accounts-overview', { title: 'Accounts', cls: MENU_CLS, href: a.getAttribute('href'), count: n,
+      rows: GROUPS.filter(([k]) => r && r.att && r.att[k] && r.att[k].length).slice(0, 3).map(([k, t]) => r.att[k].length + ' ' + t.toLowerCase()) });
+    let b = a.querySelector('.upc-ovw-badge');
+    if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'upc-ovw-badge'; a.appendChild(b); }
+    const text = n > 99 ? '99+' : String(n);
+    if (b.textContent !== text) b.textContent = text;
   }
 
   // Current: checked within its limit, and none of the lists it sums changed since that check began.
@@ -140,6 +218,11 @@
   const due = (r) => !current(r) || live().due(r);
 
   // ------------------------------------------------------------------ the page
+
+  // Needs attention, in order: [key, heading, the Accounts page it's worked on]
+  const GROUPS = [['bill', 'Due to Bill', 'upc-ready-to-bill'], ['unsent', 'Billed, Not Submitted', 'upc-ready-to-bill'], ['late', 'Insurer Payment Overdue', 'upc-funder-chaser'],
+    ['remit', 'Remittances to Finish', 'upc-remittances'], ['bank', 'Bank Statements to Finish', 'upc-bank-statement'], ['excessNew', 'Excess Payment Not Scheduled', null],
+    ['excessUnpaid', 'Excess Unpaid After Its Card Payment', null], ['self', 'Self-Funded Unpaid', 'upc-old-balances']];
 
   // [step, label, the Accounts page it's worked on]
   const INSURERS = [['unbilled', 'Not billed yet', 'upc-ready-to-bill'], ['unsent', 'Billed, not submitted', 'upc-ready-to-bill'],
@@ -171,6 +254,25 @@
         row('Received, not yet applied', depRow, '', 'upc-bank-statement') +
         row('Still to come in', { n: null, total: Math.max(0, owed.total - r.dep.total) }, 'upc-ovw-total') +
         '</tbody></table></div></div>';
+      // Needs attention: one card per kind, each row the item and where to act on it.
+      const base2 = U().base();
+      const invLink = (x, hash) => '<a href="' + esc(base2 + '/invoice/' + x.id + (hash || '')) + '" target="_blank" rel="noopener">' + esc(x.number || 'Invoice') + '</a>';
+      const cols = {
+        bill: (x) => [esc(x.who), esc(x.funder) + ', ' + x.fees + ' fee' + (x.fees === 1 ? '' : 's'), '<a class="btn btn-outline-primary-light" href="' + esc(base2 + '/invoice/' + x.id + '#upc-invoice-funder') + '">Invoice funder</a>'],
+        remit: (x) => [esc(x.who) + (x.ref ? ' ref ' + esc(x.ref) : ''), U().ui.page.pill(x.status, 'warn'), link('upc-remittances', 'Remittances')],
+        bank: (x) => [esc(x.who) + (x.ref ? ' ref ' + esc(x.ref) : ''), U().ui.page.pill(x.status, 'warn'), link('upc-bank-statement', 'Bank Statements')],
+      };
+      const att = r.att || {}, n = attCount(r);
+      if (!n) h += '<div class="card"><div class="card-header"><h2>Needs Attention (0)</h2></div><div class="card-body"><p class="text-muted m-0">None.</p></div></div>';
+      GROUPS.forEach(([k, title]) => {
+        const xs = (att[k] || []).slice().sort((a, b) => (b.date || 0) - (a.date || 0));
+        if (!xs.length) return;
+        const total = xs.reduce((t, x) => t + (x.amount || 0), 0);
+        const body = '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="att-' + k + '"><thead><tr><th>Item</th><th>Detail</th><th>Date</th><th class="number">Amount</th></tr></thead><tbody>' +
+          xs.map((x) => { const c = cols[k] ? cols[k](x) : [invLink(x), esc(x.who), '']; return '<tr><td>' + c[0] + '</td><td>' + c[1] + (c[2] ? ' ' + c[2] : '') + '</td><td>' + (x.date ? esc(U().dayLabel(x.date)) : '') +
+            '</td><td class="number">' + (x.amount ? esc(fmt(x.amount)) : '') + '</td></tr>'; }).join('') + '</tbody></table>';
+        h += U().ui.page.card(title, xs.length, total ? fmt(total) : '', body);
+      });
       h += '<div class="card"><div class="card-header"><h2>Owed to the Clinic (' + owed.n + ', ' + esc(fmt(owed.total)) + ')</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0">' + head + '<tbody>' +
         row('Owed by insurers', ins, 'upc-ovw-group') + INSURERS.map(step).join('') +
         row(EXCESS[1], ex, 'upc-ovw-group', EXCESS[2]) +
@@ -180,6 +282,7 @@
     }
     h += '</div>';
     root.innerHTML = h;
+    U().ui.list.enhance(root);
   }
 
   async function run() {
@@ -196,7 +299,17 @@
 
   const HELP = [
     '<h6>What This Page Is For</h6>',
-    '<p>Where the money owed to the clinic is up to, at every step from fees not yet billed to money in the bank, in one place.</p>',
+    '<p>Where the money owed to the clinic is up to, at every step from fees not yet billed to money in the bank, and every item that needs action, in one place.</p>',
+    '<h6>Needs Attention</h6>',
+    '<dl><dt>Due to Bill</dt><dd>Patients Ready to Bill says to bill now.</dd>',
+    '<dt>Billed, Not Submitted</dt><dd>Invoices billed to an insurer and not yet submitted (still Active): due for submission at once.</dd>',
+    '<dt>Insurer Payment Overdue</dt><dd>Submitted invoices unpaid 30 days after their date.</dd>',
+    '<dt>Remittances to Finish</dt><dd>Remittances with something to do: not attached, an excess to move, an invoice to check, a deposit to apply, or the payment overdue.</dd>',
+    '<dt>Bank Statements to Finish</dt><dd>Last month\'s statement not read (from the 15th), or payments on a statement still to record, to check, or with no remittance 10 days on.</dd>',
+    '<dt>Excess Payment Not Scheduled</dt><dd>An excess billed to the patient with no card payment scheduled (held excesses left out).</dd>',
+    '<dt>Excess Unpaid After Its Card Payment</dt><dd>An excess still unpaid the day after its scheduled card payment.</dd>',
+    '<dt>Self-Funded Unpaid</dt><dd>Self-funded invoices unpaid from the day after their date.</dd></dl>',
+    '<p>The count on the Accounts menu item and on To do is the number of these items.</p>',
     '<h6>The Figures</h6>',
     '<dl><dt>Not billed yet</dt><dd>Funded fees still on a patient\'s invoice, under 6 months old: Ready to Bill.</dd>',
     '<dt>Billed, not submitted</dt><dd>Invoices billed to an insurer and still Active: Ready to Bill.</dd>',
@@ -249,6 +362,14 @@
       }, MENU_CLS, /^finances?$/i);
       window.addEventListener('hashchange', route);
       route();
+      paintBadge();
+      const bg = () => {
+        if (state.unmount || state.running || !U().background.ok()) { paintBadge(); return; }
+        const r = store.get('result', null);
+        if (!r || U().background.due(r.at, 2 * 3600e3) || !current(r)) run(); else paintBadge();
+      };
+      setTimeout(bg, 8000);
+      setInterval(bg, 10 * 60e3);
     });
   }
 
