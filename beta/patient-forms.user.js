@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Patient forms (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.15
+// @version      0.1.16
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-forms.user.js
@@ -52,7 +52,11 @@
   if (window.__hxPatientForms) return;
   window.__hxPatientForms = true;
 
-  const VERSION = '0.1.15';
+  const VERSION = '0.1.16';
+  // Live list (core's UPC.live; CH, 18 Dec 2026): today's and tomorrow's list is never shown when over 15 minutes old,
+  // and is kept up to date while the page is open (forms sent and Don't send are in the shared note, read again).
+  let lv = null;
+  const live = () => lv || (lv = U().live('pf', { maxAge: 15 * 60e3 }));
   // Sending and reminders held (0.1.1): 0.1.0 read the form history as a table, but Halaxy lays it out in divs (live,
   // 17 Nov 2026), so it saw no forms and sent Progress Updates the campaign had already sent. 0.1.2 reads the divs and
   // stops if any sent form can't be read. While held, Check now works out what would happen (reads only).
@@ -518,9 +522,9 @@
 
   function render() {
     if (!root) return;
-    const last = store().get('last', null);
+    const kept = store().get('last', null), last = live().shown(kept);
     const recs = shared().cached();
-    let h = '' + U().ui.page.bar('Patient forms', '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking...' : 'Check now') + '</button>', (busy ? U().ui.run.inline('') : U().ui.page.checked(last && last.at)));
+    let h = '' + U().ui.page.bar('Patient forms', '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking...' : 'Check now') + '</button>', (busy ? U().ui.run.inline('') : last ? U().ui.page.checked(last.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (error) h += '<div class="alert alert-danger upc-err">' + esc(error) + '</div>';
     if (HOLD) h += '<div class="alert alert-warning upc-warn">Sending is paused. Forms and reminders show what would happen.</div>';
     else if (noAccess()) h += '<div class="alert alert-warning upc-warn">This login can\'t open the email templates, so forms and reminders are sent by a login that can.</div>';
@@ -545,9 +549,10 @@
   }
 
   async function check() {
-    busy = true; error = ''; render();
+    if (busy) return;
+    busy = true; error = ''; live().checking(true); render();
     try { U().calendar.forget(); await run(true, true); } catch (e) { error = e.message || String(e); }
-    busy = false; render();
+    live().checking(false); busy = false; render();
   }
 
   function mount() {
@@ -577,15 +582,23 @@
     ].join(''));
     unmount = U().ui.mountPage('Patient forms', root, MENU_CLS);
     render();
-    const last = store().get('last', null);
-    if (!last || Date.now() - last.at > 15 * MIN) check();
+    if (live().due(store().get('last', null))) check();
     else shared().read(60e3).then(render).catch(() => {});
+    stopWatch = live().watch((why) => {
+      if (!root) return;
+      (why === 'storage' || why === 'change' ? Promise.resolve() : shared().read(60e3).catch(() => {})).then(() => {
+        if (!root) return;
+        if (!busy) render();
+        if (!busy && document.visibilityState === 'visible' && live().due(store().get('last', null))) check();
+      });
+    });
   }
-  function leave() { if (!unmount) return; unmount(); unmount = null; root = null; }
+  let stopWatch = null;
+  function leave() { if (!unmount) return; if (stopWatch) stopWatch(); stopWatch = null; unmount(); unmount = null; root = null; }
   const route = () => (location.hash === '#' + ROUTE ? mount() : leave());
 
   function start() {
-    if (!U() || !U().shared || !U().calendar) { console.error('[UPC patient forms] needs the core library'); return; }
+    if (!U() || !U().shared || !U().calendar || !U().live) { console.error('[UPC patient forms] needs the core library'); return; }
     document.addEventListener('visibilitychange', background);
     setTimeout(background, 20000);
     setInterval(background, 60e3);

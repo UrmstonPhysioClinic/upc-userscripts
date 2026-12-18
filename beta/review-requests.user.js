@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Review requests (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.22
+// @version      0.5.23
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/review-requests.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/review-requests.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReviewRequests) return;
   window.__hxReviewRequests = true;
 
-  const VERSION = '0.5.22';
+  const VERSION = '0.5.23';
   const ROUTE = 'upc-review-requests';
   const MENU_CLS = 'upc-rr-menu';
   const ALLOWED = () => rule('reviewRequests.people', ['Carl Healy']);   // CH, 10 Nov 2026: just me for now
@@ -74,6 +74,22 @@
   const SAID_DAYS = 1, QUIET_DAYS = () => rule('reviewRequests.quietDays', 14), MAX_DAYS = () => rule('reviewRequests.maxDays', 28), MIN_AGE = () => rule('reviewRequests.minAge', 16);
   const FINISHED = ['discharged', 'goals met', 'no further treatment', 'self-managing', 'see as needed'];   // phrase kinds that say treatment has finished
   const REFRESH_EVERY = 12 * 3600e3, PAGE_FRESH = 30 * 60e3, KEEP = 7 * DAY;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past its limit, and a request sent or "Don't ask this time"
+  // shows as done on every PC and after opening the page again (it used to offer Send review request again until the
+  // next check). The record carries when the request is scheduled: "sent <when>[ reminder <when>]", "skipped", "undo".
+  let lv = null;
+  const live = () => lv || (lv = U().live('rq', { maxAge: PAGE_FRESH }));
+  function syncDone(r) {
+    if (!r) return;
+    const recs = live().doneOf(r);
+    Object.keys(recs).forEach((id) => {
+      const v = recs[id];
+      if (done.has(id) || undone.has(id)) return;
+      const m = /^sent (.+?)(?: reminder (.+))?$/.exec(v);
+      if (m) done.set(id, m[2] ? { sent: m[1], reminder: m[2] } : { sent: m[1] });
+      else if (v === 'skipped') done.set(id, 'skipped');
+    });
+  }
   const KEY = 'upc-rr:';
 
   const U = () => window.UPC;
@@ -306,7 +322,7 @@
     store.set('cache', cache);
     const order = { ready: 0, maybe: 1, error: 2 };
     rows.sort((a, b) => order[a.verdict] - order[b.verdict] || b.lastSeen - a.lastSeen);
-    const result = { at: Date.now(), by: VERSION, ready: rows.filter((x) => x.verdict === 'ready').length, rows, asked: askedRows, skipped: skippedRows, counts };
+    const result = { at: Date.now(), started: now, by: VERSION, ready: rows.filter((x) => x.verdict === 'ready').length, rows, asked: askedRows, skipped: skippedRows, counts };
     store.set('result', result);
     pushShared(result);
     return result;
@@ -341,6 +357,7 @@
     const a = document.querySelector('a.' + MENU_CLS);
     if (!a) return;
     const r = store.get('result', null);
+    syncDone(r);
     const n = r ? r.rows.filter((x) => x.verdict === 'ready' && !done.has(x.id)).length : 0;
     if (U().todo) U().todo.publish('review-requests', { title: 'Review requests', cls: MENU_CLS, href: a.getAttribute('href'), count: n, rows: r ? r.rows.filter((x) => x.verdict === 'ready' && !done.has(x.id)).slice(0, 3).map((x) => x.name) : [] });
     let b = a.querySelector('.upc-rr-badge');
@@ -396,10 +413,11 @@
 
   function render() {
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = live().shown(kept);
+    syncDone(r);
     const head = '<thead><tr><th>Patient</th><th>Last Visit</th><th>Practitioner</th><th>Status</th><th>Check First</th><th></th></tr></thead>';
     const bq = U().ui.batch('review-requests', 'Working through the list', 'done', jobs.length + (jobBusy !== null ? 1 : 0), [...done.values()].filter((d) => d && d.error).length);
-    let h = '<div class="upc-rr">' + U().ui.page.bar('Review requests', '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at))));
+    let h = '<div class="upc-rr">' + U().ui.page.bar('Review requests', '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : '')));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     if (r) {
       // Asked or not asked on this page since the last check move straight down to the log.
@@ -483,6 +501,7 @@
         if (sk) await sk.write(mark);
         undone.add(id);
         done.delete(id);
+        live().done([id], 'undo');
         U().ui.toast('Back on the list from the next check: ' + x.name + '.');
       } catch (e) { U().ui.toast('Not undone: ' + (e.message || e), { kind: 'danger' }); }
       render();
@@ -502,6 +521,7 @@
           if (!/is not in the Add Follow-Up/.test(e.message || '')) { res.reminderError = e.message || String(e); tellHealthCheck(e); }
         }
         done.set(id, res);
+        live().done([id], 'sent ' + res.sent + (res.reminder ? ' reminder ' + res.reminder : ''));
       }
       else {
         const mark = { ['skip.' + id]: dayOf(r.lastSeen) };
@@ -509,6 +529,7 @@
         const sk = skips();
         if (sk) await sk.write(mark);
         done.set(id, 'skipped');
+        live().done([id], 'skipped');
       }
     } catch (e) {
       done.set(id, { error: e.message || String(e) });
@@ -523,6 +544,7 @@
     state.running = true;
     state.error = '';
     state.status = 'Checking...';
+    live().checking(true);
     render();
     try {
       if (locked()) {
@@ -541,6 +563,7 @@
       state.error = 'Could not check: ' + (e.message || e);
       tellHealthCheck(e);
     }
+    live().checking(false);
     state.running = false;
     render();
     paintBadge();
@@ -588,11 +611,18 @@
     pullShared(0).then(() => {
       render(); paintBadge();
       const r2 = store.get('result', null);
-      if (!r2 || Date.now() - r2.at > PAGE_FRESH || r2.by !== VERSION) run();
+      if (live().due(r2) || r2.by !== VERSION) run();
+    });
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      paintBadge();
+      if (!state.running) render();
+      if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) pullShared(0).then(() => { if (root && live().due(store.get('result', null))) run(); else render(); });
     });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -600,7 +630,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U()) { console.error('[UPC review requests] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC review requests] needs the core library'); return; }
     if (!allowed()) return;
     styles();
     // Under Patients, opening over Halaxy's Patient List.

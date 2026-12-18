@@ -175,9 +175,7 @@ async def main():
         # Live list (CH, 18 Dec 2026): opened again, the removed cards still show as removed (not listed to remove again),
         # without checking again, and To do counts only the card left
         n0 = len(S['reports'])
-        await pg.evaluate("location.hash = ''")
-        await pg.wait_for_function("!document.querySelector('[data-upc-stored-cards]')", timeout=10000)
-        await pg.evaluate("location.hash = 'upc-cards-on-file'")
+        await pg.reload()
         await pg.wait_for_selector('[data-upc-stored-cards] .card', timeout=20000)
         again = await pg.evaluate("[...document.querySelectorAll('[data-upc-list=due] tbody tr')].filter((tr) => /Removed/.test(tr.textContent)).length")
         todo = await pg.evaluate("JSON.parse(localStorage.getItem('upc-todo:stored-cards')).o.count")

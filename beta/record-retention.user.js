@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Record retention (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.7
+// @version      0.1.8
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/record-retention.user.js
@@ -42,10 +42,16 @@
   if (window.__hxRecordRetention) return;
   window.__hxRecordRetention = true;
 
-  const VERSION = '0.1.7';
+  const VERSION = '0.1.8';
   const ROUTE = 'upc-record-retention';
   const MENU_CLS = 'upc-rr8-menu';
   const FRESH = 7 * 24 * 3600e3;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past its limit; records set to Deleted on any PC show as
+  // Deleted everywhere (without reading the whole patient list again), and the page keeps itself up to date while open.
+  let lv = null;
+  const live = () => lv || (lv = U().live('rr', { maxAge: FRESH }));
+  // Rows set to Deleted on any PC since this PC's list was read count as done here.
+  function syncDone(r) { if (r) Object.keys(live().doneOf(r)).forEach((id) => { if (!done.has(id)) done.set(id, 'ok'); }); }
   const NOTE_EVERY = 6 * 3600e3;   // how often a PC reads the shared note in the background
   const BATCH = 50;   // patients per status change
   const YEARS = 8;
@@ -115,6 +121,7 @@
   const SKIP = /^(deleted|contact|lead)$/i;
 
   async function check(say) {
+    const started = Date.now();
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const now = today.getTime();
     const cut = addYears(now, -YEARS);
@@ -132,7 +139,7 @@
       if (p.until < now) out.push(Object.assign(p, { group: 'due' }));
     });
     out.sort((a, b) => (a.last || a.created || 0) - (b.last || b.created || 0));
-    const result = { at: Date.now(), by: VERSION, cut, read: rows.length, rows: out };
+    const result = { at: Date.now(), started, by: VERSION, cut, read: rows.length, rows: out };
     store.set('result', result);
     paintCount();
     shareCount(true);
@@ -164,6 +171,7 @@
     const a = document.querySelector('a.' + MENU_CLS);
     if (!a) return;
     const r = store.get('result', null);
+    syncDone(r);
     const due = dueRows(r), other = sharedDue(r);
     const count = other !== null ? other : due.length;
     if (U().todo) U().todo.publish('record-retention', { title: 'Record retention', cls: MENU_CLS, href: a.getAttribute('href'), count,
@@ -201,6 +209,7 @@
     if (!ids.length) return;
     r.gone = (r.gone || []).concat(ids);
     r.changed = Date.now();
+    live().done(ids);
     store.set('result', r);
     paintCount();
     shareCount(false);
@@ -341,10 +350,10 @@
   function render() {
     paintCount();
     if (!root) return;
-    const r = store.get('result', null);
+    const kept = store.get('result', null), r = live().shown(kept);
     const btn = '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.running ? ' disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>';
     const bq = U().ui.batch('record-retention', checking ? 'Checking the changes' : 'Setting to Deleted', 'set to Deleted', pending(), state.failed);
-    let h = '<div class="upc-ret">' + U().ui.page.bar('Record retention', btn, bq || (state.running ? U().ui.run.inline(state.status) : U().ui.page.checked(r && r.at)));
+    let h = '<div class="upc-ret">' + U().ui.page.bar('Record retention', btn, bq || (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     if (r) {
@@ -366,8 +375,10 @@
     state.error = '';
     state.status = 'Reading the patient list...';
     if (!pending()) { state.errors = []; state.failed = 0; done.clear(); caseMap = null; }
+    live().checking(true);
     render();
     try { await check((t) => { state.status = t; render(); }); } catch (e) { state.error = 'Could not check: ' + (e.message || e); tellHealthCheck(e); }
+    live().checking(false);
     state.running = false;
     render();
   }
@@ -393,15 +404,23 @@
       "<dl><dt>Due</dt><dd>Past the rule: ready to set to Deleted. This is the count on the menu and on To do.</dd><dt>No Date of Birth</dt><dd>Can't be worked out without one: check the record.</dd><dt>Deceased</dt><dd>For you to decide.</dd><dt>No Appointments</dt><dd>Records made but never seen.</dd></dl>",
       "<h6>How to Use It</h6>",
       "<ul><li>Tick patients and press <b>Set to Deleted</b>, or <b>Set all to Deleted</b> for a card, after confirming. They go to Halaxy in batches; each row then shows Deleted or Not changed.</li>",
-      "<li>The list is checked about once a week by one PC for the clinic, and with <b>Check now</b>.</li></ul>",
+      "<li>The list is checked about once a week by one PC for the clinic, and again before it is shown when it is older than that. Records set to Deleted on any PC show as Deleted straight away. <b>Check now</b> reads it again.</li></ul>",
     ].join(''));
     state.unmount = U().ui.mountPage('Record retention', root, MENU_CLS);
     render();
-    // Read again when this PC's list is over a week old, or another PC has checked or set records to Deleted since.
-    if (!r || Date.now() - r.at > FRESH || r.by !== VERSION || sharedDue(r) !== null) run();
+    // Read again when this PC's list is out of date, or another PC's newer check counts differently from this list with
+    // the records set to Deleted since (records alone don't need the patient list read again).
+    const again = () => { const x = store.get('result', null); syncDone(x); const o = sharedDue(x); return live().due(x) || x.by !== VERSION || (o !== null && o !== dueRows(x).length); };
+    if (again()) run();
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      if (!state.running) render();
+      if (!state.running && !pending() && document.visibilityState === 'visible' && again()) run();
+    });
   }
   function unmount() {
     if (!state.unmount) return;
+    if (state.stopWatch) state.stopWatch();
     state.unmount();
     state.unmount = null;
     root = null;
@@ -409,7 +428,7 @@
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function start() {
-    if (!U()) { console.error('[UPC record retention] needs the core library'); return; }
+    if (!U() || !U().live) { console.error('[UPC record retention] needs the core library'); return; }
     U().user.whenAllowed(PEOPLE(), () => {
       if (!document.getElementById('upc-retention-css')) { const st = document.createElement('style'); st.id = 'upc-retention-css'; st.textContent = CSS; document.head.appendChild(st); }
       U().ui.ensureMenuItem('Record retention', (section) => {
