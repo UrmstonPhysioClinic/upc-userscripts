@@ -17,7 +17,8 @@
  * but sometimes are missed.
  *
  *  - Mandatory: first name, last name, date of birth, an address (first line and postcode) and at least one phone
- *    number. Email is ideal but not required (some older patients don't use it): it is mentioned, never counted.
+ *    number. The address needs a house number (CH, 18 Dec 2026): a number in its first or second line, or a house name
+ *    as its first line; a first line that is only a street ("Church Road") has "house number" missing. Email is ideal but not required (some older patients don't use it): it is mentioned, never counted.
  *  - Read from the patient's Edit page (GET /patient/:id/edit, form#patientGeneralEditForm; one request, nothing saved).
  *  - Banner: on every page of a patient (profile, notes, invoices, edit) for everyone, whether or not they are booked,
  *    until the details are in. A patient known to be complete (checked in the last 30 days) costs nothing; one with gaps
@@ -71,7 +72,12 @@
 
   const PLACES = new Set(['urmston', 'flixton', 'davyhulme', 'stretford', 'sale', 'trafford', 'partington', 'carrington', 'altrincham', 'eccles', 'irlam', 'cadishead',
     'manchester', 'salford', 'chorlton', 'didsbury', 'timperley', 'hale', 'bowdon', 'ashton', 'swinton', 'worsley', 'stockport', 'warrington', 'cheshire', 'lancashire']);
-  const FIELD_NAMES = { first: 'first name', last: 'last name', dob: 'date of birth', address: 'address', phone: 'phone number' };
+  // The last word of a first line that is a street rather than a house name (CH, 18 Dec 2026: no house number).
+  const STREETS = new Set(['road', 'rd', 'street', 'st', 'avenue', 'ave', 'lane', 'ln', 'drive', 'dr', 'close', 'way', 'crescent', 'cres', 'grove', 'place', 'pl',
+    'terrace', 'gardens', 'gdns', 'walk', 'square', 'sq', 'hill', 'row', 'mews', 'rise', 'view', 'green', 'park', 'parade', 'boulevard', 'vale', 'croft', 'fold',
+    'brow', 'bank', 'meadow', 'meadows', 'chase', 'court', 'ct', 'wharf', 'quay', 'gate', 'approach', 'end', 'grange', 'glade', 'drove', 'hey', 'lea', 'nook',
+    'mount', 'precinct', 'broadway', 'circle', 'side', 'brook']);
+  const FIELD_NAMES = { first: 'first name', last: 'last name', dob: 'date of birth', address: 'address', number: 'house number', phone: 'phone number' };
   // What the Edit page has: { name, status, missing: ['dob', ...], email: bool }.
   function detailsFrom(doc) {
     const form = doc.querySelector('form#patientGeneralEditForm');
@@ -83,19 +89,26 @@
     // Any address with a real first line and a postcode; any phone number with at least 6 digits. A first line that is
     // only a place name (CH, 20 Nov 2026: "Urmston", with the town in the next field) doesn't count: a single word that
     // is one of the address's own town/region fields or a local place. Single-word house names still count.
+    // Then a house number (CH, 18 Dec 2026): a number in the first or second line ("12 Church Road", "Flat 3"), or a
+    // first line that isn't a street (a house name: "Rose Cottage"). A first line that ends like a street ("Church
+    // Road", "Oak Court") with no number in either line has the house number missing.
     const lines = all(/\[linkpagaddresses\]\[\d+\]\[address\]\[firstline\]$/);
-    const address = lines.some((el) => {
+    const full = lines.map((el) => {
       const line = clean(el.value), part = (f) => clean(v(el.name.replace(/\[firstline\]$/, '[' + f + ']'))).toLowerCase();
-      if (!line || !part('postcode')) return false;
+      if (!line || !part('postcode')) return null;
       const word = line.toLowerCase().replace(/[.,]/g, '').trim();
-      return !(/^[a-z' -]+$/.test(word) && !/\s/.test(word) && (PLACES.has(word) || ['secondline', 'city', 'region'].some((f) => part(f) === word)));
+      if (/^[a-z' -]+$/.test(word) && !/\s/.test(word) && (PLACES.has(word) || ['secondline', 'city', 'region'].some((f) => part(f) === word))) return null;
+      if (/\d/.test(line + ' ' + part('secondline'))) return true;
+      return !STREETS.has(word.split(/\s+/).pop());
     });
+    const address = full.some((x) => x !== null), number = full.some((x) => x === true);
     const phone = all(/\[linkphonepas\]\[\d+\]\[phone\]\[number\]$/).some((el) => (el.value.match(/\d/g) || []).length >= 6);
     const missing = [];
     if (!first) missing.push('first');
     if (!last) missing.push('last');
     if (!dob) missing.push('dob');
     if (!address) missing.push('address');
+    else if (!number) missing.push('number');
     if (!phone) missing.push('phone');
     return { name: [first, last].filter(Boolean).join(' ') || clean(v('patientdetailmain[preferredName]')), status: v('patientdetailmain[linkPaG][customStatus]'),
       missing, email: /@/.test(v('patientdetailmain[contactEmail]')) };
@@ -145,8 +158,8 @@
       if (differs(await sh.read(SHARE_EVERY)) && differs(await sh.read(0))) await sh.write({ [id]: now });
     } catch (e) { console.warn('[UPC missing details] shared note', e); }
   }
-  // Results from before the address rule changed (0.2.6) are read again.
-  const RULES_AT = Date.UTC(2026, 10, 20, 12);
+  // Results from before the address rule last changed (0.2.13: house number) are read again.
+  const RULES_AT = Date.UTC(2026, 11, 18, 19);
   const fresh = (r) => r && r.at >= RULES_AT && Date.now() - r.at < (r.missing.length ? KEEP_GAPS : KEEP_COMPLETE);
   const missingText = (r) => r.missing.map((m) => FIELD_NAMES[m]).join(', ');
 
