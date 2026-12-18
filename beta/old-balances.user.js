@@ -40,8 +40,8 @@
   const DAY = 864e5;
   const FRESH = 3600e3;
   // Live list (core's UPC.live; CH, 18 Dec 2026): never shown past its limit, a written-off invoice shows as written off on
-  // every PC and after opening the page again, and the list is checked again when Bank statement, Remittances, Schedule
-  // excess or Rebate sync change what patients owe.
+  // every PC and after opening the page again, and the list is checked again when Bank statement, Remittances, Invoice
+  // Funder or Rebate sync change what patients owe.
   let lv = null;
   const live = () => lv || (lv = U().live('upi', { maxAge: FRESH }));
   const U = () => window.UPC;
@@ -239,7 +239,7 @@
       "<dl><dt>Over 6 Years</dt><dd>Too old to recover: write them off.</dd><dt>Over 4 Weeks</dt><dd>Overdue: chase the patient.</dd><dt>Between 1 and 4 Weeks</dt><dd>Recently due.</dd><dt>This Week</dt><dd>Billed in the last week.</dd><dt>Insurers Over 6 Years</dt><dd>Insurer invoices too old to recover.</dd></dl>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Write off</b> on a row sets that invoice to Write-off, after confirming. Tick several rows to write them off together; they are done one at a time, and you can carry on meanwhile.</li>",
-      "<li>The list is read again before it is shown when it is over an hour old, or when Bank statement, Remittances, Schedule excess or Rebate sync have changed what is owed. It stays up to date while the page is open, including invoices written off on another PC. <b>Check now</b> reads it again straight away.</li></ul>",
+      "<li>The list is read again before it is shown when it is over an hour old, or when Bank statement, Remittances, Invoice Funder or Rebate sync have changed what is owed. It stays up to date while the page is open, including invoices written off on another PC. <b>Check now</b> reads it again straight away.</li></ul>",
       "<h6>Related</h6>",
       "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Private Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
       "<p>An excess the insurer left the patient to pay is billed from Remittances and shows here until it is paid.</p>",

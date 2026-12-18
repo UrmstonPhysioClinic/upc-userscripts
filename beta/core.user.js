@@ -863,7 +863,11 @@
     });
   }
 
-  const rebate = { plan: planMove, apply: applyMove, resume: resumeMove, back: moveBack };
+  // Every rebate change moves money between a patient invoice and an insurer invoice, so Unpaid private invoices and
+  // Insurer payments due are worked out again before they are next shown, on every PC (core's live lists; CH, 18 Dec 2026),
+  // whether the change finished or stopped part-way.
+  const touchingOwed = (fn) => async function () { try { return await fn.apply(this, arguments); } finally { live.touch(['upi', 'ipd']); } };
+  const rebate = { plan: planMove, apply: touchingOwed(applyMove), resume: touchingOwed(resumeMove), back: touchingOwed(moveBack) };
 
   // ------------------------------------------------------------------ files
 
@@ -1822,6 +1826,7 @@
     const res = await http.postForm(path, pairs);
     if (!res || !['POPUP', 'REFRESH', 'OK'].includes(res.status)) http.expectRefresh(res, 'Adding the task');
     if (list && !listed(await list())) throw new UPCError('Halaxy accepted the task, but it does not show ' + where + '.');
+    live.touch(['todo']);   // To do reads the tasks again before it is next shown (CH, 18 Dec 2026)
     return true;
   }
 
@@ -3684,15 +3689,19 @@
   // within its limit (the longest, Record retention, re-checks on opening once a record is newer than its list).
   // Times on the shared note are to the minute, so a record or mark from another PC counts against a check that started
   // up to a minute after it (at worst, one check too many); this PC's own are to the millisecond.
-  const LIVE = { keep: 3 * 86400e3, pollMs: 2 * 60e3, flushQuietMs: 4e3, flushMaxMs: 30e3, key: 'upc-live:r' };
+  const LIVE = { keep: 3 * 86400e3, pollMs: 2 * 60e3, flushQuietMs: 4e3, flushMaxMs: 30e3, key: 'upc-live:r', pendingKey: 'upc-live:pending' };
   const liveNote = () => shared('Live', { keep: LIVE.keep, file: 'core.user.js' });
-  const livePending = {};
+  // Records not yet on the shared note, kept in this PC's storage too: a page that reloads straight after an action
+  // (Rebate sync) sends them from the next page instead of losing them.
+  const livePending = (() => { try { return JSON.parse(localStorage.getItem('upc-live:pending') || '{}') || {}; } catch (e) { return {}; } })();
+  const liveKeepPending = () => { try { if (Object.keys(livePending).length) localStorage.setItem(LIVE.pendingKey, JSON.stringify(livePending)); else localStorage.removeItem(LIVE.pendingKey); } catch (e) { /* storage blocked */ } };
   let liveFlushT = 0, liveFirstAt = 0;
   function liveLocal() { try { return JSON.parse(localStorage.getItem(LIVE.key) || '{}') || {}; } catch (e) { return {}; } }
   function liveRecord(keys, value) {
     const now = Date.now(), all = liveLocal();
     Object.keys(all).forEach((k) => { if (!(now - all[k].at < LIVE.keep)) delete all[k]; });
-    keys.forEach((k) => { all[k] = { at: now, v: value }; livePending[k] = value; });
+    keys.forEach((k) => { all[k] = { at: now, v: value }; livePending[k] = { value, at: now }; });
+    liveKeepPending();
     try { localStorage.setItem(LIVE.key, JSON.stringify(all)); } catch (e) { /* storage blocked: this tab still knows */ }
     liveMem = all;
     // Shared with the other PCs in one save once actions stop for a few seconds (a batch of twenty is one save).
@@ -3706,13 +3715,16 @@
     liveFirstAt = 0;
     const out = Object.assign({}, livePending);
     Object.keys(livePending).forEach((k) => delete livePending[k]);
+    liveKeepPending();
     if (!Object.keys(out).length) return;
     try { await liveNote().write(out); } catch (e) {
       Object.keys(out).forEach((k) => { if (!(k in livePending)) livePending[k] = out[k]; });
+      liveKeepPending();
       liveFlushT = setTimeout(liveFlush, 60e3);
       console.warn('[UPC live]', e);
     }
   }
+  if (Object.keys(livePending).length) liveFlushT = setTimeout(liveFlush, 8e3);   // left by the last page
   window.addEventListener('pagehide', () => { if (Object.keys(livePending).length) liveFlush(); });
   // One record's time and outcome, this PC's (exact) before the shared note's (to the minute: up to 60 s later).
   function liveGet(k) {

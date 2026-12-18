@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Schedule: To do (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.21
+// @version      0.2.22
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/to-do.user.js
@@ -38,11 +38,16 @@
   if (window.__hxToDo) return;
   window.__hxToDo = true;
 
-  const VERSION = '0.2.21';
+  const VERSION = '0.2.22';
   const ROUTE = 'upc-to-do';
   const MENU_CLS = 'upc-todo-menu';
   const DAY = 864e5, MIN = 60e3;
   const FRESH = 5 * MIN, BADGE_EVERY = 60 * MIN, UNDO_FOR = 15e3;
+  // Live list (core's UPC.live; CH, 18 Dec 2026): the tasks are never shown when over 5 minutes old, or once a script has
+  // added a task since (core marks To do then, on any PC); they are read again first (one request), and kept up to date
+  // while the page is open.
+  let lv = null;
+  const live = () => lv || (lv = U().live('todo', { maxAge: FRESH }));
   const U = () => window.UPC;
   const esc = (s) => U().esc(s);
   const clean = (s) => String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim();
@@ -113,13 +118,14 @@
 
   async function load(force) {
     const c = store().get('open', null);
-    if (!force && c && Date.now() - c.at < FRESH) return c;
+    if (!force && !live().due(c)) return c;
+    const started = Date.now();
     // Asked afresh (a time in the address, no-store), so a task saved a moment ago is in it (as core does for lists).
     const all = await U().http.json('/task/data?_=' + Date.now(), { cache: 'no-store' });
     if (!Array.isArray(all)) throw new (U().Error)('Halaxy\'s task list has changed (/task/data is not a list).');
     const open = all.filter((t) => t && t.status !== 'Completed')
       .map((t) => ({ id: String(t.id), title: clean(t.title), type: clean(t.type), priority: clean(t.priority), due: dueOf(t), status: t.status, who: (t.assignees || []).map(clean) }));
-    const r = { at: Date.now(), open };
+    const r = { at: Date.now(), started, open };
     store().set('open', r);
     const st = store().get('staff', null);
     if (!st || Date.now() - st.at > DAY) {
@@ -703,11 +709,11 @@
 
   function render() {
     if (!root) return;
-    const c = store().get('open', null), f = filters();
+    const kept = store().get('open', null), c = live().shown(kept), f = filters();
     const actions = '<button type="button" class="btn btn-primary" data-a="new">New task</button>' +
       '<button type="button" class="btn btn-outline-primary" data-a="refresh"' + (state.loading ? ' disabled' : '') + '>' + (state.loading ? 'Checking...' : 'Check now') + '</button>';
     const bq = U().ui.batch('to-do', 'Updating tasks', 'done', jobs.length + (busy !== null ? 1 : 0), state.errors.length);
-    let h = '<div class="upc-todo">' + U().ui.page.bar('To do', actions, bq || (state.loading ? U().ui.run.inline('Reading tasks...') : U().ui.page.checked(c && c.at)));
+    let h = '<div class="upc-todo">' + U().ui.page.bar('To do', actions, bq || (state.loading ? U().ui.run.inline('Reading tasks...') : c ? U().ui.page.checked(c.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     // Who tasks can be for: Halaxy's own list of active users (the add-task form's assignees), not everyone named on an
@@ -740,8 +746,10 @@
     state.loading = true; state.error = '';
     if (force && fresh) appts.stale = true;   // Check now: the appointment counts are read again too
     if (fresh && !jobs.length && busy === null) { state.errors = []; done.clear(); stay.clear(); before.clear(); movedTo.clear(); }
+    live().checking(true);
     render();
     try { await load(force); } catch (e) { state.error = 'Could not read the tasks: ' + (e.message || e); }
+    live().checking(false);
     state.loading = false;
     render();
   }
@@ -797,8 +805,13 @@
     state.unmount = U().ui.mountPage('To do', root, MENU_CLS);
     render();
     refresh(false, true);
+    state.stopWatch = live().watch(() => {
+      if (!root) return;
+      if (!state.loading) render();
+      if (!state.loading && !jobs.length && busy === null && document.visibilityState === 'visible' && live().due(store().get('open', null))) refresh(true, false);
+    });
   }
-  function unmount() { if (!state.unmount) return; state.unmount(); state.unmount = null; root = null; }
+  function unmount() { if (!state.unmount) return; if (state.stopWatch) state.stopWatch(); state.unmount(); state.unmount = null; root = null; }
   const route = () => (location.hash === '#' + ROUTE ? mount() : unmount());
 
   function background() {
@@ -809,7 +822,7 @@
   }
 
   function start() {
-    if (!U() || !U().todo || !U().ui.list || !U().ui.halaxyPopup) { console.error('[UPC to do] needs the core library'); return; }
+    if (!U() || !U().todo || !U().ui.list || !U().ui.halaxyPopup || !U().live) { console.error('[UPC to do] needs the core library'); return; }
     if (!document.getElementById('upc-todo-css')) { const st = document.createElement('style'); st.id = 'upc-todo-css'; st.textContent = CSS; document.head.appendChild(st); }
     U().ui.ensureMenuItem('To do', (section) => {
       const t = section && [...section.querySelectorAll('a.mainmenu-sublink')].find((a) => /^tasks/i.test(clean(a.textContent)));

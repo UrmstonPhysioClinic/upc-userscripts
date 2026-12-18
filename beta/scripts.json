@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.120"
+      "version": "0.1.121"
     },
     {
       "file": "accounts.user.js",
@@ -49,7 +49,7 @@
     {
       "file": "bank-statement.user.js",
       "name": "UPC Billing: Bank statement (beta)",
-      "version": "0.6.2"
+      "version": "0.6.3"
     },
     {
       "file": "booking-fee.user.js",
@@ -69,7 +69,7 @@
     {
       "file": "cards-on-file.user.js",
       "name": "UPC Patients: Cards on file (beta)",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "was": "stored-cards.user.js"
     },
     {
@@ -102,19 +102,19 @@
     {
       "file": "insurer-payments-due.user.js",
       "name": "UPC Billing: Insurer payments due (beta)",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "was": "funder-chaser.user.js"
     },
     {
       "file": "invoice-funder.user.js",
       "name": "UPC Billing: Invoice Funder (beta)",
-      "version": "0.8.9",
+      "version": "0.8.10",
       "was": "bill-funder.user.js"
     },
     {
       "file": "missing-details.user.js",
       "name": "UPC Patients: Missing details (beta)",
-      "version": "0.2.12"
+      "version": "0.2.13"
     },
     {
       "file": "mobile-layout.user.js",
@@ -125,12 +125,12 @@
     {
       "file": "old-balances.user.js",
       "name": "UPC Billing: Unpaid private invoices (beta)",
-      "version": "0.3.2"
+      "version": "0.3.3"
     },
     {
       "file": "open-ended-patients.user.js",
       "name": "UPC Patients: Open-ended recalls (beta)",
-      "version": "0.4.12",
+      "version": "0.4.13",
       "was": "check-ins.user.js"
     },
     {
@@ -146,7 +146,7 @@
     {
       "file": "patient-forms.user.js",
       "name": "UPC Patients: Patient forms (beta)",
-      "version": "0.1.15"
+      "version": "0.1.16"
     },
     {
       "file": "patient-statuses.user.js",
@@ -161,7 +161,7 @@
     {
       "file": "ready-to-bill.user.js",
       "name": "UPC Billing: Ready to bill (beta)",
-      "version": "0.4.18"
+      "version": "0.4.19"
     },
     {
       "file": "rebate-sync.user.js",
@@ -171,17 +171,17 @@
     {
       "file": "record-retention.user.js",
       "name": "UPC Patients: Record retention (beta)",
-      "version": "0.1.7"
+      "version": "0.1.8"
     },
     {
       "file": "remittances.user.js",
       "name": "UPC Billing: Remittances (beta)",
-      "version": "0.9.7"
+      "version": "0.9.8"
     },
     {
       "file": "review-requests.user.js",
       "name": "UPC Patients: Review requests (beta)",
-      "version": "0.5.22"
+      "version": "0.5.23"
     },
     {
       "file": "script-settings.user.js",
@@ -202,7 +202,7 @@
     {
       "file": "to-do.user.js",
       "name": "UPC Schedule: To do (beta)",
-      "version": "0.2.21"
+      "version": "0.2.22"
     },
     {
       "file": "toast-alerts.user.js",
