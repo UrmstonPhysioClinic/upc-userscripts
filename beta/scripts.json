@@ -161,7 +161,7 @@
     {
       "file": "ready-to-bill.user.js",
       "name": "UPC Billing: Ready to bill (beta)",
-      "version": "0.4.19"
+      "version": "0.4.20"
     },
     {
       "file": "rebate-sync.user.js",

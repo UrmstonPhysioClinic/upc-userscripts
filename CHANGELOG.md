@@ -1,5 +1,8 @@
 # Changelog
 
+## Ready to bill 0.4.20, 18 Dec 2026 (beta)
+- Each card's heading gives what its unbilled fees add up to: "Not Due Yet (9, £ 1,240.00)" (CH, 18 Dec 2026: what we have outstanding at a glance). Not-attended fees aren't included.
+
 
 ## Core 0.1.121, Cards on file 0.1.6, Unpaid private invoices 0.3.3, Record retention 0.1.8, Review requests 0.5.23, Open-ended recalls 0.4.13, Patient forms 0.1.16, Ready to bill 0.4.19, Invoice Funder 0.8.10, Insurer payments due 0.1.16, Remittances 0.9.8, Bank statement 0.6.3, Missing details 0.2.15, To do 0.2.22, 18 Dec 2026 (beta)
 Live lists (CH, 18 Dec 2026: "wherever a user looks, they are not looking at outdated information, and are not required to press Check now").
