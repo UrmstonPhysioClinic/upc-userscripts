@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.121
+// @version      0.1.122
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.121';
+  const VERSION = '0.1.122';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2999,7 +2999,7 @@
 
   // Our menu items, in the order they appear under Halaxy's own in each section.
   const MENU_ORDER = ['To do', 'My tasks', 'Patient forms', 'Review requests', 'Missing details', 'Open-ended recalls',
-    'Record retention', 'Cards on file', 'Ready to bill', 'Remittances', 'Bank statement', 'Insurer payments due', 'Old balances'];
+    'Record retention', 'Cards on file', 'Accounts overview', 'Ready to bill', 'Remittances', 'Bank statement', 'Insurer payments due', 'Old balances'];
 
   // Browser tab title while one of our pages is shown (held by mountPage): the newest page's, and Halaxy's latest own
   // title comes back when the last one closes. Titles of our own pages are never taken for Halaxy's.
@@ -3808,7 +3808,7 @@
   live.touch = (codes) => { if (codes && codes.length) liveRecord(codes.map((c) => 't.' + c), 'x'); };
   // The lists and what changes them, so every script names them the same way.
   live.codes = { cardsOnFile: 'cof', unpaidPrivate: 'upi', recordRetention: 'rr', reviewRequests: 'rq', openEnded: 'oer', patientForms: 'pf',
-    readyToBill: 'rtb', insurerDue: 'ipd', remittances: 'rem', bankStatement: 'bank', missingDetails: 'md', toDo: 'todo' };
+    readyToBill: 'rtb', insurerDue: 'ipd', remittances: 'rem', bankStatement: 'bank', missingDetails: 'md', toDo: 'todo', overview: 'ovw' };
 
   // ------------------------------------------------------------------ note facts
 
@@ -3969,6 +3969,7 @@
     { key: 'bankStatement.dueFromDay', script: 'Bank statement', label: 'Remind about last month\'s statement from day', unit: 'of the month', def: 15, min: 1, max: 28 },
     { key: 'storedCards.afterDays', script: 'Cards on file', label: 'Remove a card once the last appointment was', unit: 'days ago', def: 28, min: 7, max: 365 },
     // People (stage 2, CH 15 Nov 2026). A page's list also decides on whose sign-in its background checks run.
+    { key: 'overview.people', script: 'Who sees what', label: 'Accounts overview', type: 'people', def: [CARL, WENDY] },
     { key: 'readyToBill.people', script: 'Who sees what', label: 'Ready to bill', type: 'people', def: [CARL, WENDY] },
     { key: 'missingDetails.people', script: 'Who sees what', label: 'Missing details list', type: 'people', def: [CARL, WENDY] },
     { key: 'apptReminders.people', script: 'Who sees what', label: 'Appointment reminders run for', type: 'people', def: [CARL, WENDY] },

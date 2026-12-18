@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.3
+// @version      0.1.4
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
@@ -29,11 +29,12 @@
   if (window.__hxAccounts) return;
   window.__hxAccounts = true;
 
-  const VERSION = '0.1.3';
+  const VERSION = '0.1.4';
   const MENU_CLS = 'upc-acc-menu';
   const U = () => window.UPC;
   // In this order (CH, 7 Dec 2026). menu: the class of the page's own menu item; route: its address (#...).
   const TABS = [
+    { title: 'Overview', menu: 'upc-ovw-menu', route: 'upc-accounts-overview' },   // first, so Accounts opens on it (CH, 18 Dec 2026)
     { title: 'Ready to Bill', menu: 'upc-rtb-menu', route: 'upc-ready-to-bill' },
     { title: 'Remittances', menu: 'upc-remit-menu', route: 'upc-remittances' },
     { title: 'Bank Statements', menu: 'upc-bank-menu', route: 'upc-bank-statement' },
