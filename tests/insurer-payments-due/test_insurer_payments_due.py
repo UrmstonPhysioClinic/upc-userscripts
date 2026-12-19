@@ -140,6 +140,18 @@ async def main():
         check('menu item under Finances with the count (Issued only)', badge == '3', badge)
         native = await pg.evaluate("document.querySelector('[data-upc-funder-chaser]').classList.contains('upc-native') && !!document.querySelector('[data-upc-funder-chaser] table.table.table-bordered')")
         check('native look', native)
+        # Timings (CH, 19 Dec 2026): the page's check is timed on this PC, with its requests
+        tl = await pg.evaluate("UPC.timing.log().filter((r) => r.label === 'ipd')")
+        check('the check is timed: its requests, and the report as the slowest', len(tl) == 1 and tl[0]['requests'] >= 1 and tl[0]['slowest']['path'] == '/report/finance/:n' and tl[0]['why'] == 'automatic', tl)
+        # One shared report (CH, 19 Dec 2026): another page asking from a later date gets the same report, not a new one,
+        # filtered to its dates; once something changes what is owed (here: payments recorded), it is read again
+        n = len(S['log'])
+        got = await pg.evaluate("UPC.reports.unpaidLines('01-Jan-2026').then((ls) => ls.length)")
+        check('a later date reuses the report just read (no new request)', got > 0 and not [x for x in S['log'][n:] if x[1].endswith('/report/finance/0')], (got, S['log'][n:]))
+        await pg.evaluate("UPC.live.touch([UPC.live.codes.insurerDue])")
+        await pg.evaluate("UPC.reports.unpaidLines('01-Jan-2026')")
+        check('after a change to what is owed, the report is read again', len([x for x in S['log'][n:] if x[1].endswith('/report/finance/0')]) >= 1, S['log'][n:])
+        await pg.wait_for_function("!document.querySelector('[data-upc-funder-chaser] [data-a=refresh]').disabled", timeout=30000)
         check('no page errors', not errors, errors)
         for _ in range(40):
             if any('UPC shared list: Insurer payments due' in n['html'] for n in S.get('notes', [])):

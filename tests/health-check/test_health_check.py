@@ -344,7 +344,7 @@ async def main():
         STATE['user'] = 'Carl Healy'
         probs, pill = await load()
         check('CH signs in on the same PC: the problem collected meanwhile shows', pill.startswith('Clinic scripts:') and
-              await pg.evaluate("window.__menu.map(m => m[0])") == ['Health check: show results'], (pill, await pg.evaluate("window.__menu.map(m => m[0])")))
+              await pg.evaluate("window.__menu.map(m => m[0])") == ['Health check: show results', 'Health check: check timings'], (pill, await pg.evaluate("window.__menu.map(m => m[0])")))
         STATE['user'] = ''
         STATE['break'] = {'login'}
         _, pill, menu = await wait_20s('/a/login')
@@ -389,6 +389,27 @@ async def main():
                 check('a problem on the login that sees the health check: no task', got == [], got)
             await c.close()
         STATE['user'] = 'Carl Healy'
+        # Check timings (CH, 19 Dec 2026): a window of this PC's check timings by page and today's requests (core's
+        # UPC.timing, stood in for here)
+        c = await context()
+        await c.add_init_script("""window.UPC = { esc: (t) => String(t),
+          timing: { log: () => [{ label: 'rtb', at: 1, ms: 12000, why: 'automatic', requests: 9, waitMs: 3000, halaxyMs: 8000, slowest: { path: '/report/finance/:n', ms: 6000 } },
+                                { label: 'rtb', at: 2, ms: 4000, why: 'Check now', requests: 3, waitMs: 500, halaxyMs: 3000, slowest: { path: '/report/finance/:n', ms: 2500 } },
+                                { label: 'todo', at: 3, ms: 900, why: 'automatic', requests: 1, waitMs: 0, halaxyMs: 800, slowest: { path: '/task/data', ms: 800 } }],
+                    day: () => ({ day: 'x', total: 42, waitMs: 9000, halaxyMs: 30000, paths: { '/report/finance/:n': 5, '/task/data': 30 } }), clear() { window.__cleared = true; } },
+          ui: { dialog: () => { const r = document.createElement('div'); r.className = 'upc-dialog'; const b = document.createElement('div'); r.appendChild(b); document.body.appendChild(r); return { root: r, body: b, close() { r.remove(); } }; } } };""")
+        p4 = await c.new_page()
+        await p4.goto('https://eu.halaxy.com/a/pr/555/calendar')
+        await p4.wait_for_function("(window.__menu || []).some(m => m[0] === 'Health check: check timings')", timeout=30000)
+        await p4.evaluate("window.__menu.find(m => m[0] === 'Health check: check timings')[1]()")
+        rows = await p4.evaluate("[...document.querySelectorAll('.upc-dialog table')[0].tBodies[0].rows].map(r => [...r.cells].map(c => c.textContent))")
+        today = await p4.evaluate("document.querySelector('.upc-dialog').innerText")
+        check('Check timings: slowest page first, typical and slowest time, requests, slowest request', rows[0][:5] == ['Ready to Bill', '2', '4.0 s', '12 s', '3'] and rows[0][7] == '/report/finance/:n (6.0 s)' and rows[1][0] == 'To Do', rows)
+        busy = await p4.evaluate("[...document.querySelectorAll('.upc-dialog table')[1].tBodies[0].rows].map(r => r.cells[0].textContent)")
+        check('Check timings: requests today, busiest addresses first', '42 requests' in today and busy == ['/task/data', '/report/finance/:n'], (today[-200:], busy))
+        await p4.evaluate("document.querySelector('.upc-dialog [data-a=clear]').click()")
+        check('Check timings: Clear empties the log', await p4.evaluate('window.__cleared === true'))
+        await c.close()
         await browser.close()
 
     print('\n%d failed' % len(FAILS) if FAILS else '\nAll passed')

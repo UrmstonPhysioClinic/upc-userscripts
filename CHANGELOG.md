@@ -1,5 +1,9 @@
 # Changelog
 
+
+## Core 0.1.124, Health check 1.1.84, 19 Dec 2026 (beta)
+- One Unpaid Invoices report for every page (CH, 19 Dec 2026): ten pages read Halaxy's Unpaid Invoices report, each its own. Now a report read on a PC is reused by its other pages and tabs for up to 5 minutes (a report from an earlier date covers a later one), so the second and third billing page opens without waiting for it again, and Halaxy is asked less. Never reused once something that changes what is owed has happened since: a change sent to Halaxy from this PC, or Bank statement, Invoice Funder, Remittances, a rebate change or a write-off on any PC. Check now always reads it again.
+- Check timings (CH, 19 Dec 2026: an audit of timings and requests): every page check is timed on its PC (how long, how many requests, Halaxy's time and the time spent waiting our turn, and the slowest request), with each day's requests by address. Health check: check timings (in Script settings, Options) shows them by page, slowest first, with Download and Clear. Nothing leaves the PC.
 ## Missing details 0.2.16, 19 Dec 2026 (beta)
 - The missing part of an address is named (CH, 19 Dec 2026): "postcode" and/or "house number" when there is a first line, "address" only when there is no usable first line. On the banner, the calendar mark, the list and To do; the help pop-up has a key. Patients found missing "address" before this are read again.
 

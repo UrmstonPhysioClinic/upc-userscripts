@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.123
+// @version      0.1.124
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.123';
+  const VERSION = '0.1.124';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -129,9 +129,72 @@
   }
 
   async function pacedFetch(input, init) {
+    const t0 = Date.now();
     await pace();
-    return noteStatus(await fetch(input, init));
+    const t1 = Date.now();
+    const res = await fetch(input, init);
+    const url = String((input && input.url) || input);
+    try { timingNote(t0, t1, Date.now(), url); } catch (e) { /* timings never stop a request */ }
+    // A change in Halaxy (a form posted, or one of Halaxy's action links): the shared report may no longer be right.
+    const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if ((method !== 'GET' && !/(list-data|\/data|lookup|search|validation)(\?|$)/.test(url.split('#')[0].replace(/\?.*$/, '') + '?')) || /\/(delete|complete|revert)\/[0-9a-f]{6,}/i.test(url)) reportsForget();
+    return noteStatus(res);
   }
+
+  // ------------------------------------------------------------------ timings (CH, 19 Dec 2026: an audit of timings and requests)
+  // Each page check (core's live lists: from live().checking(true) to checking(false)) is timed on this PC: how long it
+  // took, how many requests, how long they waited their turn (our pacing) and how long Halaxy took, and the slowest
+  // request (its address with numbers taken out, never ids). The last 400 are kept, plus each day's request count by
+  // address, for Health check's "Check timings". Nothing leaves the PC.
+  const TIMING = { key: 'upc-timing:log', dayKey: 'upc-timing:day', keep: 400 };
+  const timingOpen = new Set();
+  let timingClickAt = 0;
+  const timingShape = (u) => { try { return new URL(u, location.origin).pathname.replace(/^\/a\/pr\/\d+/, '').replace(/\/[0-9a-f]{12,}/gi, '/:hex').replace(/\d+/g, ':n'); } catch (e) { return ''; } };
+  function timingNote(t0, t1, t2, url) {
+    const shape = timingShape(url);
+    timingOpen.forEach((t) => {
+      t.requests++; t.waitMs += t1 - t0; t.halaxyMs += t2 - t1;
+      if (!t.slowest || t2 - t1 > t.slowest.ms) t.slowest = { path: shape, ms: t2 - t1 };
+    });
+    try {
+      const today = new Date().toDateString();
+      let d = JSON.parse(localStorage.getItem(TIMING.dayKey) || 'null');
+      if (!d || d.day !== today) d = { day: today, total: 0, waitMs: 0, halaxyMs: 0, paths: {} };
+      d.total++; d.waitMs += t1 - t0; d.halaxyMs += t2 - t1;
+      const k = shape || '(other)';
+      d.paths[k] = (d.paths[k] || 0) + 1;
+      localStorage.setItem(TIMING.dayKey, JSON.stringify(d));
+    } catch (e) { /* storage blocked */ }
+  }
+  const timing = {
+    // A check starts: label (the list's code), why ('Check now' when pressed in the last few seconds, else 'automatic').
+    start(label) {
+      const t = { label, at: Date.now(), why: Date.now() - timingClickAt < 4000 ? 'Check now' : 'automatic', requests: 0, waitMs: 0, halaxyMs: 0, slowest: null };
+      timingOpen.add(t);
+      return t;
+    },
+    end(t) {
+      if (!t || !timingOpen.has(t)) return;
+      timingOpen.delete(t);
+      const rec = { label: t.label, at: t.at, ms: Date.now() - t.at, why: t.why, requests: t.requests, waitMs: t.waitMs, halaxyMs: t.halaxyMs, slowest: t.slowest };
+      try {
+        const all = JSON.parse(localStorage.getItem(TIMING.key) || '[]');
+        all.push(rec);
+        localStorage.setItem(TIMING.key, JSON.stringify(all.slice(-TIMING.keep)));
+      } catch (e) { /* storage blocked */ }
+    },
+    log() { try { return JSON.parse(localStorage.getItem(TIMING.key) || '[]') || []; } catch (e) { return []; } },
+    day() { try { return JSON.parse(localStorage.getItem(TIMING.dayKey) || 'null'); } catch (e) { return null; } },
+    clear() { try { localStorage.removeItem(TIMING.key); localStorage.removeItem(TIMING.dayKey); } catch (e) { /* storage blocked */ } },
+  };
+  // Check now on any of our pages: the next check reads afresh (the shared report and calendar are not reused).
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('.upc-native button, .upc-native a');
+    if (!b || !/^\s*check now\s*$/i.test(b.textContent || '')) return;
+    timingClickAt = Date.now();
+    reportsForget();
+    try { calendar.forget(); } catch (x) { /* not ready */ }
+  }, true);
 
   // ------------------------------------------------------------------ requests
 
@@ -1564,7 +1627,31 @@
     // fee line of every unpaid invoice, active or issued. Columns confirmed live 10 Nov 2026. An invoice's later
     // fee rows leave the Invoice cell blank, and invoice-level cells (date, status, balance) appear on only one of
     // its rows; every line returned carries its invoice and the invoice's values.
+    // One Unpaid Invoices report for every page (CH, 19 Dec 2026): ten pages read it. A copy is reused, on this PC (any
+    // tab), for up to 5 minutes, filtered to the dates asked for (a copy from an earlier date covers a later one), and
+    // never once anything that changes what is owed has happened since: a change posted to Halaxy from this PC, or a list
+    // marked out of date by Bank statement, Invoice Funder, Remittances, a rebate change or a write-off on any PC
+    // (core's live lists). Check now always reads it afresh.
     async unpaidLines(start) {
+      const want = parseDay(start);
+      if (want === null) return unpaidRead(start);
+      const hit = reportsLoad().filter((e) => e.startMs <= want && reportUsable(e)).sort((a, b) => b.at - a.at)[0];
+      if (hit) return hit.lines.filter((l) => { const d = parseDay(l.date); return d === null || d >= want; }).map((l) => Object.assign({}, l));
+      if (!reportFlight[want]) {
+        const at = Date.now();
+        reportFlight[want] = unpaidRead(start).then((lines) => {
+          reportMem = reportsLoad().filter((e) => reportUsable(e) && e.startMs !== want);
+          reportMem.push({ start, startMs: want, at, lines });
+          reportsSave();
+          return lines;
+        }).finally(() => { delete reportFlight[want]; });
+      }
+      return (await reportFlight[want]).map((l) => Object.assign({}, l));
+    },
+  };
+  // The report itself (Halaxy's Unpaid Invoices, Finance type 5).
+  async function unpaidRead(start) {
+    {
       const p = new URLSearchParams([['type', '5'], ['start', start], ['unpaid', '0'], ['overdue', 'all'], ['showTotalMode', '0'],
         ['incomeType', 'paymentMethods'], ['invoicestatuses', 'active'], ['invoicestatuses', 'issued'], ['displayNames', '1'],
         ['plTaxTypeStatus', 'exclusive'], ['lineStatus', 'write-off'], ['lineStatus', 'voided'],
@@ -1608,7 +1695,28 @@
         if (withBal.length) { const b = withBal[withBal.length - 1].balance; ls.forEach((l) => { l.balance = b; }); }
       });
       return out;
-    },
+    }
+  }
+  const REPORT = { key: 'upc-report:unpaid', freshMs: 5 * 60e3, maxChars: 3e6 };
+  let reportMem = null;
+  const reportFlight = {};
+  function reportsLoad() {
+    if (reportMem) return reportMem;
+    try { reportMem = JSON.parse(localStorage.getItem(REPORT.key) || '[]') || []; } catch (e) { reportMem = []; }
+    return reportMem;
+  }
+  function reportsSave() {
+    try {
+      const txt = JSON.stringify(reportMem);
+      if (txt.length < REPORT.maxChars) localStorage.setItem(REPORT.key, txt); else localStorage.removeItem(REPORT.key);
+    } catch (e) { try { localStorage.removeItem(REPORT.key); } catch (x) { /* storage blocked */ } }
+  }
+  function reportsForget() { reportMem = []; try { localStorage.removeItem(REPORT.key); } catch (e) { /* storage blocked */ } }
+  window.addEventListener('storage', (e) => { if (e.key === REPORT.key) reportMem = null; });
+  function reportUsable(e) {
+    return !!e && Date.now() - e.at < REPORT.freshMs && !liveChangedSince(['t.rtb', 't.ipd', 't.upi', 't.rem', 'upi.'], e.at);
+  }
+  Object.assign(reports, {
     // Every fee line of every invoice dated from `start` to `stop` (dd-Mon-yyyy; Halaxy's Invoices report, Finance type 18,
     // fees view; capture 3 Dec 2026). Columns: Invoice / Deposit (link /invoice/:id), Date (the invoice's), Payer ID, Payer,
     // Funder, Category, Fee ("<fee name> - <fee code>"), Quantity, Appointment Status ("Attended", "Did not attend",
@@ -1747,7 +1855,7 @@
       }
       return ids;
     },
-  };
+  });
 
   // ------------------------------------------------------------------ tasks
 
@@ -3736,6 +3844,11 @@
   // True when something recorded at rec happened after a check that started at `from`.
   // (A check started in the same millisecond as a mark on this PC started after it: the mark is what started it.)
   const liveAfter = (rec, from) => !!rec && (rec.exact ? rec.at > from : rec.at + 60e3 > from);
+  // Something recorded (on any PC) after `at`, under any of these key beginnings ('t.ipd', 'upi.').
+  function liveChangedSince(prefixes, at) {
+    const mine = liveMem || (liveMem = liveLocal()), theirs = liveNote().cached();
+    return Object.keys(mine).concat(Object.keys(theirs)).some((k) => prefixes.some((p) => k.startsWith(p)) && liveAfter(liveGet(k), at));
+  }
   const liveListeners = new Set();
   function liveTell(why) { liveListeners.forEach((fn) => { try { fn(why || 'change'); } catch (e) { console.warn('[UPC live]', e); } }); }
   window.addEventListener('storage', (e) => { if (e.key === LIVE.key) { liveMem = null; liveTell('storage'); } });
@@ -3763,7 +3876,10 @@
       // A check should start now: no current list, or it goes out of date within the next poll.
       due(r) { return !h.current(r) || (!checkFrom && Date.now() - r.at > maxAge - LIVE.pollMs); },
       // A check has started or ended (the list on screen stays while a check that started when it was current runs).
-      checking(on) { checkFrom = on ? Date.now() : 0; },
+      checking(on) {
+        checkFrom = on ? Date.now() : 0;
+        if (on) { if (!h.timed) h.timed = timing.start(code); } else { timing.end(h.timed); h.timed = null; }
+      },
       // Records actions on rows (keys as the page knows them), outcome a short word ('ok', 'sent', 'skip').
       done(keys, outcome) { liveRecord((keys || []).map((k) => code + '.' + k), outcome || 'ok'); },
       // { key: outcome } for this list's rows acted on since the check behind r started.
@@ -4250,7 +4366,7 @@
   setInterval(paintCounts, 15000);
 
   window.UPC = Object.freeze({
-    version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, live, settings, load, ui,
+    version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, live, timing, settings, load, ui,
     user, storage, calendar, arrivals, wording, background,
   });
 })();

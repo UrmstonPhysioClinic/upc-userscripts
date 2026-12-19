@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.83
+// @version      1.1.84
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.83';
+  const VERSION = '1.1.84';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -824,6 +824,51 @@
     if (menuAdded || typeof GM_registerMenuCommand !== 'function' || !shown()) return;
     menuAdded = true;
     GM_registerMenuCommand('Health check: show results', () => { open = true; render(); });
+    GM_registerMenuCommand('Health check: check timings', showTimings);
+  }
+
+  // How long each page's check takes on this PC (core's UPC.timing; CH, 19 Dec 2026: an audit of timings and requests).
+  const PAGE_NAMES = { cof: 'Cards on File', upi: 'Unpaid Private Invoices', rr: 'Record Retention', rq: 'Review Requests', oer: 'Open-Ended Recalls',
+    pf: 'Patient Forms', rtb: 'Ready to Bill', ipd: 'Insurer Payments Due', rem: 'Remittances', md: 'Missing Details', todo: 'To Do', bank: 'Bank Statement' };
+  function showTimings() {
+    const U = window.UPC;
+    if (!U || !U.timing || !U.ui || !U.ui.dialog) return;
+    const esc = U.esc || ((t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]));
+    const secs = (ms) => (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+    const mid = (xs) => { const a = xs.slice().sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
+    const log = U.timing.log(), day = U.timing.day();
+    const by = {};
+    log.forEach((r) => { (by[r.label] = by[r.label] || []).push(r); });
+    const rows = Object.keys(by).map((k) => {
+      const rs = by[k], slow = rs.reduce((a, b) => (b.ms > a.ms ? b : a));
+      return { name: PAGE_NAMES[k] || k, n: rs.length, typical: mid(rs.map((r) => r.ms)), slow: slow.ms, req: mid(rs.map((r) => r.requests)),
+        halaxy: mid(rs.map((r) => r.halaxyMs)), wait: mid(rs.map((r) => r.waitMs)), worst: slow.slowest ? slow.slowest.path + ' (' + secs(slow.slowest.ms) + ')' : '' };
+    }).sort((a, b) => b.typical - a.typical);
+    let h = '<div class="upc-native">';
+    if (!rows.length) h += '<p class="text-muted">No checks timed on this PC yet.</p>';
+    else {
+      h += '<table class="table table-striped table-bordered"><thead><tr><th>Page</th><th>Checks</th><th>Typical</th><th>Slowest</th><th>Requests</th><th>Halaxy Time</th><th>Waiting Its Turn</th><th>Slowest Request</th></tr></thead><tbody>';
+      rows.forEach((r) => { h += '<tr><td>' + esc(r.name) + '</td><td>' + r.n + '</td><td>' + secs(r.typical) + '</td><td>' + secs(r.slow) + '</td><td>' + r.req + '</td><td>' + secs(r.halaxy) + '</td><td>' + secs(r.wait) + '</td><td>' + esc(r.worst) + '</td></tr>'; });
+      h += '</tbody></table><p class="text-muted">Typical: the middle of this PC\'s last ' + log.length + ' checks.</p>';
+    }
+    if (day) {
+      const top = Object.keys(day.paths).sort((a, b) => day.paths[b] - day.paths[a]).slice(0, 8);
+      h += '<h6>Requests Today</h6><p>' + day.total + ' requests, Halaxy time ' + secs(day.halaxyMs) + ', waiting their turn ' + secs(day.waitMs) + '.</p>';
+      h += '<table class="table table-striped table-bordered"><thead><tr><th>Address</th><th>Requests</th></tr></thead><tbody>' + top.map((k) => '<tr><td>' + esc(k) + '</td><td>' + day.paths[k] + '</td></tr>').join('') + '</tbody></table>';
+    }
+    h += '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline-primary" data-a="clear">Clear</button><button type="button" class="btn btn-primary" data-a="download">Download</button></div></div>';
+    const d = U.ui.dialog({ title: 'Check Timings', key: 'upc-health-timings' });
+    d.body.innerHTML = h;
+    d.body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      if (b.dataset.a === 'clear') { U.timing.clear(); d.close(); return; }
+      const txt = JSON.stringify({ at: new Date().toISOString(), checks: log, today: day }, null, 1);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
+      a.download = 'upc-timings-' + new Date().toISOString().slice(0, 10) + '.txt';
+      a.click();
+    });
   }
 
   const start = () => setTimeout(() => runAll(false), (window.__hxHealthTest && window.__hxHealthTest.delay) || 3000);
