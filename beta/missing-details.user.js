@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         UPC Patients: Missing details (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.15
+// @version      0.2.16
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
-// @description  Patients missing their mandatory details (first and last name, date of birth, address, a phone number): a banner on every page of that patient for everyone until the details are saved, a marker on their appointments in the calendar, and Patients > Missing details for CH and WP (a list with a count). Reads only.
+// @description  Patients missing their mandatory details (first and last name, date of birth, address with postcode and house number, a phone number): a banner on every page of that patient for everyone until the details are saved, a marker on their appointments in the calendar, and Patients > Missing details for CH and WP (a list with a count). Reads only.
 // @match        https://*.halaxy.com/a/pr/*
 // @run-at       document-idle
 // @grant        none
@@ -19,7 +19,9 @@
  *  - Mandatory: first name, last name, date of birth, an address (first line and postcode) and at least one phone
  *    number. The address needs a house number (CH, 18 Dec 2026): a number in its first or second line, or a house name
  *    as its first line; a first line that is only a street ("Church Road") has "house number" missing. A first line
- *    starting "The", or with a street below it, is a house name ("The Grange", "Ivy Bank" above "Church Road"). Email is ideal but not required (some older patients don't use it): it is mentioned, never counted.
+ *    starting "The", or with a street below it, is a house name ("The Grange", "Ivy Bank" above "Church Road").
+ *    What is missing is named part by part (CH, 19 Dec 2026): "address" only when there is no usable first line;
+ *    otherwise "postcode" and/or "house number". Email is ideal but not required (some older patients don't use it): it is mentioned, never counted.
  *  - Read from the patient's Edit page (GET /patient/:id/edit, form#patientGeneralEditForm; one request, nothing saved).
  *  - Banner: on every page of a patient (profile, notes, invoices, edit) for everyone, whether or not they are booked,
  *    until the details are in. A patient known to be complete (checked in the last 30 days) costs nothing; one with gaps
@@ -46,7 +48,7 @@
   if (window.__hxMissingDetails) return;
   window.__hxMissingDetails = true;
 
-  const VERSION = '0.2.15';
+  const VERSION = '0.2.16';
   const ROUTE = 'upc-missing-details';
   const MENU_CLS = 'upc-md-menu';
   const ADMINS = () => rule('missingDetails.people', ['Carl Healy', 'Wendy Pritchard']);   // who sees the page (CH, 15 Nov 2026: CH and WP)
@@ -78,7 +80,7 @@
     'terrace', 'gardens', 'gdns', 'walk', 'square', 'sq', 'hill', 'row', 'mews', 'rise', 'view', 'green', 'park', 'parade', 'boulevard', 'vale', 'croft', 'fold',
     'brow', 'bank', 'meadow', 'meadows', 'chase', 'court', 'ct', 'wharf', 'quay', 'gate', 'approach', 'end', 'grange', 'glade', 'drove', 'hey', 'lea', 'nook',
     'mount', 'precinct', 'broadway', 'circle', 'side', 'brook']);
-  const FIELD_NAMES = { first: 'first name', last: 'last name', dob: 'date of birth', address: 'address', number: 'house number', phone: 'phone number' };
+  const FIELD_NAMES = { first: 'first name', last: 'last name', dob: 'date of birth', address: 'address', postcode: 'postcode', number: 'house number', phone: 'phone number' };
   // What the Edit page has: { name, status, missing: ['dob', ...], email: bool }.
   function detailsFrom(doc) {
     const form = doc.querySelector('form#patientGeneralEditForm');
@@ -95,25 +97,28 @@
     // Road", "Oak Court") with no number in either line has the house number missing, unless it starts "The" or has a
     // street below it (CH, 18 Dec 2026: house names such as "The Grange", or "Ivy Bank" above "Church Road").
     const lines = all(/\[linkpagaddresses\]\[\d+\]\[address\]\[firstline\]$/);
-    const full = lines.map((el) => {
+    // Each address with a usable first line gives { post, num }; the most complete one decides what is missing.
+    const found = lines.map((el) => {
       const line = clean(el.value), part = (f) => clean(v(el.name.replace(/\[firstline\]$/, '[' + f + ']'))).toLowerCase();
-      if (!line || !part('postcode')) return null;
+      if (!line) return null;
       const word = line.toLowerCase().replace(/[.,]/g, '').trim();
       if (/^[a-z' -]+$/.test(word) && !/\s/.test(word) && (PLACES.has(word) || ['secondline', 'city', 'region'].some((f) => part(f) === word))) return null;
       const second = part('secondline');
-      if (/\d/.test(line + ' ' + second)) return true;
       const last = (t) => t.replace(/[.,]/g, ' ').trim().split(/\s+/).pop();
-      if (/^the\s/.test(word) || (second && STREETS.has(last(second)))) return true;
-      return !STREETS.has(last(word));
-    });
-    const address = full.some((x) => x !== null), number = full.some((x) => x === true);
+      const num = /\d/.test(line + ' ' + second) || /^the\s/.test(word) || !!(second && STREETS.has(last(second))) || !STREETS.has(last(word));
+      return { post: !!part('postcode'), num };
+    }).filter(Boolean).sort((a, b) => (b.post * 2 + b.num) - (a.post * 2 + a.num));
+    const best = found[0];
     const phone = all(/\[linkphonepas\]\[\d+\]\[phone\]\[number\]$/).some((el) => (el.value.match(/\d/g) || []).length >= 6);
     const missing = [];
     if (!first) missing.push('first');
     if (!last) missing.push('last');
     if (!dob) missing.push('dob');
-    if (!address) missing.push('address');
-    else if (!number) missing.push('number');
+    if (!best) missing.push('address');
+    else {
+      if (!best.post) missing.push('postcode');
+      if (!best.num) missing.push('number');
+    }
     if (!phone) missing.push('phone');
     return { name: [first, last].filter(Boolean).join(' ') || clean(v('patientdetailmain[preferredName]')), status: v('patientdetailmain[linkPaG][customStatus]'),
       missing, email: /@/.test(v('patientdetailmain[contactEmail]')) };
@@ -165,9 +170,11 @@
   }
   // Results from before the address rule last changed (0.2.13: house number) are read again.
   const RULES_AT = Date.UTC(2026, 11, 18, 19);
-  // "House number" found before house names were allowed for (0.2.14) is read again.
-  const NUMBER_AT = Date.UTC(2026, 11, 18, 20);
-  const fresh = (r) => r && r.at >= RULES_AT && !(r.at < NUMBER_AT && r.missing.includes('number')) && Date.now() - r.at < (r.missing.length ? KEEP_GAPS : KEEP_COMPLETE);
+  // "House number" found before house names were allowed for (0.2.14), and "address" found before it was split into
+  // its parts (0.2.16), are read again.
+  const NUMBER_AT = Date.UTC(2026, 11, 18, 20), PARTS_AT = Date.UTC(2026, 11, 19, 16);
+  const fresh = (r) => r && r.at >= RULES_AT && !(r.at < NUMBER_AT && r.missing.includes('number')) && !(r.at < PARTS_AT && r.missing.includes('address'))
+    && Date.now() - r.at < (r.missing.length ? KEEP_GAPS : KEEP_COMPLETE);
   const missingText = (r) => r.missing.map((m) => FIELD_NAMES[m]).join(', ');
 
   function tellHealthCheck(e) {
@@ -413,7 +420,9 @@
     // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
     if (U().ui.help) U().ui.help.set('Missing details', [
       "<h6>What This Page Is For</h6>",
-      "<p>Patients missing details Halaxy needs: first and last name, date of birth, address or a phone number. Everyone also sees a banner on that patient's pages, and a marker on their appointments in the calendar, until the details are saved.</p>",
+      "<p>Patients missing details Halaxy needs: first and last name, date of birth, address (with its postcode and house number) or a phone number. Everyone also sees a banner on that patient's pages, and a marker on their appointments in the calendar, until the details are saved.</p>",
+      "<h6>Address</h6>",
+      "<dl><dt>Address</dt><dd>No first line, or only a place name.</dd><dt>Postcode</dt><dd>A first line but no postcode.</dd><dt>House number</dt><dd>A street with no number, and no house name.</dd></dl>",
       "<h6>The Cards</h6>",
       "<dl><dt>Ongoing Patients</dt><dd>Booked soon or seen recently (Clinic settings &gt; Missing details) and missing something: fix these first.</dd><dt>Not Seen Yet</dt><dd>New patients before their first visit.</dd><dt>No Email Address</dt><dd>Can't be sent forms or reminders.</dd></dl>",
       "<h6>How to Use It</h6>",
