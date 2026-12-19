@@ -1,5 +1,8 @@
 # Changelog
 
+## Missing details 0.2.16, 19 Dec 2026 (beta)
+- The missing part of an address is named (CH, 19 Dec 2026): "postcode" and/or "house number" when there is a first line, "address" only when there is no usable first line. On the banner, the calendar mark, the list and To do; the help pop-up has a key. Patients found missing "address" before this are read again.
+
 ## Accounts overview 0.2.0, Accounts 0.1.5, To do 0.2.23, 18 Dec 2026 (beta)
 - **Needs Attention** on the Accounts overview (CH, 18 Dec 2026: "trace the money, and be notified about and act upon individual items that need attention"): one card per kind, each item with its date, amount and where to act:
   - Due to Bill (Ready to bill's due patients, with Invoice funder).

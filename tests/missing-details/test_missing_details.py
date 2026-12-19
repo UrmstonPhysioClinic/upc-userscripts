@@ -21,7 +21,7 @@ from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = (ROOT / 'beta' / 'core.user.js').read_text().replace('perMinute: 45,', 'perMinute: 100000,')   # tests: no 45-a-minute wait (the 300 ms gap stays)
-MD = (ROOT / 'beta' / 'missing-details.user.js').read_text().replace('Date.UTC(2026, 11, 18, 19)', 'Date.UTC(2026, 0, 1)')   # the clock here is before the rule change
+MD = (ROOT / 'beta' / 'missing-details.user.js').read_text().replace('Date.UTC(2026, 11, 18, 19)', 'Date.UTC(2026, 0, 1)').replace('Date.UTC(2026, 11, 18, 20)', 'Date.UTC(2026, 0, 1)').replace('Date.UTC(2026, 11, 19, 16)', 'Date.UTC(2026, 0, 1)')   # the clock here is before the rule changes
 NOW = datetime.datetime(2026, 11, 16, 9, 0, tzinfo=datetime.timezone.utc)
 FAILS = []
 S = {}
@@ -175,18 +175,19 @@ async def main():
         # First line of the address: a place name alone isn't an address; a one-word house name is. Then a house number:
         # a number in the first or second line, or a house name; a street alone has the house number missing.
         addr = await pg.evaluate('''(() => {
-          const form = (l1, city, l2) => new DOMParser().parseFromString("<form id='patientGeneralEditForm'><input name='patientdetailmain[name][forename]' value='A'><input name='patientdetailmain[name][surname]' value='B'>" +
+          const form = (l1, city, l2, pc) => new DOMParser().parseFromString("<form id='patientGeneralEditForm'><input name='patientdetailmain[name][forename]' value='A'><input name='patientdetailmain[name][surname]' value='B'>" +
             "<input name='patientdetailmain[linkPaG][linkpagaddresses][0][address][firstline]' value='" + l1 + "'><input name='patientdetailmain[linkPaG][linkpagaddresses][0][address][secondline]' value='" + (l2 || '') + "'>" +
             "<input name='patientdetailmain[linkPaG][linkpagaddresses][0][address][city]' value='" + city + "'>" +
-            "<input name='patientdetailmain[linkPaG][linkpagaddresses][0][address][postcode]' value='M41 0AA'></form>", 'text/html');
-          const got = (l, c, l2) => { const m = window.upcMissingDetails.detailsFrom(form(l, c, l2)).missing; return m.includes('address') ? 'address' : m.includes('number') ? 'number' : 'ok'; };
+            "<input name='patientdetailmain[linkPaG][linkpagaddresses][0][address][postcode]' value='" + (pc === undefined ? 'M41 0AA' : pc) + "'></form>", 'text/html');
+          const got = (l, c, l2, pc) => { const m = window.upcMissingDetails.detailsFrom(form(l, c, l2, pc)).missing; return m.filter((x) => ['address', 'postcode', 'number'].includes(x)).join(' ') || 'ok'; };
           return [['Urmston', 'Trafford'], ['Rosemount', 'Manchester'], ['Bolton', 'Bolton'], ['12 Test Road', 'Urmston'], ['Flat 2, Urmston', 'Manchester'],
                   ['Test Road', 'Urmston'], ['Test St.', 'Urmston'], ['Oak Court', 'Urmston'], ['Oak Court', 'Urmston', 'Flat 3'], ['Rose Cottage', 'Urmston', 'Test Lane'], ['12a', 'Urmston', 'Test Road'],
-                  ['The Grange', 'Urmston'], ['Ivy Bank', 'Urmston', 'Test Road'], ['Ivy Bank', 'Urmston', 'Urmston'], ['Test Road', 'Urmston', 'Flixton']].map((x) => got(...x));
+                  ['The Grange', 'Urmston'], ['Ivy Bank', 'Urmston', 'Test Road'], ['Ivy Bank', 'Urmston', 'Urmston'], ['Test Road', 'Urmston', 'Flixton']].map((x) => got(...x))
+            .concat([got('11 Test Avenue', 'Manchester', 'Davyhulme', ''), got('Test Road', 'Urmston', '', ''), got('', 'Urmston', '', '')]);
         })()''')
-        check('address: a place name alone missing; a house name or a numbered street fine; a street with no house number: house number missing; a house name starting "The" or above a street: fine',
-              addr == ['address', 'ok', 'address', 'ok', 'ok', 'number', 'number', 'number', 'ok', 'ok', 'ok', 'ok', 'ok', 'number', 'number'], addr)
-        check('what is missing, and the email as well where it is missing', by.get('Patient B', ['', ''])[1].startswith('date of birth, phone number') and by['Patient C'][1].startswith('address')
+        check('address: a place name alone missing; a house name or a numbered street fine; a street with no house number: house number missing; a house name starting "The" or above a street: fine; each missing part named (postcode, house number; address only with no first line)',
+              addr == ['address', 'ok', 'address', 'ok', 'ok', 'number', 'number', 'number', 'ok', 'ok', 'ok', 'ok', 'ok', 'number', 'number', 'postcode', 'postcode number', 'address'], addr)
+        check('what is missing, and the email as well where it is missing', by.get('Patient B', ['', ''])[1].startswith('date of birth, phone number') and by['Patient C'][1].startswith('postcode')
               and by['Patient H'][1].startswith('first name, last name'), need)
         check('next appointment with the practitioner, and last seen', '18-Nov-2026 10:00 with Physio Two' in by.get('Patient B', ['', '', '', ''])[2] and by.get('Patient B', ['', '', '', ''])[3] == '27-Oct-2026'
               and by.get('Patient C', ['', '', '', ''])[2] == '' and by.get('Patient C', ['', '', '', ''])[3] == '06-Nov-2026', need)
