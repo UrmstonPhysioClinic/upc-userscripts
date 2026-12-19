@@ -415,6 +415,20 @@ async def main():
         check('and the health check is told', any(h['file'] == 'ready-to-bill.user.js' and 'Funder not found' in h['message'] for h in health), health)
         check('no page errors (scenario 4)', not errors, errors)
         await ctx.close()
+
+        # A check left part-way by a page that went (CH, 19 Dec 2026: "Checking in another tab..." for minutes after
+        # switching tabs): its claim is let go when its page goes, and an old one nobody renews doesn't hold up the page
+        S = fresh(datetime.date(2026, 11, 10)); S['user'] = 'Carl Healy'
+        ctx = await context(browser, '2026-11-10T12:00:00Z')
+        await ctx.add_init_script("localStorage.setItem('upc-rtb:running', JSON.stringify(Date.now() - 100000))")
+        pg, errors = await open_page(ctx)
+        await pg.wait_for_selector('[data-upc-ready-to-bill] .card', timeout=30000)
+        status = await pg.evaluate("document.querySelector('[data-upc-ready-to-bill]').innerText")
+        check('a claim left 100 seconds ago by a page that went: the page checks at once, not "Checking in another tab"', 'another tab' not in status and any(x[1].endswith('/report/finance/0') for x in S['log']), status[:200])
+        freed = await pg.evaluate("""(() => { const st = UPC.storage('upc-test:'); const lk = UPC.tabLock(st).claim();
+          const held = UPC.tabLock(st).held(); window.dispatchEvent(new Event('pagehide')); return [held, UPC.tabLock(st).held()]; })()""")
+        check('a claim is held while its page is there, and let go when the page goes', freed == [True, False], freed)
+        await ctx.close()
         await browser.close()
 
     print('\n%d failed' % len(FAILS) if FAILS else '\nAll passed')
