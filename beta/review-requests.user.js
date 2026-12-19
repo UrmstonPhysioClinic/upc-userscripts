@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Review requests (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.23
+// @version      0.5.24
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/review-requests.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/review-requests.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReviewRequests) return;
   window.__hxReviewRequests = true;
 
-  const VERSION = '0.5.23';
+  const VERSION = '0.5.24';
   const ROUTE = 'upc-review-requests';
   const MENU_CLS = 'upc-rr-menu';
   const ALLOWED = () => rule('reviewRequests.people', ['Carl Healy']);   // CH, 10 Nov 2026: just me for now
@@ -338,11 +338,11 @@
 
   // One check at a time across tabs. The checking tab renews its claim as it goes, so a tab that was
   // closed or reloaded mid-check only holds things up for 2 minutes.
-  const locked = () => Date.now() - store.get('running', 0) < 2 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function checkLocked(say) {
-    store.set('running', Date.now());
-    const beat = (t) => { store.set('running', Date.now()); store.set('progress', t); if (say) say(t); };
-    try { return await check(beat); } finally { store.set('running', 0); store.set('progress', ''); }
+    const lk = U().tabLock(store).claim();
+    const beat = (t) => { lk.renew(); store.set('progress', t); if (say) say(t); };
+    try { return await check(beat); } finally { lk.release(); store.set('progress', ''); }
   }
   async function refreshCount() {
     if (!allowed() || !U() || !U().background.ok() || locked()) return;   // visible tab, clinic hours, someone at the PC

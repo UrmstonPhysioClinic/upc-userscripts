@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Insurer payments due (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.17
+// @version      0.1.18
 // @upc-was      funder-chaser.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/insurer-payments-due.user.js
@@ -31,7 +31,7 @@
   if (window.__hxFunderChaser) return;
   window.__hxFunderChaser = true;
 
-  const VERSION = '0.1.17';
+  const VERSION = '0.1.18';
   const ROUTE = 'upc-funder-chaser';
   const MENU_CLS = 'upc-fc-menu';
   const ALLOWED = () => rule('insurerPayments.people', ['Carl Healy']);
@@ -112,10 +112,10 @@
     try { await checkLocked(); } catch (e) { console.warn('[UPC insurer payments due]', e); tellHealthCheck(e); }
     paintBadge();
   }
-  const locked = () => Date.now() - store.get('running', 0) < 5 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function checkLocked(say) {
-    store.set('running', Date.now());
-    try { return await check(say); } finally { store.set('running', 0); }
+    const lk = U().tabLock(store).claim();
+    try { return await check(say); } finally { lk.release(); }
   }
   function tellHealthCheck(e) {
     const message = (e && e.message) || String(e);

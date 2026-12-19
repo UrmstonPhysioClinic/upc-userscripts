@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.124
+// @version      0.1.125
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.124';
+  const VERSION = '0.1.125';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -139,6 +139,27 @@
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
     if ((method !== 'GET' && !/(list-data|\/data|lookup|search|validation)(\?|$)/.test(url.split('#')[0].replace(/\?.*$/, '') + '?')) || /\/(delete|complete|revert)\/[0-9a-f]{6,}/i.test(url)) reportsForget();
     return noteStatus(res);
+  }
+
+  // ------------------------------------------------------------------ one check at a time across a PC's tabs
+  // CH, 19 Dec 2026: Ready to bill showed "Checking in another tab..." for 5 minutes after leaving the page mid-check,
+  // because the page went before it could say it had finished. Now the check renews its claim every 20 seconds and as
+  // it works, and lets it go when its page goes; a claim nobody has renewed for 90 seconds is free. The value stays a
+  // time, so a tab still on an older version reads it as before.
+  function tabLock(store, key) {
+    key = key || 'running';
+    const STALE = 90e3;
+    return {
+      held() { return Date.now() - (Number(store.get(key, 0)) || 0) < STALE; },
+      claim() {
+        const renew = () => store.set(key, Date.now());
+        renew();
+        const t = setInterval(renew, 20e3);
+        const release = () => { clearInterval(t); window.removeEventListener('pagehide', release); store.set(key, 0); };
+        window.addEventListener('pagehide', release);
+        return { renew, release };
+      },
+    };
   }
 
   // ------------------------------------------------------------------ timings (CH, 19 Dec 2026: an audit of timings and requests)
@@ -4366,7 +4387,7 @@
   setInterval(paintCounts, 15000);
 
   window.UPC = Object.freeze({
-    version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, live, timing, settings, load, ui,
+    version: VERSION, Error: UPCError, pg, base, sleep, clean, esc, htmlDoc, money, http, todo, invoice, appointment, forms, notes, templates, followUps, patient, tasks, surveys, reports, dayLabel, parseDay, rebate, files, deposits, orgFiles, adminNotes, shared, sharedResult, live, timing, tabLock, settings, load, ui,
     user, storage, calendar, arrivals, wording, background,
   });
 })();

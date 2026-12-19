@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Open-ended recalls (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.13
+// @version      0.4.14
 // @upc-was      check-ins.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/open-ended-patients.user.js
@@ -41,7 +41,7 @@
   if (window.__hxCheckIns) return;
   window.__hxCheckIns = true;
 
-  const VERSION = '0.4.13';
+  const VERSION = '0.4.14';
   const ROUTE = 'upc-check-ins';
   const MENU_CLS = 'upc-ci-menu';
   const ALLOWED = () => rule('openEnded.people', ['Carl Healy']);
@@ -217,11 +217,11 @@
 
   // ------------------------------------------------------------------ menu count
 
-  const locked = () => Date.now() - store.get('running', 0) < 2 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function checkLocked(say) {
-    store.set('running', Date.now());
-    const beat = (t) => { store.set('running', Date.now()); if (say) say(t); };
-    try { return await check(beat); } finally { store.set('running', 0); }
+    const lk = U().tabLock(store).claim();
+    const beat = (t) => { lk.renew(); if (say) say(t); };
+    try { return await check(beat); } finally { lk.release(); }
   }
   async function refreshCount() {
     if (!allowed() || !U() || !U().background.ok() || locked()) return;   // visible tab, clinic hours, someone at the PC

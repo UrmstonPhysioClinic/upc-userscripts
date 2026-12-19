@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Patient statuses (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.14
+// @version      0.2.15
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-statuses.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/patient-statuses.user.js
@@ -41,7 +41,7 @@
   if (window.__hxPatientStatuses) return;
   window.__hxPatientStatuses = true;
 
-  const VERSION = '0.2.14';
+  const VERSION = '0.2.15';
   const ALLOWED = () => rule('patientStatuses.people', ['Carl Healy']);
   const DAY = 86400e3;
   // Clinic settings (Script settings > Clinic settings; core's UPC.settings), with the defaults if core is older.
@@ -246,10 +246,10 @@
   }
 
   // One run at a time across tabs; the running tab renews its claim as it goes.
-  const locked = () => Date.now() - store.get('running', 0) < 2 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function runOnce() {
-    store.set('running', Date.now());
-    const beat = () => store.set('running', Date.now());
+    const lk = U().tabLock(store).claim();
+    const beat = () => lk.renew();
     try {
       const r = await check(beat);
       let n = 0;
@@ -271,7 +271,7 @@
       }
       store.set('lastRun', { at: Date.now(), by: VERSION, changed: n, counts: r.counts });
     } finally {
-      store.set('running', 0);
+      lk.release();
     }
   }
   async function tick() {

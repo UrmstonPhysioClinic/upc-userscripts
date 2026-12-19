@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.21
+// @version      0.4.22
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -50,7 +50,7 @@
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.4.21';
+  const VERSION = '0.4.22';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -308,10 +308,10 @@
   }
 
   // One check at a time across tabs (the page and the menu count share it).
-  const locked = () => Date.now() - store.get('running', 0) < 5 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function checkLocked(say) {
-    store.set('running', Date.now());
-    try { return await check(say); } finally { store.set('running', 0); }
+    const lk = U().tabLock(store).claim();
+    try { return await check(say); } finally { lk.release(); }
   }
 
   // A Halaxy change (report columns moved) is shown by the health check, as the menu count fails quietly.

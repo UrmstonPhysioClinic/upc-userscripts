@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Feedback alerts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.10
+// @version      0.1.11
 // @upc-was      survey-feedback.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/feedback-alerts.user.js
@@ -36,7 +36,7 @@
   if (window.__hxSurveyFeedback) return;
   window.__hxSurveyFeedback = true;
 
-  const VERSION = '0.1.10';
+  const VERSION = '0.1.11';
   // Clinic settings (Script settings > Clinic settings; core's UPC.settings), with the defaults if core is older.
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const ALLOWED = () => rule('feedbackAlerts.people', ['Carl Healy']);   // CH, 11 Nov 2026
@@ -125,11 +125,11 @@
   }
 
   // One check at a time across tabs; the checking tab renews its claim as it goes.
-  const locked = () => Date.now() - store.get('running', 0) < 2 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function checkLocked(say) {
-    store.set('running', Date.now());
-    const beat = (t) => { store.set('running', Date.now()); if (say) say(t); };
-    try { return await check(beat); } finally { store.set('running', 0); paintBadge(); }
+    const lk = U().tabLock(store).claim();
+    const beat = (t) => { lk.renew(); if (say) say(t); };
+    try { return await check(beat); } finally { lk.release(); paintBadge(); }
   }
   async function background() {
     if (!allowed() || !U() || !U().background.ok() || locked()) return;   // visible tab, clinic hours, someone at the PC

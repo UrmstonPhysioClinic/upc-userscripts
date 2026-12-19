@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Missing details (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.16
+// @version      0.2.17
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/missing-details.user.js
@@ -48,7 +48,7 @@
   if (window.__hxMissingDetails) return;
   window.__hxMissingDetails = true;
 
-  const VERSION = '0.2.16';
+  const VERSION = '0.2.17';
   const ROUTE = 'upc-missing-details';
   const MENU_CLS = 'upc-md-menu';
   const ADMINS = () => rule('missingDetails.people', ['Carl Healy', 'Wendy Pritchard']);   // who sees the page (CH, 15 Nov 2026: CH and WP)
@@ -301,11 +301,11 @@
     store.set('result', result);
     return result;
   }
-  const locked = () => Date.now() - store.get('running', 0) < 2 * 60e3;
+  const locked = () => U().tabLock(store).held();   // core: freed when the checking page goes (19 Dec 2026)
   async function sweepLocked(say) {
-    store.set('running', Date.now());
-    const beat = (t) => { store.set('running', Date.now()); if (say) say(t); };
-    try { return await sweep(beat); } finally { store.set('running', 0); }
+    const lk = U().tabLock(store).claim();
+    const beat = (t) => { lk.renew(); if (say) say(t); };
+    try { return await sweep(beat); } finally { lk.release(); }
   }
   async function background() {
     if (!U() || !U().background.ok() || locked()) return;

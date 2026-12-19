@@ -1,6 +1,9 @@
 # Changelog
 
 
+
+## Core 0.1.125, Ready to bill 0.4.22, Insurer payments due 0.1.18, Review requests 0.5.24, Open-ended recalls 0.4.14, Missing details 0.2.17, Patient statuses 0.2.15, Feedback alerts 0.1.11, 19 Dec 2026 (beta)
+- No more waiting for a check that isn't running (CH, 19 Dec 2026: Ready to bill showed "Checking in another tab..." every time after switching tabs). A page that left mid-check never said it had finished, so for up to 5 minutes every visit waited for it. Now a check is let go when its page goes, and renews its claim every 20 seconds while it runs, so one left behind is free within 90 seconds (core's UPC.tabLock, used by all seven scripts that share a check between tabs).
 ## Core 0.1.124, Health check 1.1.84, 19 Dec 2026 (beta)
 - One Unpaid Invoices report for every page (CH, 19 Dec 2026): ten pages read Halaxy's Unpaid Invoices report, each its own. Now a report read on a PC is reused by its other pages and tabs for up to 5 minutes (a report from an earlier date covers a later one), so the second and third billing page opens without waiting for it again, and Halaxy is asked less. Never reused once something that changes what is owed has happened since: a change sent to Halaxy from this PC, or Bank statement, Invoice Funder, Remittances, a rebate change or a write-off on any PC. Check now always reads it again.
 - Check timings (CH, 19 Dec 2026: an audit of timings and requests): every page check is timed on its PC (how long, how many requests, Halaxy's time and the time spent waiting our turn, and the slowest request), with each day's requests by address. Health check: check timings (in Script settings, Options) shows them by page, slowest first, with Download and Clear. Nothing leaves the PC.

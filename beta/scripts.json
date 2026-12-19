@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.124"
+      "version": "0.1.125"
     },
     {
       "file": "accounts-overview.user.js",
@@ -96,7 +96,7 @@
     {
       "file": "feedback-alerts.user.js",
       "name": "UPC Patients: Feedback alerts (beta)",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "was": "survey-feedback.user.js"
     },
     {
@@ -107,7 +107,7 @@
     {
       "file": "insurer-payments-due.user.js",
       "name": "UPC Billing: Insurer payments due (beta)",
-      "version": "0.1.17",
+      "version": "0.1.18",
       "was": "funder-chaser.user.js"
     },
     {
@@ -119,7 +119,7 @@
     {
       "file": "missing-details.user.js",
       "name": "UPC Patients: Missing details (beta)",
-      "version": "0.2.16"
+      "version": "0.2.17"
     },
     {
       "file": "mobile-layout.user.js",
@@ -135,7 +135,7 @@
     {
       "file": "open-ended-patients.user.js",
       "name": "UPC Patients: Open-ended recalls (beta)",
-      "version": "0.4.13",
+      "version": "0.4.14",
       "was": "check-ins.user.js"
     },
     {
@@ -156,7 +156,7 @@
     {
       "file": "patient-statuses.user.js",
       "name": "UPC Patients: Patient statuses (beta)",
-      "version": "0.2.14"
+      "version": "0.2.15"
     },
     {
       "file": "portal-fill.user.js",
@@ -166,7 +166,7 @@
     {
       "file": "ready-to-bill.user.js",
       "name": "UPC Billing: Ready to bill (beta)",
-      "version": "0.4.21"
+      "version": "0.4.22"
     },
     {
       "file": "rebate-sync.user.js",
@@ -186,7 +186,7 @@
     {
       "file": "review-requests.user.js",
       "name": "UPC Patients: Review requests (beta)",
-      "version": "0.5.23"
+      "version": "0.5.24"
     },
     {
       "file": "script-settings.user.js",
