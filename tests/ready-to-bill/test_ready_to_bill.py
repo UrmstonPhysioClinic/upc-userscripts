@@ -207,6 +207,17 @@ async def halaxy(route):
         html = ("<div class='viewRow'><div class='data full-data-width'><div class='metabox'><fieldset>" + q('What would you like to discuss during your appointment?', None)
                 + q('Excess amount:', f['excess']) + q('Please enter the number of sessions you have had authorised:', '6') + '</fieldset></div></div></div>')
         return await js({'status': 'FORM', 'title': f['label'], 'message': html})
+    m = re.search(r'/invoice/options/(\d+)$', p)
+    if m:
+        iid = int(m.group(1))
+        st = S.setdefault('status', {}).get(iid, '')
+        if req.method == 'GET':
+            opts = ''.join("<option value='%s'%s>%s</option>" % (v, ' selected' if v == st else '', n) for v, n in [('', 'Active'), ('issued', 'Issued'), ('write-off', 'Write-off')])
+            return await js({'status': 'FORM', 'title': 'Invoice Settings', 'message': "<form id='frmInvoiceType'><select name='form[status]'>%s</select><input type='hidden' name='form[_token]' value='T'></form>" % opts})
+        f = dict(urllib.parse.parse_qsl(req.post_data or '', keep_blank_values=True))
+        S.setdefault('offPosts', []).append((iid, f.get('form[status]')))
+        S['status'][iid] = f.get('form[status]', '')
+        return await js({'status': 'REFRESH'})
     m = re.search(r'/invoice/line/(\d+)/edit$', p)
     if m:
         lid = int(m.group(1))
@@ -260,7 +271,7 @@ async def open_page(ctx, path='/a/pr/555/invoice/#upc-ready-to-bill'):
 
 
 ROOT_JS = "document.querySelector('[data-upc-ready-to-bill]')"
-ROWS_JS = """[...document.querySelectorAll('[data-upc-ready-to-bill] tbody tr')].filter((tr) => !tr.closest('[data-upc-rtb-unsent]')).map((tr) => ({
+ROWS_JS = """[...document.querySelectorAll('[data-upc-ready-to-bill] tbody tr')].filter((tr) => !tr.closest('[data-upc-rtb-unsent]') && !tr.closest('[data-upc-list=rtb-old]')).map((tr) => ({
   off: tr.closest('.card') !== document.querySelector('[data-upc-ready-to-bill] .card'), who: tr.cells[0].textContent, funder: tr.cells[1].textContent, unbilled: tr.cells[2].textContent,
   why: tr.cells[4].textContent, invs: [...tr.cells[5].querySelectorAll('a')].map((a) => a.getAttribute('href')),
   btn: tr.cells[6] && tr.cells[6].querySelector('a') ? tr.cells[6].querySelector('a').getAttribute('href') : null,
@@ -319,10 +330,22 @@ async def main():
         await pg.wait_for_function("document.querySelector('[data-upc-ready-to-bill] [data-zero]')", timeout=60000)
         ftxt = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] tbody tr')].find((tr) => tr.cells[0].textContent === 'Patient F').cells[4].innerText")
         check('did-not-attend fee shown with its appointment comments', 'No show.' in ftxt and 'Do not bill.' in ftxt and '05-Nov-2026' in ftxt, ftxt)
-        heads = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] table')].map((t) => t.tHead.rows[0].cells.length)")
+        heads = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] table:not([data-upc-list=rtb-old])')].map((t) => t.tHead.rows[0].cells.length)")
         check('no empty column on the not-due table', heads == [7, 5, 6], heads)
         check('"3rd Party Funded" counts as a funder', 'Patient L' in by, rows)
         check('left out: billed, Issued, insurer\'s own, self-funded, over 6 months', not any(w in by for w in ['Patient G', 'Patient H', 'Bupa Healthcare', 'Patient J', 'Patient K']), list(by))
+        # Not Billed, Over 6 Months (CH, 21 Dec 2026): CH only, one row per invoice, Write off asks first
+        oldc = await pg.evaluate("""(() => { const t = document.querySelector('[data-upc-list=rtb-old]'); return t && [t.closest('.card').querySelector('h2').textContent,
+          [...t.tBodies[0].rows].map((tr) => [...tr.cells].filter((c) => !c.classList.contains('upc-pick')).map((c) => c.textContent.trim()))]; })()""")
+        check('Not Billed, Over 6 Months: funded fees older than the window, never billed', oldc and oldc[0] == 'Not Billed, Over 6 Months (1, £ 40.00)'
+              and oldc[1] == [['UPC-601', '24-Apr-2026', 'Patient K', 'Bupa', '£ 40.00', 'Write off']], oldc)
+        await pg.click("[data-upc-list=rtb-old] [data-a=off][data-id='601']")
+        await pg.wait_for_selector('[data-upc-rtb-confirm]')
+        conf = await pg.evaluate("document.querySelector('[data-upc-rtb-confirm]').innerText")
+        check('Write off asks first', 'Write off UPC-601 (Patient K, Bupa, 24-Apr-2026, £ 40.00)?' in conf and not S.get('offPosts'), conf)
+        await pg.click('[data-upc-rtb-confirm] [data-a=yes]')
+        await pg.wait_for_function("document.querySelector('[data-upc-list=rtb-old] .upc-pill.upc-pill-ok')", timeout=30000)
+        check('written off: status Write-off', S.get('offPosts') == [(601, 'write-off')], S.get('offPosts'))
         check('Pending list asked with Halaxy\'s status filter', S.get('listBody', {}).get('filterModel', {}).get('status', {}).get('filter') == 'Pending', S.get('listBody'))
         # Set to £ 0.00: confirm first, then fee and rebate together
         await pg.click('[data-upc-ready-to-bill] [data-zero]')
@@ -344,7 +367,7 @@ async def main():
         unsent = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] [data-upc-rtb-unsent] tbody tr')].map((tr) => [...tr.cells].map((td) => td.innerText.replace(/\\s+/g, ' ').trim()).concat([tr.cells[0].querySelector('a').getAttribute('href')]))")
         check('billed, not submitted: the insurer\'s Active invoice, with patient, fees and date; not the Issued one', unsent == [['UPC-581', 'Patient Y', 'Bupa', '2 fees £ 80.00', hx(S['invoices'][581]['lines'][0]['day']), '/a/pr/555/invoice/581']], unsent)
         utitle = await pg.evaluate("[...document.querySelectorAll('[data-upc-ready-to-bill] .card-header h2')].map((h) => h.textContent)")
-        check('billed, not submitted: its own card, between due and not due', [re.sub(r', £ [\d,]+\.\d\d\)$', ')', t) for t in utitle] == ['Due to Bill (7)', 'Billed, Not Submitted (1)', 'Not Due Yet (11)'], utitle)
+        check('billed, not submitted: its own card, between due and not due', [re.sub(r', £ [\d,]+\.\d\d\)$', ')', t) for t in utitle] == ['Due to Bill (7)', 'Billed, Not Submitted (1)', 'Not Due Yet (11)', 'Not Billed, Over 6 Months (1)'], utitle)
         sums = await pg.evaluate("""[...document.querySelectorAll('[data-upc-ready-to-bill] .card')].map((c) => [c.querySelector('h2').textContent,
             [...c.querySelectorAll('tbody tr')].reduce((t, tr) => t + (+(((c.querySelector('[data-upc-rtb-unsent]') ? tr.cells[3] : tr.cells[2]).innerText.match(/^\\d+ fees?\\s*£ ([\\d,]+\\.\\d\\d)/) || [0, '0'])[1].replace(/,/g, ''))), 0).toFixed(2)])""")
         check('each card heading gives what its unbilled fees add up to (not-attended fees left out) (CH, 18 Dec 2026)', all(h.endswith('£ ' + format(float(v), ',.2f') + ')') for h, v in sums), sums)
@@ -363,7 +386,8 @@ async def main():
         await pg2.wait_for_selector('a.upc-rtb-menu', timeout=10000)
         await pg2.wait_for_timeout(3500)
         badge2 = await pg2.evaluate("(document.querySelector('a.upc-rtb-menu .upc-rtb-badge') || {}).textContent")
-        check('second tab shows the count without asking Halaxy', badge2 == '8' and [x for x in S['log'][n:] if not x[1].endswith('/invoice/')] == [], (badge2, S['log'][n:]))
+        # (the shared live note is read: the write-off above was recorded there)
+        check('second tab shows the count without asking Halaxy', badge2 == '8' and [x for x in S['log'][n:] if not x[1].endswith('/invoice/') and '/communication-log/' not in x[1]] == [], (badge2, S['log'][n:]))
 
         # Check again: invoice details come from the cache
         n = len(S['log'])
@@ -390,6 +414,7 @@ async def main():
         rows = await pg.evaluate(ROWS_JS)
         by = {r['who']: r for r in rows}
         check('WP sees it too', bool(rows), rows)
+        check('WP: no Not Billed, Over 6 Months (CH, 21 Dec 2026: live work only)', not await pg.evaluate("!!document.querySelector('[data-upc-list=rtb-old]')"))
         check('last working day: not-due-yet patients stay not due', by.get('Patient E', {}).get('off') and not any('Last working day' in r['why'] for r in rows), by.get('Patient E'))
         check('held and did-not-attend stay greyed; 3rd Party Funded still waits for the end', by.get('Patient C', {}).get('off') and by.get('Patient F', {}).get('off') and by.get('Patient M', {}).get('off') and by.get('Patient L', {}).get('off'), rows)
         check('no page errors (scenario 2)', not errors, errors)

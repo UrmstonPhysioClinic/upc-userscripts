@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts overview (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.0
+// @version      0.2.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts-overview.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts-overview.user.js
@@ -33,13 +33,16 @@
  *  - A live list (core's UPC.live 'ovw'): checked when over 15 minutes old, and again before it's shown when any of
  *    the Accounts lists it sums has been changed (an action on Ready to bill, Remittances, Bank statement, Insurer
  *    payments due or Unpaid self-funded invoices). Reads only.
+ *  - 0.2.1 (CH, 21 Dec 2026): "Over 6 months, to clear up", for the oldInvoices.people setting only (CH by default):
+ *    insurer invoices and funded fees not billed, over 6 months old, with links to Insurer payments due (Unpaid After
+ *    6 Months) and Ready to bill (Not Billed, Over 6 Months). Not part of what is owed: mostly not recoverable.
  */
 (() => {
   'use strict';
   if (window.__hxAccountsOverview) return;
   window.__hxAccountsOverview = true;
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const ROUTE = 'upc-accounts-overview';
   const MENU_CLS = 'upc-ovw-menu';
   const DAY = 864e5;
@@ -49,6 +52,7 @@
   const rule = (k, d) => (window.UPC && UPC.settings && UPC.settings.def(k) ? UPC.settings.get(k) : d);
   const PEOPLE = () => rule('overview.people', ['Carl Healy', 'Wendy Pritchard']);
   const allowed = () => U() && U().user && U().user.is(PEOPLE());
+  const seesOld = () => U() && U().user && U().user.is(rule('oldInvoices.people', ['Carl Healy']));
   const store = { get: (k, d) => U().storage('upc-ovw:').get(k, d), set: (k, v) => U().storage('upc-ovw:').set(k, v) };
   const esc = (s) => U().esc(s);
   const fmt = (c) => U().money.fmt(c);
@@ -102,7 +106,8 @@
     const stepOf = (x) => {
       if (patient(x) && selfFunded(x)) return x.date < sixYears.getTime() ? null : 'self';
       if (patient(x) && issued(x)) return 'excess';
-      if (x.date < sixMonths.getTime()) return null;
+      // Over 6 months old: to clear up, not owed (CH, 21 Dec 2026).
+      if (x.date < sixMonths.getTime()) return patient(x) ? 'oldUnbilled' : insurerOwn(x) ? 'oldInsurer' : null;
       if (patient(x)) return 'unbilled';
       if (!insurerOwn(x)) return null;
       if (!issued(x)) return 'unsent';
@@ -229,6 +234,8 @@
     ['waiting', 'Submitted, under 30 days', null], ['late', 'Submitted, 30 days or more', 'upc-funder-chaser']];
   // Excesses and self-funded fees are separate (CH, 18 Dec 2026: "distinct categories").
   const EXCESS = ['excess', 'Excesses owed', 'upc-remittances'], SELF = ['self', 'Self-funded', 'upc-old-balances'];
+  // Over 6 months old (CH, 21 Dec 2026): to clear up, not owed.
+  const OLD = [['oldInsurer', 'Insurer invoices unpaid', 'upc-funder-chaser'], ['oldUnbilled', 'Funded fees not billed', 'upc-ready-to-bill']];
 
   function render() {
     if (!root) return;
@@ -254,6 +261,12 @@
         row('Received, not yet applied', depRow, '', 'upc-bank-statement') +
         row('Still to come in', { n: null, total: Math.max(0, owed.total - r.dep.total) }, 'upc-ovw-total') +
         '</tbody></table></div></div>';
+      // Over 6 months, to clear up (CH only by default): beside the figures, never part of them.
+      if (seesOld()) {
+        const old = add(OLD);
+        h += '<div class="card" data-upc-ovw-old><div class="card-header"><h2>Over 6 Months, to Clear Up (' + old.n + ', ' + esc(fmt(old.total)) + ')</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0">' + head + '<tbody>' +
+          OLD.map(step).join('') + '</tbody></table></div></div>';
+      }
       // Needs attention: one card per kind, each row the item and where to act on it.
       const base2 = U().base();
       const invLink = (x, hash) => '<a href="' + esc(base2 + '/invoice/' + x.id + (hash || '')) + '" target="_blank" rel="noopener">' + esc(x.number || 'Invoice') + '</a>';
@@ -318,7 +331,7 @@
     '<dt>Self-funded</dt><dd>Self-funded invoices unpaid, under 6 years old: Unpaid Self-Funded Invoices.</dd>',
     '<dt>Received, not yet applied</dt><dd>Insurer payments recorded as deposits from the bank statement, not yet applied to invoices: Bank Statements and Remittances.</dd>',
     '<dt>Still to come in</dt><dd>Owed to the clinic, less what has arrived and isn\'t applied yet. An estimate: those deposits will pay some of what is owed.</dd></dl>',
-    '<p>Each invoice is counted once, at the step it has reached. Amounts are what is still unpaid on each invoice. Not counted: invoices waiting to be written off (funded over 6 months old, self-funded over 6 years old), and other organisations\' invoices such as rent.</p>',
+    '<p>Each invoice is counted once, at the step it has reached. Amounts are what is still unpaid on each invoice. Not counted: insurer invoices and funded fees over 6 months old, self-funded invoices over 6 years old, and other organisations\' invoices such as rent.</p>',
     '<h6>How to Use It</h6>',
     '<p>A step\'s name links to the Accounts page where it is worked on, when you can use that page. The figures are read again when they are over 15 minutes old, and before they are shown when anything is done on the other Accounts pages.</p>',
     '<h6>Related</h6>',
@@ -333,7 +346,7 @@
     root.className = 'upc-native';
     root.setAttribute('data-upc-accounts-overview', '');
     root.addEventListener('click', (e) => { if (e.target.closest('[data-a=refresh]')) run(); });
-    if (U().ui.help) U().ui.help.set('Accounts Overview', HELP);
+    if (U().ui.help) U().ui.help.set('Accounts Overview', HELP + (seesOld() ? '<h6>Over 6 Months, to Clear Up</h6><p>Insurer invoices unpaid and funded fees never billed, over 6 months old: Unpaid After 6 Months on Insurer Payments Due, and Not Billed, Over 6 Months on Ready to Bill, where they can be written off. Shown beside the figures, not in them: mostly not recoverable.</p>' : ''));
     state.unmount = U().ui.mountPage('Accounts Overview', root, MENU_CLS);
     render();
     if (due(store.get('result', null))) run();
