@@ -34,7 +34,7 @@
     {
       "file": "appointment-recorder.user.js",
       "name": "UPC Patients: Appointment recorder (beta)",
-      "version": "0.4.16"
+      "version": "0.4.17"
     },
     {
       "file": "appointment-reminders.user.js",

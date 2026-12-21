@@ -182,9 +182,16 @@ function poll(sid) {
 // Heidi often opens on a new, empty session of its own (after a moment); the test says which.
 const lx = new XMLHttpRequest();
 lx.open('GET', 'https://uk.api.heidihealth.com/api/test/landing');
-lx.onload = () => { plain = /plain/.test(lx.responseText); sheet = /sheet/.test(lx.responseText); newUp = /newupload/.test(lx.responseText); if (/fresh/.test(lx.responseText)) setTimeout(() => { n++; history.replaceState(null, '', '/en/scribe/sessions/1234567890123456789012345' + n); session(); }, 700); };
+lx.onload = () => { plain = /plain/.test(lx.responseText); sheet = /sheet/.test(lx.responseText); newUp = /newupload/.test(lx.responseText);
+  // Not signed in (CH, 21 Dec 2026): Heidi's sign-in screen on its own site; signing in reloads the page.
+  if (/signedout/.test(lx.responseText) && !sessionStorage.getItem('upcIn')) {
+    app.innerHTML = "<h2>Welcome back</h2><input type='email' placeholder='Email'><input type='password'><button id='login'>Log in</button>";
+    app.querySelector('#login').onclick = () => { sessionStorage.setItem('upcIn', '1'); location.reload(); };
+    return;
+  }
+  home();
+  if (/fresh/.test(lx.responseText)) setTimeout(() => { n++; history.replaceState(null, '', '/en/scribe/sessions/1234567890123456789012345' + n); session(); }, 700); };
 lx.send();
-home();
 </script></body></html>"""
 NOTE_IN = '<p><strong><u>Subjective:</u></strong><br>- Knee pain<br>- Better on stairs</p><p><strong>Plan:</strong><br>- Squats</p>'   # single-spaced (CH, 26 Nov 2026), headings bold (2 Dec)
 LIST_PAGE = ("<!doctype html><html><head><title>Patients | Halaxy</title></head><body>" + MENU +
@@ -402,6 +409,13 @@ async def main():
         check('unplugged and plugged back in: Check Again hears it and the pop-up closes', await pg.evaluate("__mic.calls.length") == 3)
 
         # ---- the finish time, worked out (CH's design, 3 Dec 2026): booked 10:00 to 10:45, the next booking at 10:45
+        hc = await pg.evaluate('''async () => { const S = UPC.storage('upc-rec:'), got = [];
+          const h = (e) => got.push(JSON.parse(e.detail).message); document.addEventListener('upc-loader-error', h);
+          S.set('heidi:hc1', { state: 'failed' }); S.set('heidi:hc2', { state: 'done' }); S.set('heidi:hc3', { state: 'failed' });
+          S.set('hcPending', [{ id: 'hc1', message: 'Heidi has changed: one', at: Date.now() - 16 * 60e3 }, { id: 'hc2', message: 'Heidi has changed: two', at: Date.now() - 16 * 60e3 }, { id: 'hc3', message: 'Heidi has changed: three', at: Date.now() - 60e3 }]);
+          await upcAppointmentRecorder.flushReports(); document.removeEventListener('upc-loader-error', h);
+          const left = S.get('hcPending', []).map((x) => x.id); ['hc1', 'hc2', 'hc3'].forEach((k) => S.del('heidi:' + k)); S.del('hcPending'); return [got, left]; }''')
+        check('a failed send reaches the health check only if still failed 15 minutes on (sent again since: dropped; newer: kept)', hc == [['Heidi has changed: one'], ['hc3']], hc)
         fp = await pg.evaluate('''() => { const F = upcAppointmentRecorder.finishPlan, T = (h, m) => Date.UTC(2026, 10, 25, h, m);
           const base = { start: T(10, 0), end: T(10, 45), next: T(10, 45), arrivedAt: null, prevEnd: null, lateMs: 5 * 60e3, giveMs: 5 * 60e3 };
           const hm = (p) => [new Date(p.by).toISOString().slice(11, 16), new Date(p.full).toISOString().slice(11, 16), p.why];
@@ -659,9 +673,22 @@ async def main():
         await until_py(pg, lambda: _true(not any('heidihealth' in x.url and not x.is_closed() for x in ctx.pages)), what='the Heidi window closes after too short')
         check('... and the Heidi window closes 5 seconds later, without Heidi asking whether to leave (CH, 3 Dec 2026: it stayed open)', not leave, leave)
         S['short'] = False
-        S['landing'] = 'fresh'
+        S['landing'] = 'signedout-fresh'   # Heidi not signed in (CH, 21 Dec 2026: the step gave up after 90 seconds as if Heidi were slow)
         await pg.click('.upc-rec-strip [data-a=heidi]')
-        await until(pg, "!!document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-how]')", timeout=60)
+        await until(pg, "!!document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-signin]')", timeout=60)
+        await until_py(pg, lambda: _text_has(pg, rid3, 'Sign in to Heidi'), what='sign in said on the note')
+        hw = [x for x in ctx.pages if 'heidihealth' in x.url and not x.is_closed()][0]
+        si = await hw.evaluate("[!!document.querySelector('[data-upc-heidi-cover]'), !!document.querySelector('[data-upc-heidi-signin]')]")
+        dl = await pg.evaluate("(() => { const d = document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-signin]'); return [d.textContent, [...d.querySelectorAll('button')].map((b) => b.textContent.trim())]; })()")
+        check('Heidi not signed in: "Heidi Not Signed In" in Halaxy with Show Heidi window, "Sign in to Heidi" on the note, and no cover over Heidi\'s sign-in (a line at the top)',
+              si == [False, True] and 'Heidi Not Signed In' in dl[0] and 'Sign in to Heidi in the Heidi window.' in dl[0] and 'Show Heidi window' in dl[1], [si, dl])
+        await idle(pg, 100000)
+        hs = await heidi_state(pg, rid3)
+        check('... it keeps waiting past the 90 seconds it used to give up after', hs and hs.get('state') != 'failed' and 'Sign in to Heidi' in (hs.get('text') or ''), hs)
+        await hw.click('#login')   # signing in reloads Heidi's page, which forgets the recording
+        await until(pg, "!!document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-how]')", timeout=90)
+        check('signed in: the step carries on by itself (offered again to the reloaded window), with no Send to Heidi; the pop-up has gone',
+              await pg.evaluate("!document.querySelector('.upc-dialog[data-upc-dialog=upc-rec-heidi-signin]')"))
         ask = await pg.evaluate("[...document.querySelectorAll('.upc-dialog [data-how]')].map((b) => b.textContent)")
         check('sending again into a note with text asks: Cancel, Add Below, Replace', ask == ['Cancel', 'Add below', 'Replace'], ask)
         await pg.click('.upc-dialog [data-how=end]')

@@ -1,5 +1,12 @@
 # Changelog
 
+## Appointment recorder 0.4.17, 21 Dec 2026 (beta)
+- Heidi not signed in (CH, 21 Dec 2026: Heidi wasn't signed in at Finish; the step waited 90 seconds behind its cover and gave up as if Heidi were slow, and a press of Send to Heidi after signing in was needed).
+  - **Noticed:** Heidi's sign-in screen (an email or password box, a sign-in address, or its sign-in buttons, with no New session), when the Heidi window gets ready at Start as well as at Finish.
+  - **While it shows:** no cover over it, a line at the top of the Heidi window, "Heidi Not Signed In" in the Halaxy tab ("Sign in to Heidi in the Heidi window.", Show Heidi window), and "Sign in to Heidi in the Heidi window" on the note. It waits up to 30 minutes instead of 90 seconds, and Firefox doesn't ask about leaving the page while signing in.
+  - **Signed in:** the step carries on by itself. A Heidi window that reloaded while signing in (and forgot the recording) is offered it again after a minute's silence. The pop-up closes once Heidi is working again.
+- A failed send reaches the health check only if it is still failed 15 minutes later (sent again and worked since: not reported).
+
 ## Authorisations 0.1.3, 21 Dec 2026 (beta)
 - A used-up referral with an appointment booked past it (CH, 21 Dec 2026: further treatment requested): Halaxy shows "<date> referral invalid (5/5 attended)" on its own line, which the health check reported as Halaxy having changed. It is now read: Booked and Left go under that line, with "Referral used up (5 of 5 attended): this appointment isn't covered by it." The policy's own Expiry row is no longer taken for the referral's.
 
