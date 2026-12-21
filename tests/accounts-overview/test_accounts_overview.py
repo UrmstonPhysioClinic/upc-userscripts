@@ -154,7 +154,9 @@ async def main():
             ['Excesses owed', '3 invoices', '£ 100.00'], ['Self-funded', '1 invoice', '£ 40.00']], list(cards))
         check('excesses and self-funded each on their own (CH, 18 Dec 2026); nothing to write off and no rent on the overview',
               list(cards)[0] == 'Summary' and list(cards)[-1] == 'Owed to the Clinic (8, £ 630.00)' and 'Write Off' not in str(list(cards)) and 'Owed by patients' not in str(cards), list(cards))
-        att = {t: [r[0] for r in rs] for t, rs in cards.items() if t not in ('Summary', 'Owed to the Clinic (8, £ 630.00)')}
+        check('over 6 months, to clear up (CH, 21 Dec 2026): beside the figures, not in them, after the summary', list(cards)[1] == 'Over 6 Months, to Clear Up (2, £ 120.00)' and cards[list(cards)[1]] == [
+            ['Insurer invoices unpaid', '1 invoice', '£ 70.00'], ['Funded fees not billed', '1 invoice', '£ 50.00']], list(cards))
+        att = {t: [r[0] for r in rs] for t, rs in cards.items() if t not in ('Summary', 'Owed to the Clinic (8, £ 630.00)', 'Over 6 Months, to Clear Up (2, £ 120.00)')}
         check('needs attention: one card per kind, each item once (CH, 18 Dec 2026)', att == {
             'Due to Bill (1, £ 90.00)': ['Patient Due'], 'Billed, Not Submitted (1, £ 80.00)': ['UPC-03006'], 'Insurer Payment Overdue (1, £ 200.00)': ['UPC-03008'],
             'Remittances to Finish (1, £ 280.00)': ['Bupa ref R1'], 'Bank Statements to Finish (1, £ 120.00)': ['Bupa ref B1'],
@@ -189,6 +191,8 @@ async def main():
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-accounts-overview')
         await until(pg, "!!document.querySelector('[data-upc-accounts-overview] .card')", timeout=30)
         check('Wendy sees it (CH, 18 Dec 2026)', bool(S['reports']))
+        await until(pg, "!document.querySelector('[data-upc-accounts-overview] [data-a=refresh]').disabled", timeout=30)
+        check('Wendy: no Over 6 Months card (CH, 21 Dec 2026: live work only)', not await pg.evaluate("!!document.querySelector('[data-upc-ovw-old]')"))
         await ctx.close()
 
         S.update({'reports': [], 'deps': [], 'invpages': []})

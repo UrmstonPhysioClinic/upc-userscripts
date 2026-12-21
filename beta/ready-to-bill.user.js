@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.22
+// @version      0.5.0
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -44,13 +44,18 @@
  *    Marking a funder invoice Issued is how the clinic records it went to the insurer, so an Active one has
  *    been made but not yet sent (Invoice Funder run part way, or the portal not yet filled). Counted on the
  *    menu with the patients due.
+ *  - 0.5.0, Not Billed, Over 6 Months (CH, 21 Dec 2026: "these need to be their own section, as it is likely these were
+ *    never billed for, and I may just have to write most of it off"): insurer-funded patient invoices with fees not
+ *    billed and older than the window (6 months), newest first, with Write off (confirmed, queued). Only for the
+ *    oldInvoices.people setting (CH by default; not Wendy: "her workflow is standard, live work only"). Counted nowhere.
+ *    The report is now read from 1 Jan 2000 (one report shared by every page). Kept on this PC only (key 'old').
  */
 (() => {
   'use strict';
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.4.22';
+  const VERSION = '0.5.0';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -92,6 +97,7 @@
   // Who's signed in: the core library's check (Halaxy can fill the name in late, so it keeps looking for 20 seconds).
   const userName = () => U().user.name(ALLOWED());
   const allowed = () => !!U() && U().user.is(ALLOWED());
+  const seesOld = () => !!U() && U().user.is(rule('oldInvoices.people', ['Carl Healy']));
 
   // ------------------------------------------------------------------ the check
 
@@ -159,9 +165,22 @@
     const now = Date.now(), day0 = today();
     const cutoff = addMonths(day0, -WINDOW_MONTHS());
     say('Reading Halaxy\'s Unpaid Invoices report...');
-    const lines = await U().reports.unpaidLines(label(cutoff));
+    const lines = await U().reports.unpaidLines('01-Jan-2000');   // the whole report, shared by every page; older fees are for Not Billed, Over 6 Months
     say('Reading which invoices are already billed...');
     const pending = await U().reports.pendingInvoiceIds();
+
+    // Not billed and older than the window (CH, 21 Dec 2026): to clear up, one row per invoice.
+    const old = new Map();
+    lines.forEach((l) => {
+      if (!l.invoiceId || !insurer(l.funder) || payerIsFunder(l.payer, l.funder)) return;
+      if (/issued/i.test(l.invoiceStatus) || pending.has(String(l.invoiceId))) return;
+      const when = U().parseDay(l.date);
+      if (when === null || when >= cutoff) return;
+      let inv = old.get(l.invoiceId);
+      if (!inv) { inv = { id: String(l.invoiceId), number: l.invoice, when, payer: l.payer, funder: l.funder, balance: l.balance, amount: 0 }; old.set(l.invoiceId, inv); }
+      inv.amount += l.amount || 0;
+    });
+    const oldRows = [...old.values()].map((i) => Object.assign(i, { owed: i.balance === null ? i.amount : i.balance })).filter((i) => i.owed > 0).sort((a, b) => b.when - a.when);
 
     // Unbilled insurer fees on patients' invoices.
     const invoices = new Map();
@@ -290,6 +309,7 @@
     };
     store.set('result', result);
     pushShared(result);
+    store.set('old', { at: result.at, started: now, by: VERSION, rows: oldRows });   // this PC only: too big for the shared note
     return result;
   }
 
@@ -349,7 +369,8 @@
     .upc-rtb .card-header h2 { margin: 0; }
     .upc-rtb ul.upc-rtb-why { margin: 0; padding-left: 16px; }
     .upc-rtb .upc-rtb-invs a { margin-right: 8px; white-space: nowrap; }
-    .upc-rtb td.upc-rtb-date { white-space: nowrap; }
+    .upc-rtb td.upc-rtb-date, .upc-rtb td.upc-rtb-act { white-space: nowrap; }
+    .upc-rtb td.upc-rtb-act .btn { margin: 0; }
     .upc-rtb .upc-rtb-fee { margin-top: 8px; }
     .upc-rtb .upc-rtb-fee .btn { margin: 4px 0 0; }
   `;
@@ -457,6 +478,58 @@
   }
   window.addEventListener('beforeunload', (e) => { if (jobBusy !== null || jobs.length) { e.preventDefault(); e.returnValue = ''; } });
 
+  // Write off (Not Billed, Over 6 Months): sets the whole invoice's status to Write-off.
+  const offs = new Map();   // invoice id -> { ok, error }
+  const oldShown = () => { const o = store.get('old', null); return seesOld() && o && live().shown(o) ? o : null; };
+  function confirmOff(xs) {
+    return new Promise((resolve) => {
+      let answered = false;
+      const done = (v) => { if (!answered) { answered = true; resolve(v); } };
+      const dlg = U().ui.dialog({ title: 'Write off?', small: true, onClose: () => done(false) });
+      dlg.root.setAttribute('data-upc-rtb-confirm', '');
+      const total = xs.reduce((t, x) => t + x.owed, 0);
+      dlg.body.innerHTML = (xs.length === 1
+        ? '<p>Write off ' + esc(xs[0].number) + ' (' + esc(xs[0].payer) + ', ' + esc(xs[0].funder) + ', ' + esc(label(xs[0].when)) + ', ' + fmt(xs[0].owed) + ')? Its status is set to Write-off.</p>'
+        : '<p>Write off ' + xs.length + ' invoices, ' + fmt(total) + ' in all? Their status is set to Write-off.</p><p class="text-muted">' +
+          esc(xs.slice(0, 10).map((x) => x.number).join(', ') + (xs.length > 10 ? ' and ' + (xs.length - 10) + ' more' : '')) + '</p>') +
+        '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-a="no">Cancel</button><button type="button" class="btn btn-primary" data-a="yes">' + (xs.length === 1 ? 'Write off' : 'Write off ' + xs.length) + '</button></div>';
+      dlg.body.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-a]');
+        if (!a) return;
+        done(a.dataset.a === 'yes');
+        dlg.close();
+      });
+    });
+  }
+  async function writeOff(ids) {
+    const o = oldShown();
+    const xs = (o ? o.rows : []).filter((x) => ids.includes(String(x.id)) && !queuedOf('off' + x.id) && !(offs.get(x.id) || {}).ok);
+    if (!xs.length || !(await confirmOff(xs))) return;
+    U().ui.list.unpick('rtb-old', xs.map((x) => String(x.id)));
+    xs.forEach((x) => enqueue('off' + x.id, async () => {
+      try { await U().invoice.setStatus(x.id, 'write-off'); offs.set(x.id, { ok: true }); live().done([x.id]); U().live.touch(['ovw']); }
+      catch (e) { offs.set(x.id, { ok: false, error: e.message || String(e) }); tellHealthCheck(e); }
+    }));
+  }
+  function oldCard(o) {
+    const base = U().base(), P = U().ui.page, gone = live().doneOf(o);
+    const isOff = (x) => (offs.get(x.id) || {}).ok || gone[x.id];
+    const ids = U().ui.list.picked('rtb-old'), ticked = o.rows.filter((x) => ids.includes(String(x.id)));
+    const bulk = ticked.length ? '<span data-upc-bulk-for="rtb-old"><span class="text-muted">' + ticked.length + ' ticked, ' + esc(fmt(ticked.reduce((t, x) => t + x.owed, 0))) + '</span>' +
+      '<button type="button" class="btn btn-primary" data-a="bulk-off">Write off ' + ticked.length + '</button></span>' : '';
+    const rows = o.rows.map((x) => {
+      const q = queuedOf('off' + x.id), f = offs.get(x.id);
+      const act = q === 'busy' ? U().ui.run.inline('') : q === 'queued' ? P.pill('Queued', 'wait') : isOff(x) ? P.pill('Written off')
+        : (f ? P.pill('Not changed', 'err') + ' ' : '') + '<button type="button" class="btn btn-outline-primary-light" data-a="off" data-id="' + esc(x.id) + '">Write off</button>';
+      return '<tr data-upc-id="' + esc(x.id) + '"' + (q || isOff(x) ? ' data-upc-nopick' : '') + '><td><a href="' + esc(base + '/invoice/' + x.id) + '" target="_blank" rel="noopener">' + esc(x.number) + '</a></td>' +
+        '<td class="upc-rtb-date">' + esc(label(x.when)) + '</td><td>' + esc(x.payer) + '</td><td>' + esc(x.funder) + '</td><td class="number">' + fmt(x.owed) + '</td><td class="upc-rtb-act">' + act +
+        (f && !f.ok ? '<div class="upc-err">' + esc(f.error) + '</div>' : '') + '</td></tr>';
+    }).join('');
+    const left = o.rows.filter((x) => !isOff(x)).reduce((t, x) => t + x.owed, 0);
+    return P.card('Not Billed, Over ' + WINDOW_MONTHS() + ' Months', o.rows.length, o.rows.length ? fmt(left) : '', bulk +
+      '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="rtb-old" data-upc-pick><thead><tr><th>Invoice</th><th>Invoice Date</th><th>Patient</th><th>Funder</th><th class="number">Not Billed</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>');
+  }
+
   async function zero(lineId, invoiceId) {
     const d = details.get(invoiceId);
     const f = d && d.fees && d.fees.find((x) => String(x.lineId) === String(lineId));
@@ -478,7 +551,9 @@
     if (!root) return;
     const kept = store.get('result', null), r = live().shown(kept);
     const head = (withAction) => '<thead><tr><th>Patient</th><th>Funder</th><th class="number">Unbilled</th><th>Oldest Fee</th><th>Status</th><th>Invoices</th>' + (withAction ? '<th></th>' : '') + '</tr></thead>';
-    const bq = U().ui.batch('ready-to-bill', 'Setting fees to £ 0.00', 'set to £ 0.00', jobs.length + (jobBusy !== null ? 1 : 0), [...zeroed.values()].filter((z) => !z.ok).length);
+    const offJobs = jobs.some((j) => String(j.id).startsWith('off')) || String(jobBusy).startsWith('off');
+    const bq = offJobs ? U().ui.batch('ready-to-bill-off', 'Writing off', 'written off', jobs.length + (jobBusy !== null ? 1 : 0), [...offs.values()].filter((z) => !z.ok).length)
+      : U().ui.batch('ready-to-bill', 'Setting fees to £ 0.00', 'set to £ 0.00', jobs.length + (jobBusy !== null ? 1 : 0), [...zeroed.values()].filter((z) => !z.ok).length);
     let h = '<div class="upc-rtb">' + U().ui.page.bar('Ready to bill', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || ((state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : '')));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     if (r) {
@@ -501,11 +576,13 @@
         h += '<div class="card"><div class="card-header"><h2>Not Due Yet (' + rest.length + ', ' + sum(rest) + ')</h2></div><div class="card-body p-0">' +
           '<table class="table table-striped table-bordered w-100 m-0">' + head(false) + '<tbody>' + rest.map((x) => rowHtml(x, false)).join('') + '</tbody></table></div></div>';
       }
+      const o = oldShown();
+      if (o) h += oldCard(o);
       h += '<p class="text-muted">Insurer fees from the last ' + WINDOW_MONTHS() + ' months not yet billed, and insurer invoices not marked Issued.</p>';
     }
     h += '</div>';
     root.innerHTML = h;
-    U().ui.list.enhance(root, { auto: true });
+    U().ui.list.enhance(root, { auto: true, onPick: render });
   }
 
   async function run() {
@@ -522,7 +599,7 @@
         render();
         const t0 = Date.now();
         while (locked() && Date.now() - t0 < 5 * 60e3) await U().sleep(1000);
-        if (!store.get('result', null) || Date.now() - store.get('result', null).at > PAGE_FRESH) await checkLocked((t) => { state.status = t; render(); });
+        if (!store.get('result', null) || Date.now() - store.get('result', null).at > PAGE_FRESH || (seesOld() && live().due(store.get('old', null)))) await checkLocked((t) => { state.status = t; render(); });
       } else {
         await checkLocked((t) => { state.status = t; render(); });
       }
@@ -548,6 +625,9 @@
       if (e.target.closest('[data-a=refresh]')) run();
       const z = e.target.closest('[data-zero]');
       if (z) zero(z.dataset.zero, z.dataset.inv);
+      const o = e.target.closest('[data-a=off]');
+      if (o) writeOff([o.dataset.id]);
+      if (e.target.closest('[data-a=bulk-off]')) writeOff(U().ui.list.picked('rtb-old'));
     });
     // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
     if (U().ui.help) U().ui.help.set('Ready to bill', [
@@ -556,7 +636,9 @@
       "<h6>The Cards</h6>",
       "<dl><dt>Due to Bill</dt><dd>Patients to bill now, with the reason: the authorisation is used up, there has been no visit for a while with nothing booked, the oldest unbilled fee is old enough, or the excess timing says so. The thresholds are in Clinic settings &gt; Ready to bill.</dd>",
       "<dt>Billed, Not Submitted</dt><dd>Insurer invoices that are made but still Active, so not yet marked Issued: submit them on the insurer's portal.</dd>",
-      "<dt>Not Due Yet</dt><dd>Unbilled fees that can wait, with why.</dd></dl>",
+      "<dt>Not Due Yet</dt><dd>Unbilled fees that can wait, with why.</dd>",
+      ...(seesOld() ? ["<dt>Not Billed, Over 6 Months</dt><dd>Insurer-funded invoices whose fees were never billed and are now too old for this list, newest first, to clear up: bill them by hand if the insurer still accepts them, or press <b>Write off</b> (after confirming, the invoice's status is set to Write-off). Tick several to write them off together. Not counted on the menu, To do or the Accounts overview.</dd>"] : []),
+      "</dl>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Invoice Funder</b> on a row opens the patient's invoice to bill it: the clinic's Invoice Funder merges the fees and bills the insurer in one go. On a Bupa or AXA invoice, Portal fill then fills the claim on the insurer's portal for you to check and submit.</li>",
       "<li>A cancelled or did-not-attend fee that shouldn't be billed can be set to £ 0.00 from its row, after confirming.</li>",
@@ -571,13 +653,14 @@
     pullShared(0).then(() => {
       render(); paintBadge();
       const r2 = store.get('result', null);
-      if (live().due(r2) || r2.by !== VERSION) run();
+      if (live().due(r2) || r2.by !== VERSION || (seesOld() && live().due(store.get('old', null)))) run();
       else loadDetails();
     });
     state.stopWatch = live().watch(() => {
       if (!root) return;
       if (!state.running) render();
-      if (!state.running && document.visibilityState === 'visible' && live().due(store.get('result', null))) pullShared(0).then(() => { if (root && live().due(store.get('result', null))) run(); else render(); });
+      const due = () => live().due(store.get('result', null)) || (seesOld() && live().due(store.get('old', null)));
+      if (!state.running && document.visibilityState === 'visible' && due()) pullShared(0).then(() => { if (root && due()) run(); else render(); });
     });
   }
   function unmount() {
