@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Authorisations (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.2
+// @version      0.1.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/authorisations.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/authorisations.user.js
@@ -24,6 +24,9 @@
  *    than the pop-up's attended list it is the right one), or the attended list if that is ever higher.
  *    Left = y - x - booked.
  *  - Warnings: a session beyond the authorisation; an appointment after the referral's expiry.
+ *  - A used-up referral with an appointment booked past it (CH, 21 Dec 2026: further treatment requested, the new
+ *    authorisation due before the appointment): Halaxy shows "<date> referral invalid (5/5 attended)" on its own line;
+ *    the rows go under it and a warning says the appointment isn't covered.
  *  - No requests: everything is in the sidebar Halaxy has drawn.
  */
 (() => {
@@ -31,7 +34,7 @@
   if (window.__hxAuthorisations) return;
   window.__hxAuthorisations = true;
 
-  const VERSION = '0.1.2';
+  const VERSION = '0.1.3';
   const FILE = 'authorisations.user.js';
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,8 +81,12 @@
     const claim = panel.querySelector('#card-invoice-parts-claim-view');
     const span = claim && claim.querySelector('[data-referral]');
     if (!span) return null;
-    const count = /\((\d+)\s*\/\s*(\d+)\s+appointments?\s+attended\)/i.exec(clean(span.textContent));
+    // "(2 / 5 appointments attended)", or, once the referral is used up and an appointment is booked past it, a line of
+    // its own: "06-Oct-2026 referral invalid (5/5 attended)" with Add referral (CH, 21 Dec 2026).
+    const count = /\((\d+)\s*\/\s*(\d+)\s+(?:appointments?\s+)?attended\)/i.exec(clean(span.textContent));
     if (!count) { tellHealthCheck('Halaxy\'s referral count in the appointment sidebar has changed (no "x / y appointments attended").'); return null; }
+    const line = span.closest('.viewRow') || span.parentElement;
+    const invalid = /referral invalid/i.test(clean((line || span).textContent));
     const limit = +count[2];
     const rec = readRecord(span);
     if (!rec.ok && span.getAttribute('data-content')) tellHealthCheck('Halaxy\'s Appointment Record pop-up has changed (no "N x Attended" groups).');
@@ -93,12 +100,14 @@
     let n = 0, day = null;
     const ai = attended.findIndex((x) => x.id === id), bi = booked.findIndex((x) => x.id === id);
     if (ai >= 0) { n = prior + ai + 1; day = attended[ai].day; } else if (bi >= 0) { n = used + bi + 1; day = booked[bi].day; }
-    const expiryRow = [...claim.querySelectorAll('.viewRow')].find((r) => /^expiry$/i.test(clean((r.querySelector('.label') || {}).textContent)));
+    // The referral's own Expiry row is the one holding its count; another Expiry row (the policy's) isn't its expiry.
+    const expiryRow = [...claim.querySelectorAll('.viewRow')].find((r) => r.contains(span) && /^expiry$/i.test(clean((r.querySelector('.label') || {}).textContent)));
     const expiry = expiryRow ? parseDay((expiryRow.querySelector('.data') || {}).textContent) : null;
     const warn = [];
+    if (invalid && !n) warn.push('Referral used up (' + used + ' of ' + limit + ' attended): this appointment isn\'t covered by it.');
     if (n > limit) warn.push('Session ' + n + ' of ' + limit + ' authorised: beyond the authorisation.');
     if (day !== null && expiry !== null && day > expiry) warn.push('After the referral expires on ' + clean(((expiryRow.querySelector('.data') || {}).textContent || '').match(/\d{1,2}-[A-Za-z]{3}-\d{4}/)[0]) + '.');
-    return { claim, expiryRow, id, n, limit, used, booked: booked.length, left: Math.max(0, limit - used - booked.length), over: used + booked.length - limit, warn };
+    return { claim, expiryRow, anchor: expiryRow || line, id, n, limit, used, booked: booked.length, left: Math.max(0, limit - used - booked.length), over: used + booked.length - limit, warn };
   }
 
   function draw() {
@@ -109,13 +118,13 @@
     const key = r ? [r.id, r.n, r.used, r.limit, r.booked, r.warn.join('|')].join(':') : '';
     if (have && have.getAttribute('data-upc-auth') === key) return;
     panel.querySelectorAll('[data-upc-auth], .upc-auth-warn').forEach((x) => x.remove());
-    if (!r || !r.expiryRow) return;
+    if (!r || !r.anchor) return;
     const row = (label, value) => '<div class="viewRow upc-auth" data-upc-auth="' + esc(key) + '"><span class="label">' + esc(label) + '</span> <span class="data">' + esc(value) + '</span></div>';
     let h = '';
     if (r.n) h += row('This appointment', 'Session ' + r.n + ' of ' + r.limit);
     h += row('Booked', String(r.booked));
     h += row('Left', String(r.left));
-    r.expiryRow.insertAdjacentHTML('afterend', h);
+    r.anchor.insertAdjacentHTML('afterend', h);
     const more = r.over > 0 && !r.warn.length ? ['Booked ' + plural(r.over, 'session') + ' beyond the authorisation.'] : [];
     r.warn.concat(more).forEach((w) => {
       r.claim.insertAdjacentHTML('beforeend', '<div class="alert alert-warning upc-warn upc-auth-warn mt-2 mb-0">' + esc(w) + '</div>');

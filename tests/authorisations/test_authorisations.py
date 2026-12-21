@@ -37,9 +37,18 @@ def record(attended, booked):
     return "<div class='popover popover-light bs-popover-bottom'><div class='arrow'></div><div class='popover-body'><div class='referral-details-popover'>%s</div></div></div>" % body
 
 
-def sidebar(appt, used, limit, expiry, attended, booked, claim=True):
+def sidebar(appt, used, limit, expiry, attended, booked, claim=True, invalid=False):
     claim_html = ''
-    if claim:
+    if claim and invalid:
+        # A used-up referral with an appointment booked past it (seen live, 21 Dec 2026): the policy's Expiry row, and the
+        # referral on its own line in red, "<date> referral invalid (5/5 attended)", with Add referral
+        claim_html = ("<div class='border-bottom-medium pb-3'><div class='control-group full-width border-bottom-0'><div id='card-invoice-parts-claim-view' class='secondary px-3'>"
+                      "<h3 class='pl-0'>Bupa Claim</h3><div class='viewData'>"
+                      "<div class='viewRow'><span class='label'>Authorisation Number</span> <span class='data'>AUTH1</span></div>"
+                      "<div class='viewRow'><span class='label'>Expiry</span> <span class='data'>27-Sep-2027</span></div>"
+                      "<div class='viewRow text-danger'><span class='data'>06-Oct-2026 referral invalid <span data-container='body' data-title='Appointment Record' data-referral='77' data-content=\"%s\">(%d/%d attended)</span></span> <a class='btn btn-outline-primary'>Add referral</a></div>"
+                      "</div></div></div></div>") % (html.escape(record(attended, booked), quote=True), used, limit)
+    elif claim:
         claim_html = ("<div class='border-bottom-medium pb-3'><div class='control-group full-width border-bottom-0'><div id='card-invoice-parts-claim-view' class='secondary px-3'>"
                       "<h3 class='pl-0'>Bupa Claim</h3><div class='viewData'>"
                       "<div class='viewRow'><span class='label'>Authorisation Number</span> <span class='data'>AUTH1</span></div>"
@@ -54,7 +63,7 @@ def sidebar(appt, used, limit, expiry, attended, booked, claim=True):
 SECTION = """(() => {
   const c = document.querySelector('#card-invoice-parts-claim-view');
   if (!c) return null;
-  return { rows: [...c.querySelectorAll('.viewRow')].map((r) => [r.querySelector('.label').textContent, r.querySelector('.data').textContent.replace(/\\s+/g, ' ').trim()]),
+  return { rows: [...c.querySelectorAll('.viewRow')].map((r) => [(r.querySelector('.label') || { textContent: '' }).textContent, r.querySelector('.data').textContent.replace(/\\s+/g, ' ').trim()]),
     warn: [...c.querySelectorAll('.alert')].map((a) => a.textContent) };
 })()"""
 
@@ -73,6 +82,7 @@ async def main():
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
         await pg.goto('https://eu.halaxy.com/a/pr/555/calendar')
+        await pg.evaluate("window.__authErrs = []; document.addEventListener('upc-loader-error', (e) => window.__authErrs.push(e.detail))")
         await pg.wait_for_function('!!window.upcAuthorisations')
 
         async def show(*a, **k):
@@ -99,6 +109,11 @@ async def main():
         check('an earlier appointment on the same referral says another booking is beyond it', s and s['warn'] == ['Booked 1 session beyond the authorisation.'], s)
         s = await show(803, 2, 5, '01-Dec-2026', att, [(803, '10-Dec-2026')])
         check('after the referral\'s expiry: warned', s and s['warn'] == ['After the referral expires on 01-Dec-2026.'], s)
+        five = [(810 + i, '0%d-Nov-2026' % (i + 1)) for i in range(5)]
+        s = await show(820, 5, 5, '', five, [], invalid=True)
+        check('referral used up, appointment booked past it: no health check error, rows under the referral line, warned (CH, 21 Dec 2026)',
+              s and ['Booked', '0'] in s['rows'] and ['Left', '0'] in s['rows'] and s['warn'] == ['Referral used up (5 of 5 attended): this appointment isn\'t covered by it.']
+              and not await pg.evaluate("window.__authErrs.length"), s)
         s = await show(950, 0, 0, '', [], [], claim=False)
         check('no claim section: nothing added', s is None and not await pg.evaluate("!!document.querySelector('[data-upc-auth]')"), s)
         await show(802, 2, 5, '01-Mar-2027', att, [(803, '10-Dec-2026')])
