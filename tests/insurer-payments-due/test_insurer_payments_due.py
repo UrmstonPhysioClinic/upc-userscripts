@@ -4,7 +4,9 @@ columns confirmed live 10 Nov 2026). Invented invoices only.
 
 Checks: insurer invoices marked Issued and unpaid 30+ days are listed, oldest first, part-paid with what's left;
 newer ones, patients' own invoices and self-funded are left out; Active ones after 30 days are greyed and not
-counted; the menu count; CH only; a changed report is an error passed to the health check.
+counted; the menu count; CH only; a changed report is an error passed to the health check. Insurer invoices over 6
+months old (CH, 21 Dec 2026) are in Unpaid After 6 Months, newest first, not counted, with Write off (asks first,
+queued, sets the status to Write-off).
 
 Run:  python3 tests/insurer-payments-due/test_insurer_payments_due.py
 """
@@ -42,6 +44,10 @@ def invoices():
         (805, 'Patient X', 'Bupa', -60, 'Active', [4000], 4000),            # the patient's own invoice: left out
         (806, 'Patient Y', 'Self-Funded', -90, 'Issued', [5000], 5000),     # self-funded: left out
         (807, 'WPA', 'WPA', -30, 'Issued', [3500], 3500),                   # exactly 30 days: overdue
+        (808, 'Bupa', 'Bupa', -200, 'Issued', [4000], 4000),                # over 6 months: Unpaid After 6 Months
+        (809, 'AXA Health', 'AXA Health', -400, 'Active', [4500], 4500),    # over 6 months, never Issued: also there
+        (810, 'Aviva', 'Aviva', -3000, 'Issued', [6000], 6000),             # 2018: also there
+        (811, 'Patient Z', 'Bupa', -500, 'Active', [4000], 4000),           # the patient's own invoice: left out
     ]
 
 
@@ -71,10 +77,26 @@ def page_html(user):
             "<script>setTimeout(function () { window.HkUser = { linkPrG: 11, pracID: 11, pracName: %s }; }, S.get('lateUser', 0));</script></body></html>").replace("S.get('lateUser', 0)", str(S.get('lateUser', 0))) % json.dumps(user)
 
 
+def settings(iid):
+    st = S.setdefault('status', {}).get(iid, '')
+    opts = ''.join("<option value='%s'%s>%s</option>" % (v, ' selected' if v == st else '', n) for v, n in [('', 'Active'), ('issued', 'Issued'), ('deleted', 'Deleted'), ('write-off', 'Write-off')])
+    return ("<form id='frmInvoiceType'><input name='form[prefix]' value='UPC-'><input name='form[number]' value='%d'><select name='form[status]'>%s</select>"
+            "<input name='form[displayDate]' value='03-Mar-2019'><input type='hidden' name='form[_token]' value='T'></form>") % (iid, opts)
+
+
 async def halaxy(route):
     req = route.request
     p = urllib.parse.urlparse(req.url).path
     S['log'].append((req.method, p))
+    m = re.search(r'/invoice/options/(\d+)$', p)
+    if m:
+        iid = int(m.group(1))
+        if req.method == 'GET':
+            return await route.fulfill(body=json.dumps({'status': 'FORM', 'title': 'Invoice Settings', 'message': settings(iid)}), content_type='application/json')
+        f = dict(urllib.parse.parse_qsl(req.post_data or '', keep_blank_values=True))
+        S.setdefault('posts', []).append((iid, f))
+        S.setdefault('status', {})[iid] = f.get('form[status]', '')
+        return await route.fulfill(body=json.dumps({'status': 'REFRESH'}), content_type='application/json')
     if p.endswith('/report/finance/0'):
         S['reportStart'] = urllib.parse.parse_qs(urllib.parse.urlparse(req.url).query).get('start')
         return await route.fulfill(body=report_html(), content_type='text/html')
@@ -99,9 +121,10 @@ async def halaxy(route):
     await route.fulfill(status=404, body='not mocked')
 
 
-async def context(browser):
+async def context(browser, later=0):
     ctx = await browser.new_context(viewport={'width': 1400, 'height': 900}, timezone_id='Europe/London')
-    await ctx.clock.install(time='2026-11-11T12:00:00Z')
+    # later: minutes after the first PC's start, so this PC's clock is past what the first one recorded
+    await ctx.clock.install(time=(datetime.datetime(2026, 11, 11, 12, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=later)).isoformat())
     await ctx.route('https://eu.halaxy.com/**', halaxy)
     await ctx.add_init_script(CORE)
     await ctx.add_init_script("document.addEventListener('DOMContentLoaded', function () {\n" + FC + "\n});")
@@ -110,7 +133,7 @@ async def context(browser):
 
 
 ROWS = """[...document.querySelectorAll('[data-upc-funder-chaser] tbody tr')].map((tr) => ({ off: tr.closest('.card') !== document.querySelector('[data-upc-funder-chaser] .card'),
-  cells: [...tr.cells].map((c) => c.textContent.trim()), link: tr.cells[1].querySelector('a').getAttribute('href') }))"""
+  card: tr.closest('.card').querySelector('h2').textContent, cells: [...tr.cells].filter((c) => !c.classList.contains('upc-pick')).map((c) => c.textContent.trim()), link: tr.querySelector('a').getAttribute('href') }))"""
 
 
 async def main():
@@ -130,14 +153,19 @@ async def main():
         r802 = next((r for r in rows if r['cells'][1] == 'UPC-0802'), {'cells': []})
         check('part-paid: amount and what\'s still to pay', r802['cells'][2:] == ['11-Oct-2026', '31', '2', '£ 90.00', '£ 40.00'], r802)
         check('linked to the invoice', rows[0]['link'] == '/a/pr/555/invoice/801', rows[0])
-        off = [r['cells'][1] for r in rows if r['off']]
+        off = [r['cells'][1] for r in rows if r['card'].startswith('Not Marked Issued')]
         check('Active after 30 days: listed separately', off == ['UPC-0804'], rows)
+        old = [r for r in rows if r['card'].startswith('Unpaid After 6 Months')]
+        check('over 6 months, Issued or Active: Unpaid After 6 Months, newest first, with Write off',
+              [r['cells'][1] for r in old] == ['UPC-0808', 'UPC-0809', 'UPC-0810'] and old[0]['card'] == 'Unpaid After 6 Months (3, £ 145.00)'
+              and old[1]['cells'][3] == 'Active' and old[0]['cells'][5] == 'Write off', old)
+        check('over 6 months: not in the 30-day cards; the patient\'s own invoice left out', not any(r['cells'][1] in ('UPC-0808', 'UPC-0809', 'UPC-0810', 'UPC-0811') for r in rows if not r['card'].startswith('Unpaid After 6')) and 'UPC-0811' not in str(rows), rows)
         check('left out: under 30 days, the patient\'s own invoice, self-funded', not any(x in due + off for x in ['UPC-0803', 'UPC-0805', 'UPC-0806']), rows)
         head = await pg.evaluate("document.querySelector('[data-upc-funder-chaser] .card-header h2').textContent")
-        check('heading with count and total still to pay', head == 'Unpaid after 30 days (3, £ 155.00)', head)
-        check('one report request, reading back 18 months', len([x for x in S['log'] if x[1].endswith('/report/finance/0')]) == 1 and S.get('reportStart') == ['11-May-2025'], (S['log'], S.get('reportStart')))
+        check('heading with count and total still to pay', head == 'Unpaid After 30 Days (3, £ 155.00)', head)
+        check('one report request, from 2000', len([x for x in S['log'] if x[1].endswith('/report/finance/0')]) == 1 and S.get('reportStart') == ['01-Jan-2000'], (S['log'], S.get('reportStart')))
         badge = await pg.evaluate("(document.querySelector('a.upc-fc-menu .upc-fc-badge') || {}).textContent")
-        check('menu item under Finances with the count (Issued only)', badge == '3', badge)
+        check('menu item under Finances with the count (Issued, under 6 months)', badge == '3', badge)
         native = await pg.evaluate("document.querySelector('[data-upc-funder-chaser]').classList.contains('upc-native') && !!document.querySelector('[data-upc-funder-chaser] table.table.table-bordered')")
         check('native look', native)
         # Timings (CH, 19 Dec 2026): the page's check is timed on this PC, with its requests
@@ -152,24 +180,44 @@ async def main():
         await pg.evaluate("UPC.reports.unpaidLines('01-Jan-2026')")
         check('after a change to what is owed, the report is read again', len([x for x in S['log'][n:] if x[1].endswith('/report/finance/0')]) >= 1, S['log'][n:])
         await pg.wait_for_function("!document.querySelector('[data-upc-funder-chaser] [data-a=refresh]').disabled", timeout=30000)
+        # Write off (CH, 21 Dec 2026): asks first, then queued, one at a time
+        await pg.click("[data-a=off][data-id='808']")
+        await pg.wait_for_selector('[data-upc-fc-confirm]')
+        conf = await pg.evaluate("document.querySelector('[data-upc-fc-confirm]').innerText")
+        check('Write off asks first: invoice, insurer, date, amount', 'Write off UPC-0808 (Bupa, ' in conf and '£ 40.00)?' in conf and not S.get('posts'), conf)
+        await pg.click('[data-upc-fc-confirm] [data-c=yes]')
+        await pg.check("[data-upc-list=old] tr[data-upc-id='809'] input[data-upc-tick]")
+        await pg.check("[data-upc-list=old] tr[data-upc-id='810'] input[data-upc-tick]")
+        await pg.click('[data-upc-funder-chaser] [data-a=bulk]')
+        await pg.wait_for_selector('[data-upc-fc-confirm]')
+        conf = await pg.evaluate("document.querySelector('[data-upc-fc-confirm]').innerText")
+        check('ticked rows: asked once, with the total', 'Write off 2 insurer invoices, £ 105.00 in all?' in conf, conf)
+        await pg.click('[data-upc-fc-confirm] [data-c=yes]')
+        await pg.wait_for_function("document.querySelectorAll('[data-upc-list=old] .upc-pill.upc-pill-ok').length === 3", timeout=30000)
+        check('written off one at a time, status Write-off', [x[0] for x in S.get('posts', [])] == [808, 809, 810] and all(x[1].get('form[status]') == 'write-off' for x in S['posts']), S.get('posts'))
+        head6 = await pg.evaluate("[...document.querySelectorAll('[data-upc-funder-chaser] .card h2')].map((h) => h.textContent).find((t) => t.startsWith('Unpaid After 6'))")
+        check('the heading total leaves out what was written off', head6 == 'Unpaid After 6 Months (3, £ 0.00)', head6)
         check('no page errors', not errors, errors)
         for _ in range(40):
             if any('UPC shared list: Insurer payments due' in n['html'] for n in S.get('notes', [])):
                 break
             await pg.wait_for_timeout(250)
         listed = [html.unescape(re.sub(r'<[^>]+>', '\n', n['html'])) for n in S.get('notes', []) if 'UPC shared list: Insurer payments due' in n['html']]
-        check('the list shared with every PC (a note on UPC scripts (settings))', len(listed) == 1 and 'UPC-0801' in listed[0] and '"data' not in listed[0][:40], listed)
+        check('the list shared with every PC (a note on UPC scripts (settings)), without the 6-month invoices', listed and 'UPC-0801' in listed[-1] and '"data' not in listed[-1][:40] and 'UPC-0808' not in listed[-1], listed)
         await ctx.close()
 
         # Another PC (its own storage): the list from the note, without reading the report again
         S['log'] = []
-        ctx = await context(browser)
+        ctx = await context(browser, later=5)
         pg = await ctx.new_page()
         await pg.goto('https://eu.halaxy.com/a/pr/555/invoice/#upc-funder-chaser')
         await pg.wait_for_function("document.querySelectorAll('[data-upc-funder-chaser] tbody tr').length >= 3", timeout=30000)
         await pg.wait_for_timeout(1500)
         due2 = [r['cells'][1] for r in await pg.evaluate(ROWS) if not r['off']]
-        check('another PC: the same list straight away, the report not read again', due2 == ['UPC-0801', 'UPC-0802', 'UPC-0807'] and not [x for x in S['log'] if x[1].endswith('/report/finance/0')], (due2, S['log']))
+        check('another PC: the same list straight away, from the shared note', due2 == ['UPC-0801', 'UPC-0802', 'UPC-0807'], (due2, S['log']))
+        # Unpaid After 6 Months isn't in the shared note (too big for it): this PC works it out itself
+        await pg.wait_for_function("[...document.querySelectorAll('[data-upc-funder-chaser] .card h2')].some((h) => h.textContent.startsWith('Unpaid After 6 Months'))", timeout=30000)
+        check('another PC: Unpaid After 6 Months worked out here', len([x for x in S['log'] if x[1].endswith('/report/finance/0')]) == 1, S['log'])
         await ctx.close()
         S['notes'] = []
 
