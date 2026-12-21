@@ -49,7 +49,7 @@
     {
       "file": "authorisations.user.js",
       "name": "UPC Billing: Authorisations (beta)",
-      "version": "0.1.2"
+      "version": "0.1.3"
     },
     {
       "file": "bank-statement.user.js",

@@ -1,5 +1,8 @@
 # Changelog
 
+## Authorisations 0.1.3, 21 Dec 2026 (beta)
+- A used-up referral with an appointment booked past it (CH, 21 Dec 2026: further treatment requested): Halaxy shows "<date> referral invalid (5/5 attended)" on its own line, which the health check reported as Halaxy having changed. It is now read: Booked and Left go under that line, with "Referral used up (5 of 5 attended): this appointment isn't covered by it." The policy's own Expiry row is no longer taken for the referral's.
+
 
 
 ## Core 0.1.125, Ready to bill 0.4.22, Insurer payments due 0.1.18, Review requests 0.5.24, Open-ended recalls 0.4.14, Missing details 0.2.17, Patient statuses 0.2.15, Feedback alerts 0.1.11, 19 Dec 2026 (beta)
