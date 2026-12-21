@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.125
+// @version      0.1.126
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.125';
+  const VERSION = '0.1.126';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -4112,6 +4112,7 @@
     { key: 'apptReminders.people', script: 'Access', label: 'Appointment reminders run for', type: 'people', def: [CARL, WENDY] },
     { key: 'patientForms.people', script: 'Access', label: 'Patient forms list', type: 'people', def: [CARL, WENDY] },
     { key: 'insurerPayments.people', script: 'Access', label: 'Insurer payments due', type: 'people', def: [CARL] },
+    { key: 'oldInvoices.people', script: 'Access', label: 'Invoices over 6 months old', type: 'people', def: [CARL] },
     { key: 'openEnded.people', script: 'Access', label: 'Open-ended recalls', type: 'people', def: [CARL] },
     { key: 'reviewRequests.people', script: 'Access', label: 'Review requests', type: 'people', def: [CARL] },
     { key: 'feedbackAlerts.people', script: 'Access', label: 'Feedback alerts', type: 'people', def: [CARL] },

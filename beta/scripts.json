@@ -14,7 +14,7 @@
     {
       "file": "core.user.js",
       "name": "UPC System: Core library (beta)",
-      "version": "0.1.125"
+      "version": "0.1.126"
     },
     {
       "file": "accounts-overview.user.js",
@@ -107,7 +107,7 @@
     {
       "file": "insurer-payments-due.user.js",
       "name": "UPC Billing: Insurer payments due (beta)",
-      "version": "0.1.18",
+      "version": "0.2.0",
       "was": "funder-chaser.user.js"
     },
     {
@@ -130,7 +130,7 @@
     {
       "file": "old-balances.user.js",
       "name": "UPC Billing: Unpaid self-funded invoices (beta)",
-      "version": "0.4.1"
+      "version": "0.4.2"
     },
     {
       "file": "open-ended-patients.user.js",

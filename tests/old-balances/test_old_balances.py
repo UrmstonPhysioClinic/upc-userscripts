@@ -41,12 +41,12 @@ def report():
     rows = [row(1001, '03-Mar-2019', 'Patient Old', 'Self-Funded', '£40.00', '£40.00'),                 # over 6 years
             row(1002, '10-Jan-2020', 'Patient Two', 'Self-Funded', '£30.00', ''),                       # two fees, over 6 years
             row(1002, '', '', '', '£30.00', '£60.00', first=False),
-            row(1003, '01-Feb-2025', 'Bupa', 'Bupa', '£50.00', '£50.00', payer_id='O-17'),              # an insurer's, over 6 months: to write off
-            row(1009, '01-Mar-2026', 'Patient Funded', 'Bupa', '£100.00', '£100.00'),                    # funded fees never billed, over 6 months: to write off
+            row(1003, '01-Feb-2025', 'Bupa', 'Bupa', '£50.00', '£50.00', payer_id='O-17'),              # an insurer's: not here
+            row(1009, '01-Mar-2026', 'Patient Funded', 'Bupa', '£100.00', '£100.00'),                    # funded fees never billed: not here
             row(1010, '01-Nov-2026', 'Patient Recent', 'Bupa', '£45.00', '£45.00'),                      # funded fees not billed yet: Ready to bill's, not here
             row(1011, '10-Oct-2026', 'Patient Excess', 'AXA Health', '£80.00', '£50.00', status='Issued'),  # billed to the insurer, the excess owed
             row(1012, '01-Jan-2026', 'Tenant Ltd', '', '£500.00', '£500.00', payer_id='640', status='Issued'),  # a tenant's rent: not here
-            row(1006, '01-Jun-2018', 'Bupa', 'Bupa', '£70.00', '£70.00', payer_id='O-17'),              # an insurer's over 6 years: to write off
+            row(1006, '01-Jun-2018', 'Bupa', 'Bupa', '£70.00', '£70.00', payer_id='O-17'),              # an insurer's over 6 years: not here
             row(1007, '05-Nov-2026', 'Patient Weeks', 'Self-Funded', '£25.00', '£25.00'),               # 1 to 4 weeks
             row(1008, '20-Nov-2026', 'Patient Week', 'Self-Funded', '£15.00', '£15.00'),                # this week
             row(1004, '01-Oct-2026', 'Patient New', 'Self-Funded', '£40.00', '£40.00'),                 # over 4 weeks
@@ -119,12 +119,12 @@ async def main():
         mid = [r[1] for r in cd.get('Over 4 Weeks (61, £ 1,870.00)', [])]
         check('Over 4 Weeks, newest first (CH, 18 Dec 2026); paid off left out; thousands with a comma', len(mid) == 61 and mid[0] == 'UPC-01004' and 'UPC-01005' not in mid, list(cd))
         check('1 to 4 Weeks and This Week', [r[1] for r in cd.get('Between 1 and 4 Weeks (1, £ 25.00)', [])] == ['UPC-01007'] and [r[1] for r in cd.get('This Week (1, £ 15.00)', [])] == ['UPC-01008'], list(cd))
-        check('cards newest first, then funded to write off (CH, 18 Dec 2026)', list(cd) == ['This Week (1, £ 15.00)', 'Between 1 and 4 Weeks (1, £ 25.00)',
-              'Over 4 Weeks (61, £ 1,870.00)', 'Over 6 Years (2, £ 100.00)', 'Funded, to Write Off (3, £ 220.00)'], list(cd))
-        check('self-funded cards hold only self-funded invoices', all(r[4] == 'Self-Funded' for t, rs in cards[:4] for r in rs), cards[:4])
+        check('cards newest first, self-funded only (CH, 21 Dec 2026)', list(cd) == ['This Week (1, £ 15.00)', 'Between 1 and 4 Weeks (1, £ 25.00)',
+              'Over 4 Weeks (61, £ 1,870.00)', 'Over 6 Years (2, £ 100.00)'], list(cd))
+        check('self-funded cards hold only self-funded invoices', all(r[4] == 'Self-Funded' for t, rs in cards for r in rs), cards)
         check('an excess owed on a funded invoice billed to the insurer: not on this page (CH, 18 Dec 2026)', 'UPC-01011' not in str(cards), list(cd))
-        check('funded over 6 months old, still on the patient\'s invoice or billed to the insurer: to write off, newest first; funded under 6 months left to Ready to bill',
-              [r[1] for r in cd.get('Funded, to Write Off (3, £ 220.00)', [])] == ['UPC-01009', 'UPC-01003', 'UPC-01006'] and 'UPC-01010' not in str(cards) and 'UPC-01012' not in str(cards), list(cd))
+        check('funded invoices, insurers\' and tenants\' invoices: not on this page (Insurer payments due and Ready to bill)',
+              not any(n in str(cards) for n in ('UPC-01003', 'UPC-01006', 'UPC-01009', 'UPC-01010', 'UPC-01012')), list(cd))
 
         bar = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-old-balances] .upc-page-bar'); return b && [b.querySelector('h1').textContent, b.querySelector('.upc-page-actions .btn').textContent]; })()")
         check('title bar: title left, Check now right; checked line under it', bar == ['Unpaid Self-Funded Invoices', 'Check now'] and 'Checked at ' in await pg.evaluate("document.querySelector('[data-upc-old-balances] .upc-page-sub').textContent"), bar)
