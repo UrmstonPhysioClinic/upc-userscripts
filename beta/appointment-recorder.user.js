@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Patients: Appointment recorder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.16
+// @version      0.4.17
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/appointment-recorder.user.js
@@ -44,7 +44,7 @@
   if (window.__hxAppointmentRecorder) return;
   window.__hxAppointmentRecorder = true;
 
-  const VERSION = '0.4.16';
+  const VERSION = '0.4.17';
   const ORG = '78972';                          // "UPC scripts (recordings)" (CH, 25 Nov 2026)
   const KEEP_LOCAL_MS = 14 * 86400e3;           // on this PC (CH, 25 Nov 2026)
   const KEEP_HALAXY_MS = 2 * 86400e3;           // the copy in Halaxy (CH, 25 Nov 2026)
@@ -160,8 +160,10 @@
 
     // ---- the cover over Heidi's page while the step runs (as Portal fill does on the portals)
     let cover = null;
+    let signingIn = false;   // Heidi's signed-out screen is showing: no cover over it
     function show(text, kind, closeable) {
       if (!document.body) { document.addEventListener('DOMContentLoaded', () => show(text, kind, closeable), { once: true }); return; }
+      if (signingIn && kind !== 'err') return;
       if (!cover) {
         cover = document.createElement('div');
         cover.setAttribute('data-upc-heidi-cover', '');
@@ -195,8 +197,60 @@
       try { if (window.opener && window.opener !== job.src) to.push(window.opener); } catch (e) { /* none */ }
       to.forEach((w) => { try { w.postMessage(msg, job.origin); } catch (e) { /* closed */ } });
     }
-    let lastSaid = '';
-    const say = (text) => { lastSaid = text; show(text); post({ upc: 'heidi-status', id: job.id, text }); };
+    let lastSaid = '', meant = '';
+    // While Heidi's sign-in screen shows, Halaxy hears "sign in" whatever the step is at; the step's own words come back after.
+    const say = (text) => { meant = text; lastSaid = signingIn ? SIGN_IN_TEXT : text; show(text); post({ upc: 'heidi-status', id: job.id, text: lastSaid }); };
+    // Signed out (CH, 21 Dec 2026: Heidi wasn't signed in at Finish; the step waited 90 seconds for New session, its
+    // cover in the way, and gave up as if Heidi were slow). Heidi's sign-in screen: an email or password box, a sign-in
+    // address, or its sign-in buttons, with no New session. While it shows: no cover, a line at the top, and Halaxy is
+    // told (the note says so, and the tab that opened this window asks); the step carries on once signed in.
+    const SIGN_IN_TEXT = 'Sign in to Heidi in the Heidi window';
+    function signedOut() {
+      if (q('[data-testid="session-toolbar-cta-main"]')) return false;
+      if (/\/(login|log-in|signin|sign-in|signup|sign-up|auth|sso)(\/|$)/i.test(location.pathname)) return true;
+      if (q('input[type=password], input[type=email], input[autocomplete=email], input[autocomplete=username], input[name=email]')) return true;
+      return [...document.querySelectorAll('button, a')].some((b) => (!cover || !cover.contains(b)) && /^(log ?in|sign ?in|continue with (google|microsoft|apple|email))$/i.test((b.innerText || b.textContent || '').trim()));
+    }
+    let banner = null;
+    function signIn(on) {
+      if (on === signingIn) return;
+      signingIn = on;
+      const to = [];
+      try { if (window.opener) to.push(window.opener); } catch (e) { /* none */ }
+      if (job && !job.over && job.src && to.indexOf(job.src) < 0) to.push(job.src);
+      to.forEach((w) => { try { w.postMessage({ upc: 'heidi-signin', on, id: job && !job.over ? job.id : null }, '*'); } catch (e) { /* closed */ } });
+      if (on) {
+        hide();
+        if (!banner && document.body) {
+          banner = document.createElement('div');
+          banner.setAttribute('data-upc-heidi-signin', '');
+          banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483646;pointer-events:none;background:#5c2899;color:#fff;font:600 14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center';
+          banner.textContent = 'Sign in to Heidi. The recording carries on once you are signed in.';
+          document.body.appendChild(banner);
+        }
+        if (job && !job.over && job.blob) { lastSaid = SIGN_IN_TEXT; post({ upc: 'heidi-status', id: job.id, text: SIGN_IN_TEXT }); }
+      } else {
+        if (banner) { banner.remove(); banner = null; }
+        if (job && !job.over && job.blob) say(meant || 'Getting Heidi ready');
+        else if (!job || job.over) show('Getting Heidi ready for the next recording', 'prep');
+      }
+    }
+    // The New session button, waiting for a sign-in if Heidi asks for one (up to 30 minutes, as long as Halaxy waits).
+    async function newSessionButton() {
+      const t0 = now();
+      let outAt = 0;
+      try {
+        for (;;) {
+          if (active && active.over) throw new Error('Stopped.');
+          const b = q('[data-testid="session-toolbar-cta-main"]');
+          if (b) return b;
+          if (signedOut()) { outAt = now(); signIn(true); } else if (signingIn && now() - outAt > 3000) signIn(false);
+          if (now() - t0 > 30 * 60e3) throw new Error('Heidi wasn\'t signed in. Sign in to Heidi, then press Send to Heidi.');
+          if (now() - Math.max(t0, outAt) > 90e3) throw new Error('Heidi\'s page has changed or is slow: the New session button did not appear.');
+          await sleep(250);
+        }
+      } finally { signIn(false); }
+    }
     // Closing this window when its work is over: Heidi's own "leave this page?" (it may ask after a session with no note)
     // is kept from holding it open (CH, 3 Dec 2026: after "too short" the window stayed open).
     function closeSelf() {
@@ -307,7 +361,7 @@
     // A new session with its upload box open (the steps a person takes), for a recording now or the next one.
     async function readyUpload(report) {
       report('Starting a new Heidi session');
-      await waitFor(() => q('[data-testid="session-toolbar-cta-main"]'), 90e3, 'the New session button');
+      await newSessionButton();
       await settle();
       // Heidi opened a new, empty session itself (New session does nothing there): use it if it was started just now.
       const ago = fresh() ? startedAgo() : null;
@@ -337,6 +391,7 @@
       prepping = readyUpload(() => {}).then((r) => {
         prepared = r;
         prepTries = 0;
+        try { if (window.opener) window.opener.postMessage({ upc: 'heidi-signin', on: false, id: null }, '*'); } catch (e) { /* none */ }   // a reloaded window doesn't know it was signed out
         if (!job || job.over) show('Ready for the recording. Keep this window open.', 'ready');
       }, () => {
         prepared = null;
@@ -435,7 +490,7 @@
     });
     // Closing or reloading the window mid-step asks first (CH, 26 Nov 2026), as the recorder window does while recording.
     // Firefox asks only once the window has had a real click (sign-in, a press on the cover).
-    window.addEventListener('beforeunload', (e) => { if (job && !job.over) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', (e) => { if (job && !job.over && !signingIn) { e.preventDefault(); e.returnValue = ''; } });
     if (window.name === 'upc-heidi') {
       // Ready but never sent (the recording finished elsewhere, or not at all): closed after the longest recording.
       setTimeout(function idle() { if (!job || (job.over && job.settled)) closeSelf(); else setTimeout(idle, 10 * 60e3); }, 150 * 60e3);
@@ -1891,10 +1946,38 @@
     store.set('heidi:' + id, next);
     paint();
   }
+  // Heidi not signed in (CH, 21 Dec 2026): said in the tab that opened the Heidi window (at Start, so it is put right
+  // during the appointment) or sent it the recording; closed once signed in.
+  let signInDlg = null;
+  function heidiSignIn(on, src) {
+    if (!on) { if (signInDlg) { const d = signInDlg; signInDlg = null; d.close(); } return; }
+    if (signInDlg) return;
+    const dlg = U().ui.dialog({ title: 'Heidi Not Signed In', key: 'upc-rec-heidi-signin', onClose: () => { signInDlg = null; } });
+    if (!dlg) return;
+    signInDlg = dlg;
+    dlg.body.innerHTML = '<p>Sign in to Heidi in the Heidi window.</p><div class="text-right"><button type="button" class="btn btn-outline-primary" data-upc-close>OK</button> <button type="button" class="btn btn-primary" data-a="heidi-show">Show Heidi window</button></div>';
+    dlg.body.addEventListener('click', (e) => { if (e.target.closest('[data-a=heidi-show]')) { try { src.focus(); } catch (x) { /* closed */ } } });
+  }
+  // A failed send reaches the health check only if it is still failed 15 minutes later (CH, 21 Dec 2026: Heidi slow
+  // or signed out, put right with Send to Heidi, was reported all the same). Kept on the PC, looked at every minute.
+  const HC_WAIT_MS = 15 * 60e3;
   function heidiFailed(id, error) {
     setHeidi(id, { state: 'failed', error });
-    tellHealthCheck({ message: error });
+    if (/has changed/.test(error)) { const list = store.get('hcPending', []); list.push({ id, message: error, at: Date.now() }); store.set('hcPending', list.slice(-20)); }
     return false;
+  }
+  function flushReports() {
+    return exclusive('hc-flush', () => {
+      const list = store.get('hcPending', []);
+      if (!list.length) return;
+      const keep = [];
+      list.forEach((x) => {
+        const h = store.get('heidi:' + x.id, null);
+        if (!h || h.state !== 'failed') return;   // sent again since, or cleared
+        if (Date.now() - x.at < HC_WAIT_MS) keep.push(x); else tellHealthCheck({ message: x.message });
+      });
+      store.set('hcPending', keep);
+    });
   }
   function endJob(job) {
     clearInterval(job.timer);
@@ -1940,6 +2023,9 @@
   function tickJob(job) {
     lockTake('heidi:' + job.id, 30e3);
     if (!job.w || job.w.closed) { endJob(job); heidiFailed(job.id, 'The Heidi window was closed before Heidi\'s note came back.'); return; }
+    // The Heidi window gone quiet for a minute after taking the recording (it reloaded, as signing in to Heidi may do,
+    // and forgot it): offered again, and a window that still has it ignores the offer.
+    if (job.wanted && Date.now() - (job.heard || job.started) > 60e3) { job.wanted = false; job.heard = Date.now(); }
     if (!job.wanted) {
       try { job.w.postMessage({ upc: 'heidi-offer', id: job.id }, HEIDI_ORIGIN); } catch (e) { /* not on Heidi yet */ }
       if (!job.signIn && Date.now() - job.started > 20e3 && Date.now() - (job.busyAt || 0) > 8e3) {
@@ -1982,8 +2068,17 @@
   window.addEventListener('message', async (e) => {
     if (e.origin !== HEIDI_ORIGIN) return;
     const d = e.data;
+    if (d && typeof d === 'object' && d.upc === 'heidi-signin') {
+      const j = d.id && jobs.get(d.id);
+      if (j) j.heard = Date.now();
+      heidiSignIn(!!d.on, e.source);
+      return;
+    }
     if (!d || typeof d !== 'object' || typeof d.upc !== 'string' || !d.id) return;
     const job = jobs.get(d.id);
+    if (job && e.source === job.w) job.heard = Date.now();
+    // The Heidi window working again (signing in may have reloaded it, so it doesn't say it was signed out): pop-up closed.
+    if (d.upc === 'heidi-note' || (d.upc === 'heidi-status' && !/^Sign in to Heidi/.test(String(d.text || '')))) heidiSignIn(false);
     if (d.upc === 'heidi-busy') {   // Heidi's window is on another recording: offered again until it is free
       if (job && e.source === job.w && !job.wanted) { job.busyAt = Date.now(); if (!job.queued) { job.queued = true; setHeidi(job.id, { state: 'sending', text: 'Queued for Heidi' }); } }
       return;
@@ -1991,6 +2086,7 @@
     if (d.upc === 'heidi-want') {
       if (!job || e.source !== job.w || job.wanted) return;
       job.wanted = true;
+      job.heard = Date.now();
       job.w.postMessage({ upc: 'heidi-audio', id: job.id, blob: job.blob, name: job.name }, HEIDI_ORIGIN);
       setHeidi(job.id, { state: 'waiting', text: 'Sending to Heidi' });
       return;
@@ -2396,6 +2492,7 @@
     new MutationObserver(() => { if (!stripTimer) stripTimer = setTimeout(() => { stripTimer = null; ensureStrip(); }, 200); }).observe(document.body, { childList: true, subtree: true });
     setInterval(() => { timeNow(); if (strip) renderStrip(); }, 1000);
     setInterval(() => housekeeping().catch(() => {}), 15e3);
+    setInterval(() => { Promise.resolve(flushReports()).catch(() => {}); }, 60e3);
     ensureStrip();
     route();
     reloaded();
@@ -2404,5 +2501,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
-  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, micCheck, finishPlan, cutDefault, segmentsOf, lengthOf, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
+  window.upcAppointmentRecorder = { version: VERSION, outdated: () => outdated, micCheck, finishPlan, cutDefault, segmentsOf, lengthOf, flushReports, singleSpaced, noteLines, lineClass, noteHtml, halaxyRecs, remoteOnly, db, loadRecs, housekeeping, uploads, cleanHalaxy, cleanLocal, fileTitle, fileName, joined, live, heidiOf, sendToHeidi, mdHtml, cleanHtml };
 })();
