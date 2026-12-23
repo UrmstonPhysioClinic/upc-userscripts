@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Bank statement (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.6.4
+// @version      0.6.5
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/bank-statement.user.js
@@ -50,7 +50,7 @@
   if (window.__hxBankStatement) return;
   window.__hxBankStatement = true;
 
-  const VERSION = '0.6.4';
+  const VERSION = '0.6.5';
   const ROUTE = 'upc-bank-statement';
   const MENU_CLS = 'upc-bank-menu';
   const ALLOWED = () => rule('bankStatement.people', ['Carl Healy']);
@@ -368,7 +368,7 @@
       if (set) {
         const ids = [...new Set(set.map((i) => orgOfInvoice.get(i.id)).filter(Boolean))];
         if (ids.length === 1) return { id: ids[0] };
-        if (ids.length > 1) return { why: 'its invoices are billed to different profiles' };
+        if (ids.length > 1) return { why: 'its invoices are billed to different organisations in Halaxy' };
       }
       if (orgByInsurer.has(r.insurer)) return orgByInsurer.get(r.insurer);
       // The profiles every PC has seen (shared note, read at most every 10 minutes), as well as this PC's.
@@ -383,7 +383,7 @@
           } catch (e) { /* said below */ }
         }
       }
-      const found = known.length === 1 ? { id: known[0] } : { why: known.length ? 'more than one ' + r.insurer + ' profile is in use' : 'no ' + r.insurer + ' invoice to find it from' };
+      const found = known.length === 1 ? { id: known[0] } : { why: known.length ? 'more than one ' + r.insurer + ' organisation is in use in Halaxy' : 'no ' + r.insurer + ' invoice to find it from' };
       orgByInsurer.set(r.insurer, found);
       return found;
     };
@@ -495,19 +495,19 @@
       // The deposit, on the insurer's profile.
       const org = await orgFor(r);
       r.org = org.id || null;
-      if (!r.org) { r.state = 'noorg'; r.how = 'Couldn\'t tell which ' + r.insurer + ' profile in Halaxy this goes on (' + org.why + ')'; r.pick = null; continue; }
+      if (!r.org) { r.state = 'noorg'; r.how = 'Couldn\'t tell which ' + r.insurer + ' organisation in Halaxy this goes on (' + org.why + ')'; r.pick = null; continue; }
       let dep = {};
-      try { dep = await depositFor(r, r.org); } catch (e) { r.state = 'check'; r.how = 'Couldn\'t read the deposits on the ' + r.insurer + ' profile: ' + (e.message || e); r.pick = null; continue; }
+      try { dep = await depositFor(r, r.org); } catch (e) { r.state = 'check'; r.how = 'Couldn\'t read ' + r.insurer + '\'s deposits in Halaxy: ' + (e.message || e); r.pick = null; continue; }
       const withRemit = r.remit && (r.state === 'matched' || r.state === 'choose');
       if (dep.own) {
         r.deposit = dep.own;
         if (dep.own.balance === 0) { r.state = 'applied'; r.pick = null; continue; }
-        if (dep.own.balance !== dep.own.amount) { r.state = 'check'; r.how = 'its deposit (' + fmt(dep.own.amount) + ') is partly applied, ' + fmt(dep.own.balance) + ' left: check it on the ' + r.insurer + ' profile'; r.pick = null; continue; }
+        if (dep.own.balance !== dep.own.amount) { r.state = 'check'; r.how = 'its deposit (' + fmt(dep.own.amount) + ') is partly applied, ' + fmt(dep.own.balance) + ' left: check it on ' + r.insurer + '\'s organisation in Halaxy'; r.pick = null; continue; }
         if (!withRemit) { r.state = 'waiting'; r.pick = null; continue; }
         if (r.state === 'matched') r.state = 'apply';
       } else if (dep.hand) {
         r.state = 'check'; r.pick = null;
-        r.how = 'a ' + fmt(r.amount) + ' deposit with no bank note is already on the ' + r.insurer + ' profile (' + dep.hand.map((d) => d.date || isoLabel(d.day)).join(', ') + '), perhaps added by hand: check whether it is this payment';
+        r.how = 'a ' + fmt(r.amount) + ' deposit with no bank note is already recorded for ' + r.insurer + ' (' + dep.hand.map((d) => d.date || isoLabel(d.day)).join(', ') + '), perhaps added by hand: check whether it is this payment';
         continue;
       } else if (r.date < CHANGEOVER) {
         r.old = r.state; r.state = 'old';
@@ -540,7 +540,7 @@
         say('Checking ' + i.number + '...');
         const inv = await U().invoice.fetch(i.id);
         if (inv.outstanding !== i.balance) why = i.number + ' now shows ' + (inv.outstanding === null || inv.outstanding === 0 ? 'nothing' : fmt(inv.outstanding)) + ' outstanding, not ' + fmt(i.balance);
-        else if (inv.billToOrgId && inv.billToOrgId !== r.org) why = i.number + ' is billed to another profile';
+        else if (inv.billToOrgId && inv.billToOrgId !== r.org) why = i.number + ' is billed to another organisation';
       }
     }
     if (!r.deposit) {
@@ -548,7 +548,7 @@
       const same = (await U().deposits.list(r.org)).filter((d) => d.amount === r.amount);
       for (const d of same) {
         if (d.note === undefined) Object.assign(d, await U().deposits.details(d.id));
-        if (d.note.includes('bank ' + isoLabel(r.date)) && (!r.ref || d.note.includes('ref ' + r.ref))) { r.deposit = d; say('The deposit is on the profile already.'); break; }
+        if (d.note.includes('bank ' + isoLabel(r.date)) && (!r.ref || d.note.includes('ref ' + r.ref))) { r.deposit = d; say('The deposit is already recorded.'); break; }
       }
     }
     if (!r.deposit) {
@@ -561,7 +561,7 @@
     if (why) {
       r.error = 'Deposit added, not applied: ' + why + '.';
       await taskFor(r, r.insurer + ' deposit ' + isoLabel(r.date) + ' ' + fmt(r.amount) + ': not applied, please check',
-        ['The deposit from the bank (' + isoLabel(r.date) + (r.ref ? ', ref ' + r.ref : '') + ') is on the profile, but Bank statement did not apply it to ' + applyTo.map((i) => i.number).join(', ') + ': ' + why + '.', 'Check the invoices and apply the deposit by hand.']);
+        ['The deposit from the bank (' + isoLabel(r.date) + (r.ref ? ', ref ' + r.ref : '') + ') is recorded, but was not applied to ' + applyTo.map((i) => i.number).join(', ') + ': ' + why + '.', 'Check the invoices and apply the deposit by hand.']);
       return;
     }
     say('Applying it to ' + applyTo.map((i) => i.number).join(', ') + '...');
@@ -570,7 +570,7 @@
       r.state = 'apply';   // Apply again once it is put right
       r.error = 'Deposit ' + (r.added ? 'added' : 'there') + ', not applied: ' + (e.message || e);
       await taskFor(r, r.insurer + ' deposit ' + isoLabel(r.date) + ' ' + fmt(r.amount) + ': applying it stopped, please check',
-        ['Applying the deposit from the bank (' + isoLabel(r.date) + ') to ' + applyTo.map((i) => i.number).join(', ') + ' stopped: ' + (e.message || e), 'Check the profile\'s deposits and the invoices.']);
+        ['Applying the deposit from the bank (' + isoLabel(r.date) + ') to ' + applyTo.map((i) => i.number).join(', ') + ' stopped: ' + (e.message || e), 'Check the insurer\'s deposits and the invoices.']);
       return;
     }
     r.state = 'applied'; r.applied = Date.now();
@@ -587,7 +587,7 @@
     }
     try {
       if (g) for (const f of await U().orgFiles.find(r.org, (d) => ours(d.title, d.comments), g.ref || r.insurer + ' remittance')) await U().orgFiles.update(f.id, { append: text });
-    } catch (e) { say('The deposit is applied, but the remittance on the profile does not say so yet (' + (e.message || e) + ').', true); }
+    } catch (e) { say('The deposit is applied, but the saved remittance couldn\'t be updated (' + (e.message || e) + ').', true); }
   }
 
   // A task for CH: on the insurer's profile, or a general one when the profile isn't known.
@@ -602,7 +602,7 @@
   }
   const checkTask = (r) => taskFor(r, 'Bank statement: ' + r.insurer + ' ' + fmt(r.amount) + ' (' + isoLabel(r.date) + ') needs checking',
     ['The ' + r.insurer + ' payment of ' + fmt(r.amount) + ' (bank ' + isoLabel(r.date) + (r.ref ? ', ref ' + r.ref : '') + ', ' + r.desc + ') was not recorded: ' + r.how + '.',
-      'Record it by hand once checked' + (r.org ? ', as a Direct Deposit on this profile.' : ', as a Direct Deposit on the insurer\'s profile.')]);
+      'Record it by hand once checked' + (r.org ? ', as a Direct Deposit on this organisation.' : ', as a Direct Deposit on the insurer\'s organisation.')]);
 
   // ------------------------------------------------------------------ the statement register
 
@@ -611,7 +611,7 @@
   // of it. Nothing else from the statement. A statement read again (or one overlapping it) is recognised from it.
   const outcome = (r) => ({ recorded: 'already recorded in Halaxy', applied: 'deposit applied' + (r.invoices ? ' to ' + r.invoices.map((i) => i.number).join(', ') : ''),
     waiting: 'deposit added, waiting for the remittance', old: 'before the switch to deposits, not found as recorded: to check', deposit: 'not recorded yet', matched: 'not recorded yet', choose: 'not recorded yet', apply: 'deposit not applied yet',
-    check: 'needs checking' + (r.tasked ? ' (task added)' : ''), noorg: 'insurer profile not known' + (r.tasked ? ' (task added)' : ''), none: 'not recorded' }[r.state] || r.state);
+    check: 'needs checking' + (r.tasked ? ' (task added)' : ''), noorg: 'insurer organisation not known' + (r.tasked ? ' (task added)' : ''), none: 'not recorded' }[r.state] || r.state);
   const lineOf = (r) => isoLabel(r.date) + ' ' + r.insurer + ' ' + fmt(r.amount) + (r.ref ? ' ref ' + r.ref : '') + ': ' + outcome(r);
   const spanOf = (t) => { const m = String(t || '').match(/(\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)/); return m ? [m[1], m[2]] : null; };
   async function fingerprint(rows) {
@@ -694,7 +694,7 @@
     const count = (missingNow ? 1 : 0) + pend.reduce((t, [, n]) => t + n, 0);
     const span = (k) => k.split('_').map(isoLabel).join(' to ');
     const rows = (missingNow ? [monthName(due.month) + '\'s statement to read'] : []).concat(pend.map(([k, n]) => n + ' payment' + (n === 1 ? '' : 's') + ' to finish on the statement ' + span(k)));
-    if (U().todo) U().todo.publish('bank-statement', { title: 'Bank statement', cls: MENU_CLS, href: a.getAttribute('href'), count, rows });
+    if (U().todo) U().todo.publish('bank-statement', { title: 'Bank Statements', cls: MENU_CLS, href: a.getAttribute('href'), count, rows });
     let b = a.querySelector('.upc-bank-badge');
     if (!count) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('span'); b.className = 'upc-bank-badge'; a.appendChild(b); }
@@ -769,7 +769,7 @@
     // Laid out as Remittances (CH, 11 Dec 2026): "Upload statement" at the top right opens an upload pop-up; a statement
     // opened (with View, or once read) shows under its own row in Statements Read, or in a "New Statement" card at the
     // top while it is not in the register.
-    const top = '<div class="upc-bank">' + U().ui.page.bar('Bank statement', '<button type="button" class="btn btn-primary" data-a="upload"' + (state.busy ? ' disabled' : '') + '>Upload statement</button>' +
+    const top = '<div class="upc-bank">' + U().ui.page.bar('Bank Statements', '<button type="button" class="btn btn-primary" data-a="upload"' + (state.busy ? ' disabled' : '') + '>Upload statement</button>' +
       '<input type="file" accept="application/pdf" hidden data-upload>', state.note ? '<span class="text-muted">' + esc(state.note) + '</span>' : '');
     let h = '';
     // While it works: a progress bar and the current step; the results once it has finished (CH, 13 Nov 2026).
@@ -807,17 +807,17 @@
             const dis = state.busy ? ' disabled' : '';
             const btn = (text) => '<button type="button" class="btn btn-outline-primary-light" data-rec="' + k + '"' + dis + '>' + text + '</button>';
             const linked = () => (r.invoices || []).map((i) => (i.id ? '<a href="' + esc(U().base() + '/invoice/' + i.id) + '" target="_blank" rel="noopener">' + esc(i.number) + '</a>' : esc(i.number)) + ' ' + fmt(i.amount)).join(', ');
-            const profile = r.org ? '<a href="' + esc(U().base() + '/organisation/' + r.org) + '" target="_blank" rel="noopener">' + esc(r.insurer) + ' profile</a>' : esc(r.insurer) + ' profile';
+            const profile = r.org ? '<a href="' + esc(U().base() + '/organisation/' + r.org) + '" target="_blank" rel="noopener">' + esc(r.insurer) + '</a>' : esc(r.insurer);
             const maybe = () => r.options.length ? '<div class="upc-bank-set">Possible invoices: ' + r.options.map((o, j) => setHtml(r, j)).join(' <span class="text-muted">or</span> ') + '</div>' : '';
             if (r.state === 'recorded') { inv = linked() + '<div class="text-muted">' + esc(r.how) + '</div>'; act = U().ui.page.pill('Already in Halaxy'); }
-            else if (r.state === 'applied') { inv = (r.invoices ? linked() : '') + '<div class="text-muted">Deposit on the ' + profile + ', applied' + (r.applied ? ' ' + esc(U().dayLabel(r.applied)) : '') + '</div>'; act = U().ui.page.pill('Deposit applied'); }
+            else if (r.state === 'applied') { inv = (r.invoices ? linked() : '') + '<div class="text-muted">Deposit recorded for ' + profile + ', applied' + (r.applied ? ' ' + esc(U().dayLabel(r.applied)) : '') + '</div>'; act = U().ui.page.pill('Deposit applied'); }
             else if (r.state === 'waiting') {
               const days = Math.floor((Date.now() - Date.parse(r.date + 'T00:00:00')) / 86400e3);
-              inv = maybe() + '<div class="text-muted">Deposit on the ' + profile + '; no remittance read yet' + (overdue(r) ? ' (' + days + ' days)' : '') + '</div>';
+              inv = maybe() + '<div class="text-muted">Deposit recorded for ' + profile + '; no remittance read yet' + (overdue(r) ? ' (' + days + ' days)' : '') + '</div>';
               act = U().ui.page.pill(overdue(r) ? 'No remittance yet' : 'Deposit added', overdue(r) ? 'warn' : undefined);
             }
             else if (r.state === 'deposit') { inv = maybe() + '<div class="text-muted">' + esc(r.how || '') + '</div>'; act = btn('Add deposit'); }
-            else if (r.state === 'matched' || r.state === 'apply') { inv = '<div class="upc-bank-set">' + setHtml(r, 0) + '</div><div class="text-muted">' + esc(r.how) + (r.deposit ? '. Deposit on the ' + profile + '.' : '') + '</div>'; act = btn(r.deposit ? 'Apply' : 'Record'); }
+            else if (r.state === 'matched' || r.state === 'apply') { inv = '<div class="upc-bank-set">' + setHtml(r, 0) + '</div><div class="text-muted">' + esc(r.how) + (r.deposit ? '. Deposit recorded for ' + profile + '.' : '') + '</div>'; act = btn(r.deposit ? 'Apply' : 'Record'); }
             else if (r.state === 'choose') {
               inv = '<div class="text-muted">' + esc(r.how) + '. Choose one:</div>' + r.options.map((o, j) => '<label class="upc-bank-set d-block"><input type="radio" name="upc-bank-' + k + '" data-pick="' + k + ':' + j + '"' + (r.pick === j ? ' checked' : '') + '> ' + setHtml(r, j) + (r.labels && r.labels[j] ? ' <span class="text-muted">(' + esc(r.labels[j]) + ')</span>' : '') + '</label>').join('');
               act = r.pick !== null ? btn(r.deposit ? 'Apply' : 'Record') : '';
@@ -847,7 +847,7 @@
   async function loadList() {
     try { await keptShared().pull(keptStore(), 5 * 60e3); } catch (e) { /* the register's own words below */ }
     try { state.list = (await registerNotes()).map((n) => Object.assign(n, { span: spanOf(n.title), data: dataOf(n.text) })).filter((n) => n.span).sort((a, b) => b.span[0].localeCompare(a.span[0])); state.listError = ''; }
-    catch (e) { state.listError = 'Could not read the statement register (' + (e.message || e) + ').'; }
+    catch (e) { state.listError = 'Could not read Statements Read (' + (e.message || e) + '). Reload the page to try again.'; }
     if (root && !state.busy) render();
   }
   function listHtml(openKey, detail) {
@@ -869,7 +869,7 @@
         (opened ? '<tr data-upc-detail="' + esc(key) + '" class="upc-bank-detail-row"><td colspan="6">' + detail + '</td></tr>' : '');
     }).join('');
     return U().ui.page.card('Statements Read', state.list.length, '', '<div class="table-responsive-sm"><table class="table table-striped table-bordered w-100 m-0" data-upc-list="bank-statements"><thead><tr>' +
-      '<th>Period</th><th class="number">Transactions</th><th>Insurer Payments</th><th>First Read</th><th>Last Run</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+      '<th>Period</th><th class="number">Transactions</th><th>Insurer Payments</th><th>Uploaded</th><th>Last Checked</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>');
   }
   async function view(id) {
     const n = (state.list || []).find((x) => String(x.id) === String(id));
@@ -913,7 +913,7 @@
       state.register = null; state.seen = ''; state.regError = false;
       render();
       // Read before? The register on the Starling Bank profile (CH, 13 Nov 2026).
-      U().ui.run.step(run, 'Checking the statement register...');
+      U().ui.run.step(run, 'Checking whether it was read before...');
       try {
         const st = state.statement, regs = await registersFor(st);
         state.register = regs.find((d) => d.text.includes('Fingerprint ' + st.fp)) || null;
@@ -921,7 +921,7 @@
         const first = state.register && firstRead(state.register.text);
         state.seen = [state.register ? 'Read before' + (first ? ' (' + first + ')' : '') + '.' : '',
           others.length ? 'Overlaps ' + others.map((d) => d.title).join(', ') + '.' : ''].filter(Boolean).join(' ');
-      } catch (e) { state.regError = true; state.warn = 'Couldn\'t check the statement register on the Starling Bank profile (' + (e.message || e) + ').'; }
+      } catch (e) { state.regError = true; state.warn = 'Couldn\'t check whether this statement was read before (' + (e.message || e) + ').'; }
     } catch (e) {
       U().ui.run.end(run);
       state.error = 'Could not read it: ' + (e.message || e);
@@ -971,18 +971,18 @@
   // Whether this statement's register entry is missing or behind what the page now shows.
   function registerNeed() {
     if (!state.statement || !state.results || state.regError) return null;
-    if (!state.register) return { label: 'Save to register', why: 'This statement is not in the register on the Starling Bank profile yet.' };
-    return state.register.text.includes(paymentsBlock(state.results)) && dataOf(state.register.text) ? null : { label: 'Update register', why: 'The register entry for this statement is out of date.' };
+    // Its entry on Statements Read (the register on the Starling Bank profile), in the user's words (CH, 23 Dec 2026).
+    if (!state.register) return { label: 'Save statement', why: 'Not on Statements Read yet.' };
+    return state.register.text.includes(paymentsBlock(state.results)) && dataOf(state.register.text) ? null : { label: 'Save changes', why: 'Changed since it was saved.' };
   }
   async function saveRegister() {
     if (state.busy || !registerNeed()) return;
-    if (!(await confirmDlg('Save to the register?', '<p>Dates, balances and insurer payments, on the Starling Bank profile.</p>', 'Save'))) return;
     state.busy = true;
     const run = state.run = U().ui.run.start(1);
-    U().ui.run.step(run, 'Saving the statement register...');
+    U().ui.run.step(run, 'Saving the statement...');
     render();
-    try { await writeRegister(state.statement, state.results); U().ui.run.tick(run); U().ui.run.end(run, 'Saved to the register.'); await keepRows(); }
-    catch (e) { U().ui.run.step(run, 'The statement register could not be saved (' + (e.message || e) + ').', true); U().ui.run.end(run, 'Not saved.'); }
+    try { await writeRegister(state.statement, state.results); U().ui.run.tick(run); U().ui.run.end(run, 'Saved.'); await keepRows(); }
+    catch (e) { U().ui.run.step(run, 'The statement could not be saved (' + (e.message || e) + '). Try again.', true); U().ui.run.end(run, 'Not saved.'); }
     state.busy = false;
     render();
   }
@@ -1010,7 +1010,7 @@
           // Nothing added (a deposit is added whole or not at all): a task for CH to record it by hand.
           r.error = 'Not recorded: ' + (e.message || e);
           await taskFor(r, 'Bank statement could not record ' + r.insurer + ' ' + fmt(r.amount) + ' (' + isoLabel(r.date) + ')',
-            ['Adding the deposit for the ' + r.insurer + ' payment of ' + fmt(r.amount) + ' (bank ' + isoLabel(r.date) + (r.ref ? ', ref ' + r.ref : '') + ') stopped: ' + (e.message || e), 'Check the profile\'s deposits, then open the statement again or add it by hand.']);
+            ['Adding the deposit for the ' + r.insurer + ' payment of ' + fmt(r.amount) + ' (bank ' + isoLabel(r.date) + (r.ref ? ', ref ' + r.ref : '') + ') stopped: ' + (e.message || e), 'Check the insurer\'s deposits, then open the statement again or add it by hand.']);
           if (r.tasked) r.error += ' Task added for ' + TASK_FOR() + '.';
           say(r.insurer + ' ' + fmt(r.amount) + ' (' + isoLabel(r.date) + '): ' + r.error, true);
         }
@@ -1021,8 +1021,8 @@
     // The insurer profiles seen, for every PC.
     if (U().deposits.flushOrgs) await U().deposits.flushOrgs().catch(() => {});
     // The statement register: what this statement was and what became of each insurer payment.
-    try { U().ui.run.step(run, 'Updating the statement register...'); await writeRegister(state.statement, state.results); }
-    catch (e) { U().ui.run.step(run, 'The statement register on the Starling Bank profile could not be updated (' + (e.message || e) + ').', true); }
+    try { U().ui.run.step(run, 'Saving the statement...'); await writeRegister(state.statement, state.results); }
+    catch (e) { U().ui.run.step(run, 'The statement could not be saved (' + (e.message || e) + '): press Save statement.', true); }
     // Remittances, Insurer payments due and Unpaid private invoices are worked out again before they are next shown, on
     // every PC (core's UPC.live; CH, 18 Dec 2026).
     if (U().live) U().live.touch([U().live.codes.remittances, U().live.codes.insurerDue, U().live.codes.unpaidPrivate]);
@@ -1061,7 +1061,7 @@
   async function deleteStatement() {
     const n = state.register, st = state.statement;
     if (state.busy || !n || !st) return;
-    if (!(await confirmDlg('Delete Statement?', '<p>Starling statement ' + esc(isoLabel(st.from) + ' to ' + isoLabel(st.to)) + ' comes off this list and its register entry on the Starling Bank profile is deleted. Deposits and payments recorded from it stay as they are.</p>', 'Delete'))) return;
+    if (!(await confirmDlg('Delete Statement?', '<p>Starling statement ' + esc(isoLabel(st.from) + ' to ' + isoLabel(st.to)) + ' comes off Statements Read. Deposits and payments recorded from it stay as they are.</p>', 'Delete'))) return;
     state.busy = true;
     render();
     try {
@@ -1115,9 +1115,9 @@
       if (p && state.results) { const [k, j] = p.split(':').map(Number); state.results[k].pick = j; render(); }
     });
     // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
-    if (U().ui.help) U().ui.help.set('Bank statement', [
+    if (U().ui.help) U().ui.help.set('Bank Statements', [
       "<h6>What This Page Is For</h6>",
-      "<p>The only place insurer money enters Halaxy. Upload a Starling statement PDF and each insurer payment on it is recorded as a deposit on the insurer's profile, dated the day it reached the bank.</p>",
+      "<p>The only place insurer money enters Halaxy. Upload a Starling statement PDF and each insurer payment on it is recorded as a deposit for the insurer, dated the day it reached the bank.</p>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Upload statement</b> (top right): choose the PDF. It is read on this PC and never uploaded anywhere. The running balance is checked, and so is whether the statement, or part of it, was read before.</li>",
       "<li>Each insurer payment shows what it matches: already in Halaxy, a deposit already added, or the unpaid insurer invoices it pays.</li>",
@@ -1126,10 +1126,10 @@
       "<h6>Statements Read</h6>",
       "<p>Every statement read, newest first. <b>View</b> shows its insurer payments as they were left, under its row, with Check now. <b>Delete</b> takes it off the list only: deposits and payments stay, and reading it again brings it back.</p>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>One of the Accounts pages.</p>",
       "<p>A deposit still waiting for its remittance 10 days after the bank date shows \"No remittance yet\" and is counted on the menu.</p>",
     ].join(''));
-    state.unmount = U().ui.mountPage('Bank statement', root, MENU_CLS);
+    state.unmount = U().ui.mountPage('Bank Statements', root, MENU_CLS);
     // The register is read again on every opening and not shown from the last visit meanwhile (core's UPC.live; CH,
     // 18 Dec 2026), then read again while the page is open: every 2 minutes in use, and on coming back to it.
     if (!state.busy) state.list = null;
@@ -1150,7 +1150,7 @@
   function start() {
     if (!U()) { console.error('[UPC bank statement] needs the core library'); return; }
     if (!document.getElementById('upc-bank-css')) { const st = document.createElement('style'); st.id = 'upc-bank-css'; st.textContent = CSS; document.head.appendChild(st); }
-    U().ui.ensureMenuItem('Bank statement', (section) => {
+    U().ui.ensureMenuItem('Bank Statements', (section) => {
       const inv = section && [...section.querySelectorAll('a.mainmenu-sublink')].find((a) => /^invoices$/i.test(U().clean(a.textContent)));
       return (inv ? inv.getAttribute('href').split('#')[0] : U().base() + '/invoice/') + '#' + ROUTE;
     }, MENU_CLS, /^finances?$/i);

@@ -67,9 +67,10 @@ def funder_invoice(inv_id, funder, lines):
         for i, (d, code, desc, amt) in enumerate(lines))
     total = sum(float(x[3]) for x in lines)
     return ("<!doctype html><html><head><meta charset='utf-8'><title>Invoice UPC-0%d | Halaxy</title><script>window.HkUser = { pracName: 'Carl Healy' };</script></head><body><ul id='mainMenu'></ul>%s"
+            "<div class='page-title-bar'><h1>Invoice</h1><a class='btn btn-outline-danger'>Delete</a><div class='btn-group'><a class='btn icon ajax' href='/a/pr/555/invoice/options/%d'>cog</a></div></div>"
             "<div class='card' id='card-invoice-view-organisation'><div class='card-header'>Bill To</div><div class='card-body'><a href='/a/pr/555/organisation/12/edit'>Edit</a>"
             "<a href='/a/pr/555/organisation/12'>%s</a></div></div>"
-            "<table id='invoiceLines'>%s<tr><td>Total</td><td>£ %.2f</td></tr></table><table id='invoicePayments'></table></body></html>" % (1111 if inv_id == 9001 else 2222, MENU, funder, rows, total))
+            "<table id='invoiceLines'>%s<tr><td>Total</td><td>£ %.2f</td></tr></table><table id='invoicePayments'></table></body></html>" % (1111 if inv_id == 9001 else 2222, MENU, inv_id, funder, rows, total))
 
 
 PATIENT_INVOICE = ("<!doctype html><html><head><meta charset='utf-8'><title>Invoice UPC-01000</title></head><body><div id='card-invoice-view-patient'><a href='/a/magic/add/patient/987/invoice'>e</a>"
@@ -401,8 +402,9 @@ async def main():
         pg, errors = await open_halaxy(ctx, 9001)
         btn = await pg.evaluate("(document.querySelector('[data-upc-portal-fill] button') || {}).textContent")
         check('AXA funder invoice: Fill on the AXA Portal', btn == 'Fill on the AXA Portal', btn)
-        look = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-portal-fill]'); return b.classList.contains('upc-native') && b.closest('#card-invoice-view-organisation') !== null && b.querySelector('button').className; })()")
-        check('Halaxy look, in the Bill To box', look == 'btn btn-outline-primary-light', look)
+        look = await pg.evaluate("(() => { const b = document.querySelector('[data-upc-portal-fill]'); return b.classList.contains('upc-native') && b.parentElement.classList.contains('page-title-bar') && b.nextElementSibling.classList.contains('btn-group') && b.querySelector('button').className; })()")
+        check('in the title bar before Halaxy\'s icons, the main (filled) button while not submitted (CH, 23 Dec 2026)', look == 'btn btn-primary', look)
+        check('no sentence explaining the button', not await pg.evaluate("/Press the button/.test(document.body.textContent)"))
 
 
         # Fill: the portal opens in a new tab

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Unpaid self-funded invoices (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.4.2
+// @version      0.4.3
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/old-balances.user.js
@@ -45,7 +45,7 @@
   if (window.__hxOldBalances) return;
   window.__hxOldBalances = true;
 
-  const VERSION = '0.4.2';
+  const VERSION = '0.4.3';
   const ROUTE = 'upc-old-balances';
   const MENU_CLS = 'upc-ob-menu';
   const DAY = 864e5;
@@ -146,7 +146,7 @@
     const r = store.get('result', null);
     const x = r && r.rows.find((y) => y.id === id);
     if (!x || queuedOf(id) || done.get(id) === 'ok') return;
-    if (!(await confirmBox('Write off?', '<p>Write off ' + esc(x.number) + ' (' + esc(fmt(x.balance)) + ', ' + esc(x.payer) + ', ' + esc(label(x.date)) + ')? Its status is set to Write-off.</p>', 'Write off'))) return;
+    if (!(await confirmBox('Write off?', '<p>Write off ' + esc(x.number) + ' (' + esc(fmt(x.balance)) + ', ' + esc(x.payer) + ', ' + esc(label(x.date)) + ')?</p>', 'Write off'))) return;
     jobs.push({ id, number: x.number });
     LISTS.forEach((l) => U().ui.list.unpick(l[0], [id]));
     render();
@@ -160,7 +160,7 @@
     if (!xs.length) return;
     const total = xs.reduce((t, y) => t + y.balance, 0);
     const nums = xs.slice(0, 10).map((y) => y.number).join(', ') + (xs.length > 10 ? ' and ' + (xs.length - 10) + ' more' : '');
-    if (!(await confirmBox('Write off?', '<p>Write off ' + xs.length + ' invoice' + (xs.length === 1 ? '' : 's') + ', ' + esc(fmt(total)) + ' in all? ' + (xs.length === 1 ? 'Its' : 'Their') + ' status is set to Write-off.</p><p class="text-muted">' + esc(nums) + '</p>', 'Write off ' + xs.length))) return;
+    if (!(await confirmBox('Write off?', '<p>Write off ' + xs.length + ' invoice' + (xs.length === 1 ? '' : 's') + ', ' + esc(fmt(total)) + ' in all?</p><p class="text-muted">' + esc(nums) + '</p>', 'Write off ' + xs.length))) return;
     xs.forEach((y) => jobs.push({ id: y.id, number: y.number }));
     U().ui.list.unpick(listId, xs.map((y) => String(y.id)));
     render();
@@ -174,14 +174,14 @@
 
   function table(listId, rows, gone) {
     const base = U().base();
-    return '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="' + listId + '" data-upc-pick><thead><tr><th>Invoice</th><th>Date</th><th>Payer</th><th>Funder</th><th class="number">Balance</th><th data-upc-nosort></th></tr></thead><tbody>' +
+    return '<table class="table table-striped table-bordered w-100 m-0" data-upc-list="' + listId + '" data-upc-pick><thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th class="number">Still to Pay</th><th data-upc-nosort></th></tr></thead><tbody>' +
       rows.map((x) => {
         const q = queuedOf(x.id), d = done.get(x.id) || (gone[x.id] ? 'ok' : undefined);
         const P = U().ui.page;
         const act = q === 'busy' ? U().ui.run.inline('') : q === 'queued' ? P.pill('Queued', 'wait') : d === 'ok' ? P.pill('Written off')
           : (d ? P.pill('Not changed', 'err') + ' ' : '') + '<button type="button" class="btn btn-outline-primary-light" data-a="off" data-id="' + esc(x.id) + '">Write off</button>';
         return '<tr data-upc-id="' + esc(x.id) + '"' + (q || d === 'ok' ? ' data-upc-nopick' : '') + '><td><a href="' + esc(base + '/invoice/' + x.id) + '" target="_blank" rel="noopener">' + esc(x.number) + '</a></td><td class="upc-ob-date">' + esc(label(x.date)) + '</td>' +
-          '<td>' + esc(x.payer) + '</td><td>' + esc(x.funder) + '</td><td class="number">' + esc(fmt(x.balance)) + '</td><td class="upc-ob-act">' + act + '</td></tr>';
+          '<td>' + esc(x.payer) + '</td><td class="number">' + esc(fmt(x.balance)) + '</td><td class="upc-ob-act">' + act + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
 
@@ -256,7 +256,7 @@
       "<ul><li><b>Write off</b> on a row sets that invoice to Write-off, after confirming. Tick several rows to write them off together; they are done one at a time, and you can carry on meanwhile.</li>",
       "<li>The list is read again before it is shown when it is over an hour old, or when Bank statement, Remittances, Invoice Funder or Rebate sync have changed what is owed.</li></ul>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages. Funded fees under 6 months old are on <b>Ready to Bill</b>; insurer invoices unpaid after 30 days are on <b>Insurer Payments Due</b>; excesses patients owe are on <b>Remittances</b>.</p>",
+      "<p>One of the Accounts pages. Funded fees under 6 months old are on <b>Ready to Bill</b>; insurer invoices unpaid after 30 days are on <b>Overdue Insurer Payments</b>; excesses patients owe are on <b>Remittances</b>.</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Unpaid Self-Funded Invoices', root, MENU_CLS);
     render();

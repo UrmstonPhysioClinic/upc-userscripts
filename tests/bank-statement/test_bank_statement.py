@@ -606,7 +606,7 @@ async def main():
         acts = [r['cells'][5] for r in rows]
         seen = await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")
         check('View: the payments as after reading, checked again in Halaxy', acts.count('Deposit applied') == 3 and acts.count('No remittance yet') == 6 and 'Read before (11-Nov-2026 by Carl Healy)' in seen
-              and 'Save to register' not in seen, (acts, seen[seen.find('Read'):][:200]))
+              and 'Save statement' not in seen, (acts, seen[seen.find('Read'):][:200]))
         vw = await pg.evaluate("[(document.querySelector('[data-upc-bank-statement] .upc-bank-asat') || {}).textContent || '', !!document.querySelector('[data-upc-bank-statement] [data-a=recheck]')]")
         asked = [x for x in S['log'] if 'communication-log' not in x[1]]
         check('View: the payments as they were left, with when, and Check now; nothing asked of Halaxy but the kept rows', vw[0].startswith('As at ') and vw[1] and not asked, (vw, asked[:5]))
@@ -671,7 +671,7 @@ async def main():
         await pg.goto(URL)
         rows = await open_statement(pg, pdf)
         bu, ax = rows[0], rows[1]
-        check('deposit already there: Apply, not add', bu['cells'][5] == 'Apply' and 'Deposit on the Bupa profile.' in bu['cells'][4], bu)
+        check('deposit already there: Apply, not add', bu['cells'][5] == 'Apply' and 'Deposit recorded for Bupa.' in bu['cells'][4], bu)
         check('a deposit of the same amount with no bank note: check, with Add task', ax['cells'][5] == 'Add task' and 'perhaps added by hand' in ax['cells'][4] and '12-Oct-2026' in ax['cells'][4], ax)
         await record_all(pg)
         check('applied the deposit already there; none added for it', (6001, [902, 901]) in S['allocs'] and not [1 for o, f in S['added'] if o == 501 and f['form[amount]'] == '120.00'], (S['allocs'], S['added']))
@@ -747,11 +747,9 @@ async def main():
         check('old statement: every unrecorded line says to check, nothing in Record all', all('Before 01-Nov-2026' in r['cells'][4] for r in rows)
               and not await pg.evaluate("!!document.querySelector('[data-upc-bank-statement] [data-a=all]')") and rows[0]['cells'][5] == 'Record' and rows[1]['cells'][5] == 'Add deposit', [r['cells'][4:] for r in rows[:2]])
         reg_btn = lambda: pg.evaluate("(document.querySelector('[data-upc-bank-statement] [data-a=register]') || {}).textContent || ''")
-        check('nothing to record, not in the register: Save to register offered', await reg_btn() == 'Save to register' and not S['orgfiles'], await reg_btn())
-        await pg.click('[data-upc-bank-statement] [data-a=register]')
-        await pg.wait_for_selector('[data-upc-bank-confirm]', timeout=10000)
-        await pg.click('[data-upc-bank-confirm] [data-c=yes]')
-        await until(pg, "/Saved to the register/.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '')", timeout=60)
+        check('nothing to record, not saved yet: Save statement offered (CH, 23 Dec 2026: no "register")', await reg_btn() == 'Save statement' and not S['orgfiles'] and 'register' not in (await pg.evaluate("document.querySelector('[data-upc-bank-statement]').textContent")).lower(), await reg_btn())
+        await pg.click('[data-upc-bank-statement] [data-a=register]')   # one press: undone by Delete
+        await until(pg, "/Saved\\./.test((document.querySelector('[data-upc-bank-statement] .upc-run-now') || {}).textContent || '')", timeout=60)
         reg = S['notes'].get(78812, [])
         check('saved to the register: one note, no money recorded, the button gone', len(reg) == 1 and 'to check' in note_text(78812) and not S['added'] and not S['allocs'] and await reg_btn() == '', (reg, await reg_btn()))
         await pg.click('[data-upc-bank-statement] table[data-upc-bank-pays] tbody tr:nth-child(2) [data-rec]')

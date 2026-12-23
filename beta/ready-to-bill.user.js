@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Ready to bill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.5.0
+// @version      0.5.1
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/ready-to-bill.user.js
@@ -55,7 +55,7 @@
   if (window.__hxReadyToBill) return;
   window.__hxReadyToBill = true;
 
-  const VERSION = '0.5.0';
+  const VERSION = '0.5.1';
   const ROUTE = 'upc-ready-to-bill';
   const MENU_CLS = 'upc-rtb-menu';
   const ALLOWED = () => rule('readyToBill.people', ['Carl Healy', 'Wendy Pritchard']);   // CH, 7 Nov 2026: only the two of them
@@ -489,8 +489,8 @@
       dlg.root.setAttribute('data-upc-rtb-confirm', '');
       const total = xs.reduce((t, x) => t + x.owed, 0);
       dlg.body.innerHTML = (xs.length === 1
-        ? '<p>Write off ' + esc(xs[0].number) + ' (' + esc(xs[0].payer) + ', ' + esc(xs[0].funder) + ', ' + esc(label(xs[0].when)) + ', ' + fmt(xs[0].owed) + ')? Its status is set to Write-off.</p>'
-        : '<p>Write off ' + xs.length + ' invoices, ' + fmt(total) + ' in all? Their status is set to Write-off.</p><p class="text-muted">' +
+        ? '<p>Write off ' + esc(xs[0].number) + ' (' + esc(xs[0].payer) + ', ' + esc(xs[0].funder) + ', ' + esc(label(xs[0].when)) + ', ' + fmt(xs[0].owed) + ')?</p>'
+        : '<p>Write off ' + xs.length + ' invoices, ' + fmt(total) + ' in all?</p><p class="text-muted">' +
           esc(xs.slice(0, 10).map((x) => x.number).join(', ') + (xs.length > 10 ? ' and ' + (xs.length - 10) + ' more' : '')) + '</p>') +
         '<div class="upc-actions"><button type="button" class="btn btn-outline-primary" data-a="no">Cancel</button><button type="button" class="btn btn-primary" data-a="yes">' + (xs.length === 1 ? 'Write off' : 'Write off ' + xs.length) + '</button></div>';
       dlg.body.addEventListener('click', (e) => {
@@ -637,14 +637,14 @@
       "<dl><dt>Due to Bill</dt><dd>Patients to bill now, with the reason: the authorisation is used up, there has been no visit for a while with nothing booked, the oldest unbilled fee is old enough, or the excess timing says so. The thresholds are in Clinic settings &gt; Ready to bill.</dd>",
       "<dt>Billed, Not Submitted</dt><dd>Insurer invoices that are made but still Active, so not yet marked Issued: submit them on the insurer's portal.</dd>",
       "<dt>Not Due Yet</dt><dd>Unbilled fees that can wait, with why.</dd>",
-      ...(seesOld() ? ["<dt>Not Billed, Over 6 Months</dt><dd>Insurer-funded invoices whose fees were never billed and are now too old for this list, newest first, to clear up: bill them by hand if the insurer still accepts them, or press <b>Write off</b> (after confirming, the invoice's status is set to Write-off). Tick several to write them off together. Not counted on the menu, To do or the Accounts overview.</dd>"] : []),
+      ...(seesOld() ? ["<dt>Not Billed, Over 6 Months</dt><dd>Insurer-funded invoices whose fees were never billed and are now too old for this list, newest first, to clear up: bill them by hand if the insurer still accepts them, or press <b>Write off</b>. Tick several to write them off together. Not counted on the menu, To do or the Accounts overview.</dd>"] : []),
       "</dl>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Invoice Funder</b> on a row opens the patient's invoice to bill it: the clinic's Invoice Funder merges the fees and bills the insurer in one go. On a Bupa or AXA invoice, Portal fill then fills the claim on the insurer's portal for you to check and submit.</li>",
       "<li>A cancelled or did-not-attend fee that shouldn't be billed can be set to £ 0.00 from its row, after confirming.</li>",
       "<li>The list is worked out again before it is shown when it is over 10 minutes old or Invoice Funder has billed a patient since, and stays up to date while the page is open; it is also checked every 2 hours. <b>Check now</b> works it out again straight away.</li></ul>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>One of the Accounts pages.</p>",
       "<p>Once the insurer pays, the remittance is read on Remittances and the money comes in on Bank Statements.</p>",
     ].join(''));
     state.unmount = U().ui.mountPage('Ready to bill', root, MENU_CLS);

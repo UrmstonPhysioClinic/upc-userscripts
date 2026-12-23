@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Portal fill (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.27
+// @version      0.1.28
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/portal-fill.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/portal-fill.user.js
@@ -48,7 +48,7 @@
   if (window.__hxPortalFill) return;
   window.__hxPortalFill = true;
 
-  const VERSION = '0.1.27';
+  const VERSION = '0.1.28';
   const KEY = 'portal-claim';
   const MAX_AGE = 4 * 3600e3;
   const PORTALS = {
@@ -77,7 +77,7 @@
     const U = () => window.UPC;
     if (!/^\/a\/pr\/\d+\//.test(location.pathname)) return;
     const m = location.pathname.match(/\/invoice\/(?:\d+\/)?(\d+)\/?$/);
-    const invoiceId = m ? m[1] : null;
+    let invoiceId = m ? m[1] : null;   // the funder invoice (Invoice Funder's result may fill another one: fillFor)
     // A fill that fails on the portal is reported from any Halaxy page open on this PC, not only the funder invoice
     // (which may have been closed), so the task to CH isn't missed.
     const reportFailures = async () => {
@@ -250,12 +250,14 @@
     const CSS = `
       .upc-pf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
       .upc-pf .btn { margin: 0; }
+      .upc-pf.upc-pf-bar { display: inline-flex; margin: 0 8px; }
     `;
-    let box = null, busy = false, note = '', noteErr = false;
+    let box = null, busy = false, note = '', noteErr = false, kindNow = '', primary = false, hook = null;
     function draw() {
+      if (hook) hook({ note, error: noteErr, busy });
       if (!box) return;
-      const k = box.getAttribute('data-kind');
-      box.innerHTML = '<button type="button" class="btn btn-outline-primary-light" data-a="fill"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Reading the claim...' : 'Fill on the ' + PORTALS[k].name + ' Portal') + '</button>' +
+      // The main action while the claim isn't submitted (CH, 23 Dec 2026): filled while the invoice is Active.
+      box.innerHTML = '<button type="button" class="btn ' + (primary ? 'btn-primary' : 'btn-outline-primary') + '" data-a="fill"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Reading the claim...' : 'Fill on the ' + PORTALS[kindNow].name + ' Portal') + '</button>' +
         (note ? '<span class="' + (noteErr ? 'upc-err' : 'text-muted') + '">' + esc(note) + '</span>' : '');
     }
     function mount(kind) {
@@ -266,13 +268,20 @@
         document.head.appendChild(st);
       }
       U().ui.nativeStyles();
+      kindNow = kind;
+      primary = !U().invoice.parse(document, invoiceId).issued;
       box = document.createElement('div');
       box.className = 'upc-native upc-pf';
       box.setAttribute('data-kind', kind);
       box.setAttribute('data-upc-portal-fill', '');
+      // In the invoice's title bar, before Halaxy's own icons (Send, Print, Settings) (CH, 23 Dec 2026): submitting the
+      // claim is the insurer's Send. The Bill To card if the title bar isn't found.
+      const cog = document.querySelector('a[href*="/invoice/options/' + invoiceId + '"], [data-modal-href*="/invoice/options/' + invoiceId + '"]');
+      const icons = cog && (cog.closest('.btn-group, .btn-toolbar') || cog.parentElement);
       const card = document.querySelector('#card-invoice-view-organisation');
       const at = card && (card.querySelector('.card-body') || card);
-      if (at) at.appendChild(box); else (document.querySelector('#invoiceLines') || document.body).insertAdjacentElement('beforebegin', box);
+      if (icons && icons.parentElement) { box.classList.add('upc-pf-bar'); icons.insertAdjacentElement('beforebegin', box); }
+      else if (at) at.appendChild(box); else (document.querySelector('#invoiceLines') || document.body).insertAdjacentElement('beforebegin', box);
       box.addEventListener('click', (e) => { if (e.target.closest('[data-a=fill]')) fill(); });
       draw();
     }
@@ -280,8 +289,8 @@
     async function fill() {
       if (busy) return;
       const s = settings();
-      if (box.getAttribute('data-kind') === 'axa' && (!s.email || !s.phone)) { showSettings(); return; }
-      const kindName = PORTALS[box.getAttribute('data-kind')].name;
+      if (kindNow === 'axa' && (!s.email || !s.phone)) { showSettings(); return; }
+      const kindName = PORTALS[kindNow].name;
       busy = true; note = ''; noteErr = false; draw();
       // The portal opens straight away (pop-up blockers allow it only from the click), and fills once the claim is ready.
       const tab = window.open('about:blank', '_blank');
@@ -291,7 +300,7 @@
         const back = await shared('get', KEY);
         if (!back || back.invoiceId !== invoiceId) throw new (U().Error)('The claim couldn\'t be passed to the portal (loader 1.2.0 needed: update it in Tampermonkey).');
         if (tab) tab.location.href = PORTALS[claim.kind].start; else window.open(PORTALS[claim.kind].start, '_blank');
-        note = 'Filling on the ' + PORTALS[claim.kind].name + ' portal. Check it there and submit. Once it\'s submitted, this invoice is marked Issued here.';
+        note = 'Filling on the ' + PORTALS[claim.kind].name + ' portal: check it and submit it there.';
         watch();
       } catch (e) {
         if (tab) tab.close();
@@ -388,15 +397,22 @@
       if (!kind) return;
       mount(kind);
       shared('get', KEY).then((c) => { if (c && c.invoiceId === invoiceId && c.status !== 'stopped') watch(); });
-      if (location.hash === '#upc-portal-fill') {
-        history.replaceState(null, '', location.pathname + location.search);
-        note = 'Press the button to fill the claim on the ' + PORTALS[kind].name + ' portal.';
-        draw();
-      }
+      if (location.hash === '#upc-portal-fill') history.replaceState(null, '', location.pathname + location.search);
+    }
+    // Invoice Funder's "Fill on the Bupa Portal" (CH, 23 Dec 2026: one press): fills the new funder invoice from the
+    // patient invoice's page. Called from the click, so the portal's tab may open. Resolves with the outcome; the funder
+    // invoice's own page (opened next) carries on watching for the submission and marks it Issued.
+    async function fillFor(id, funderName, onNote) {
+      const kind = kindOf(funderName || '');
+      if (!kind || busy) return { ok: false, note: '' };
+      invoiceId = String(id); kindNow = kind; hook = onNote || null; note = ''; noteErr = false;
+      await fill();
+      hook = null;
+      return { ok: !noteErr && !busy && /^Filling/.test(note), note, error: noteErr };
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
-    window.upcPortalFill = { version: VERSION, conditionFrom, brief, readClaim };
+    window.upcPortalFill = { version: VERSION, conditionFrom, brief, readClaim, fillFor, kindOf };
   }
 
   // ================================================================== the insurer's portal

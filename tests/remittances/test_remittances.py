@@ -462,7 +462,7 @@ async def main():
         listed = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] > tbody > tr:not([data-upc-detail])')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         check('listed with its insurer, date, total, invoices and history', len(listed) == 1 and 'WPA' in listed[0] and '08-Oct-2026' in listed[0] and '£ 254.00' in listed[0] and 'UPC-40002' in listed[0] and 'Read' in listed[0], listed)
         acts = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] table[data-upc-list] > tbody > tr:not([data-upc-detail]) > td [data-act]')].map(b => b.textContent)")
-        check('each row: View (Hide on the one open), and Open PDF for the copy filed on the profile', acts[:2] == ['Hide', 'Open PDF'], acts)
+        check('each row: View, Hide on the one open (its Open PDF in its details, CH 23 Dec 2026)', acts[:1] == ['Hide'] and 'Open PDF' not in acts[:2], acts)
         det = await pg.evaluate("[!!document.querySelector('[data-upc-remittances] tr[data-upc-detail] .upc-rem-results'), !document.querySelector('[data-upc-remittances] .upc-rem-new'), !!document.querySelector('[data-upc-remittances] .upc-rem-detail [data-act=delete]')]")
         check('the remittance read opens under its own row in the list, with Delete and Close (CH, 11 Dec 2026)', det == [True, True, True], det)
         check('the reading\'s PDF can be opened from the page', await pg.evaluate("!!document.querySelector('[data-upc-remittances] a.upc-rem-pdf[href^=\"blob:\"]')"))
@@ -482,7 +482,7 @@ async def main():
               [l['rebate'] for l in p2['lines']] == [6000, 6000, 6000] and not p2['pending'] and f2['status'] == 'issued', (p2, f2['status']))
         tk = S['tasks'].get(102, [])
         check('says it was put back, and a task for CH on the funder invoice', 'Everything on UPC-40002 was put back as it was' in log0 and len(tk) == 1
-              and tk[0].get('form[title]') == 'Remittances stopped on UPC-40002: please check' and tk[0].get('form[linkPrGs][]') == '31' and 'put back as it was' in str(tk[0].get('form[comment]')), (log0[-600:], tk))
+              and tk[0].get('form[title]') == 'Remittance stopped on UPC-40002: check it' and tk[0].get('form[linkPrGs][]') == '31' and 'put back as it was' in str(tk[0].get('form[comment]')), (log0[-600:], tk))
         check('no excess task when the move failed', 202 not in S['tasks'], S['tasks'])
         S['tasks'].clear(); S['statuses'] = []; S['linedates'] = 0
         # Retry (CH, 9 Dec 2026): once it's put right in Halaxy, everything is checked again without reading the PDF again,
@@ -890,7 +890,7 @@ async def main():
             await idle(pg, 500)
         # Attached is what Halaxy shows (CH, 15 Dec 2026): this scanned one attached by hand to every invoice is attached,
         # however it was read, and stays so
-        adate = re.search(r'\d{4}-\d\d-\d\d', got['head']).group(0)
+        adate = datetime.datetime.strptime(re.search(r'\d\d-[A-Z][a-z]{2}-\d{4}', got['head']).group(0), '%d-%b-%Y').strftime('%Y-%m-%d')   # shown as Halaxy writes dates
         ids = await pg.evaluate("[...document.querySelectorAll('[data-upc-remittances] .upc-rem-results tbody tr a[href*=\"/invoice/\"]')].map(a => +a.href.match(/invoice\\/(\\d+)/)[1])")
         for i in set(ids):
             S['attachments'].setdefault(i, []).append({'id': 990 + i, 'title': adate + '.pdf', 'category': '2', 'comments': ''})
@@ -938,7 +938,7 @@ async def main():
             await until(pg, "!document.querySelector('.upc-rem-list').innerText.includes('Not checked') && !document.querySelector('[data-upc-remittances] [data-act=check]').disabled", timeout=60)
         got = await pg.evaluate("""[...document.querySelectorAll('.upc-rem-list .card')].map(c => [c.querySelector('h2').textContent,
             [...c.querySelectorAll('table[data-upc-list] > tbody > tr:not([data-upc-detail])')].map(r => r.cells[2].textContent + '|' + r.cells[5].innerText.replace(/\\s+/g, ' '))])""")
-        check('for you: excess to move, deposit ready', got[0][0] == 'Needs Action (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit to apply Deposit of £ 120.00 on the profile'], got)
+        check('for you: excess to move, deposit ready', got[0][0] == 'Needs Action (2)' and got[0][1] == ['|Excess to move UPC-40001 £ 36.00', '|Deposit to apply Deposit of £ 120.00 received'], got)
         check('waiting: money not in the bank, patient owes the excess', got[1][0] == 'In Progress (2)' and sorted(got[1][1]) == ['|Not in the bank 1 of 1 invoice unpaid', '|Patient owes excess UPC-30002'], got)
         check('settled once everything is paid', got[2][0] == 'Settled (1, last 90 days)' and got[2][1] == ['|Settled'], got)
         hist = await pg.evaluate("document.querySelectorAll('.upc-rem-list .card')[2].querySelector('tbody tr').cells[6].innerText")
@@ -1000,7 +1000,7 @@ async def main():
         await pg.click(".upc-rem-list [data-act=hold][data-pid='205']")
         await until(pg, row + " && " + row + ".querySelector('[data-act=back]') && !!document.querySelector('.upc-toast')", timeout=30)
         got = await pg.evaluate("[" + row + ".cells[5].innerText.replace(/\\s+/g, ' '), " + row + ".cells[6].innerText, document.querySelector('.upc-toast').innerText, [..." + row + ".querySelectorAll('button')].map(b => b.textContent)]")
-        check('held at once, with Undo: Excess held, in the history, Release and Move Back', got[0] == 'Excess held UPC-30005' and 'Excess on UPC-30005 held (disputed with the insurer)' in got[1] and got[2].startswith('Held: UPC-30005.') and 'Undo' in got[2]
+        check('held at once, with Undo: Excess held, in the history, Release and Move Back', got[0] == 'Excess held UPC-30005' and 'Excess on UPC-30005 held (disputed with the insurer)' in got[1] and got[2].startswith('Excess held: UPC-30005.') and 'Undo' in got[2]
               and got[3][-2:] == ['Release', 'Move back'], got)
         regnote = next((n['html'] for n in S.get('notes', []) if 'UPC shared list: Remittances' in n['html']), '').replace('&quot;', '"')
         check('the hold is shared with every PC (Schedule excess reads it)', '"held":{"205":[' in regnote, regnote[-300:])
@@ -1035,7 +1035,7 @@ async def main():
         keys = await pg.evaluate("Object.keys(UPC.storage('upc-remit-reg:').get('result').items).filter(k => k.startsWith('WPA remittance 2026-10-08'))")
         hist = await pg.evaluate("(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'] || { hist: [] }).hist.map(h => h[2])")
         rec5 = await pg.evaluate("UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00']")
-        check('an excess the list didn\'t know was moved (by hand): recorded, with the patient invoice it went to', any('on UPC-40002 found moved to UPC-30002 (not by Remittances)' in h[2] for h in rec5['hist'])
+        check('an excess the list didn\'t know was moved (by hand): recorded, with the patient invoice it went to', any('on UPC-40002 found moved to UPC-30002 (by hand)' in h[2] for h in rec5['hist'])
               and [m['n'] for m in rec5['moved'].get('UPC-40002', [])] == ['UPC-30002'], (rec5['hist'], rec5['moved']))
         check('one row in the list, renamed, "Read again" in its history', keys == ['WPA remittance 2026-10-08 £ 254.00'] and hist[0] == 'Read' and 'Read again' in hist, (keys, hist, await pg.evaluate("JSON.stringify(UPC.storage('upc-remit-reg:').get('result').items['WPA remittance 2026-10-08 £ 254.00'])"), log5[-900:]))
         S['unpaid'] = []
