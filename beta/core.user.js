@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.127
+// @version      0.1.128
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.127';
+  const VERSION = '0.1.128';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2726,6 +2726,24 @@
     s.textContent = NATIVE_CSS;
     (document.head || document.documentElement).appendChild(s);
   }
+
+  // Logged out for inactivity, Halaxy blurs its page behind the Login box for privacy (filter: blur(0.5em) on
+  // .layout-wrapper; capture 23 Dec 2026). What we add sits outside that box (our pages, the Health check and Outstanding
+  // pills, our pop-ups), so it stayed sharp, and our pop-ups even sat above the Login box (CH, 23 Dec 2026). While
+  // Halaxy's page is blurred, everything else on the page is blurred too and can't be clicked, except Halaxy's own
+  // pop-ups and their shading (the Login box), and our pop-ups are hidden until Halaxy takes the blur off again.
+  // Its own stylesheet, on from the start, as it is about the page rather than our elements.
+  function followHalaxyBlur() {
+    if (document.getElementById('upc-follows-halaxy-blur')) return;
+    const s = document.createElement('style');
+    s.id = 'upc-follows-halaxy-blur';
+    s.textContent = 'body:has(> .layout-wrapper[style*="blur"]) > :not(.layout-wrapper):not(.modal):not(.bootbox):not(.modal-backdrop):not(script):not(style):not(template) { filter: blur(0.5em) !important; pointer-events: none !important; user-select: none !important; }\n' +
+      'body:has(> .layout-wrapper[style*="blur"]) > .upc-dialog { visibility: hidden !important; }';
+    const into = document.head || document.documentElement;
+    if (into) into.appendChild(s);
+    else document.addEventListener('readystatechange', followHalaxyBlur, { once: true });
+  }
+  followHalaxyBlur();
 
   // A run of steps shown as a progress bar with one line for the current step; the steps themselves go to a log,
   // shown when asked for (CH, 13 Nov 2026: no step-by-step output while it works). Problems are always shown once
