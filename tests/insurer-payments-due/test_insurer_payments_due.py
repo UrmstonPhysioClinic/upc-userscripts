@@ -168,6 +168,26 @@ async def main():
         check('menu item under Finances with the count (Issued, under 6 months)', badge == '3', badge)
         native = await pg.evaluate("document.querySelector('[data-upc-funder-chaser]').classList.contains('upc-native') && !!document.querySelector('[data-upc-funder-chaser] table.table.table-bordered')")
         check('native look', native)
+        # Logged out for inactivity (CH, 23 Dec 2026): Halaxy blurs its page behind the Login box; ours follows, can't be
+        # clicked, and our pop-ups are hidden, while Halaxy's own pop-up (the Login box) stays sharp
+        blur = await pg.evaluate("""(async () => {
+          let w = document.querySelector('body > .layout-wrapper');
+          if (!w) { w = document.createElement('div'); w.className = 'layout-wrapper'; document.body.prepend(w); }
+          const login = document.createElement('div'); login.className = 'bootbox modal fade show'; document.body.appendChild(login);
+          const d = UPC.ui.dialog({ title: 'Test', key: 'upc-test-blur' });
+          const shell = document.querySelector('[data-upc-funder-chaser]'); let top = shell; while (top.parentElement !== document.body) top = top.parentElement;
+          const look = () => [getComputedStyle(top).filter, getComputedStyle(top).pointerEvents, getComputedStyle(d.root).visibility, getComputedStyle(login).filter];
+          const before = look();
+          w.style.filter = 'blur(0.5em)';
+          await new Promise((ok) => setTimeout(ok, 50));
+          const during = look();
+          w.style.filter = '';
+          await new Promise((ok) => setTimeout(ok, 50));
+          const after = look();
+          d.close(); login.remove();
+          return [before, during, after];
+        })()""")
+        check('Halaxy blurs its page: ours blurs too and can\'t be clicked, our pop-ups hide, the Login box stays sharp; all back after', blur[0] == ['none', 'auto', 'visible', 'none'] and blur[1][0].startswith('blur') and blur[1][1] == 'none' and blur[1][2] == 'hidden' and blur[1][3] == 'none' and blur[2] == blur[0], blur)
         # Timings (CH, 19 Dec 2026): the page's check is timed on this PC, with its requests
         tl = await pg.evaluate("UPC.timing.log().filter((r) => r.label === 'ipd')")
         check('the check is timed: its requests and its slowest request', len(tl) == 1 and tl[0]['requests'] >= 1 and tl[0]['slowest'] and tl[0]['slowest']['path'].startswith('/') and tl[0]['why'] == 'automatic', tl)
