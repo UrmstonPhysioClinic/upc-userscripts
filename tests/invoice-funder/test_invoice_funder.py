@@ -29,9 +29,9 @@ hx = lambda day: day.strftime('%d-%b-%Y')
 
 def fresh(extra_line_on_latest=False, refuse_status=False, broken_merge=False, shift=1):
     S = {'invoices': {}, 'calls': [], 'calls_read': [], 'dates': {}, 'shift': shift, 'next_org': 9001, 'refuse_status': refuse_status, 'broken_merge': broken_merge}
-    def inv(iid, days, status='', note='', claim=CLAIM, billed=False, amount=4000, ref=None, lines=None, inv_status=''):
+    def inv(iid, days, status='', note='', claim=CLAIM, billed=False, amount=4000, ref=None, lines=None, inv_status='', paid=False):
         day = d(days)
-        S['invoices'][iid] = {'id': iid, 'claim': claim, 'billed': billed, 'ref': ref, 'status': inv_status,
+        S['invoices'][iid] = {'id': iid, 'claim': claim, 'billed': billed, 'ref': ref, 'status': inv_status, 'paid': paid,
                               'lines': lines or [{'lineId': iid + 1000, 'appt': iid + 2000, 'day': day, 'amount': amount, 'status': status, 'note': note}]}
     inv(1001, 60, ref=(1, 5))
     inv(1002, 45, status='did-not-attend', note='Late cancellation. | Bill Bupa? Check policy first.')
@@ -43,6 +43,7 @@ def fresh(extra_line_on_latest=False, refuse_status=False, broken_merge=False, s
     inv(1008, 15, amount=0)                # £0 fee
     inv(1009, 10, ref=(6, 5))              # beyond the authorisation
     inv(1010, 35, inv_status='issued')     # Issued in the cogwheel, not yet billed
+    inv(1011, 40, paid=True)               # paid in full: not in the Unpaid Invoices report, never opened
     if extra_line_on_latest:               # latest invoice also holds an unticked DNA fee
         S['invoices'][1009]['lines'].append({'lineId': 2099, 'appt': 3099, 'day': d(9), 'amount': 4000, 'status': 'did-not-attend', 'note': 'No show'})
     S['orgs'] = {7777: {'number': 'UPC-7777', 'lines': [], 'patient': 'Another Patient'}}
@@ -118,12 +119,38 @@ def bill_popup(iid):
             "<tr><td><input type='radio' name='form[orgInvoice]' value='7777' checked></td><td>UPC-7777</td><td>Another Patient</td></tr></tbody></table></form>")
 
 
+REPORT_COLS = ['Invoice / Deposit', 'Date', 'Due Date', 'Practitioner', 'Payer ID', 'Payer', 'Funder', 'Category', 'Fee', 'Quantity',
+               'Appointment Status', 'Invoice Status', 'Tax', 'Amount', 'Payments', '', 'Date', 'Method', 'Payments Inc. Fees', 'Balance', '']
+
+
+def report_html():
+    # The Unpaid Invoices report: every invoice not paid in full (billed ones too: the insurer hasn't paid yet).
+    body = ''
+    for iid, inv in S['invoices'].items():
+        if inv.get('paid'):
+            continue
+        total = sum(l['amount'] for l in inv['lines'])
+        v = {'Invoice / Deposit': "<a href='/a/pr/555/invoice/%d'>UPC-%d</a>" % (iid, iid), 'Date': hx(inv['lines'][0]['day']), 'Payer ID': 'P-%d' % PATIENT,
+             'Payer': 'Patient Test', 'Funder': 'Bupa', 'Fee': 'Follow-Up', 'Invoice Status': 'Issued' if inv['status'] == 'issued' else 'Active',
+             'Amount': '£%.2f' % (total / 100), 'Balance': '£%.2f' % (total / 100)}
+        body += '<tr>' + ''.join('<td>%s</td>' % (v.get(c, '') if c else '') for c in REPORT_COLS) + '</tr>'
+    head = '<thead><tr>%s</tr></thead>' % ''.join('<th>%s</th>' % c for c in REPORT_COLS)
+    return "<html><body><table class='table-report'>%s<tbody>%s<tr><td colspan='13'>Total</td></tr></tbody></table></body></html>" % (head, body)
+
+
 async def halaxy(route):
     req = route.request
     u = urllib.parse.urlparse(req.url)
     p = u.path
     form = urllib.parse.parse_qs(req.post_data or '', keep_blank_values=True) if req.method == 'POST' else {}
     js = lambda o: route.fulfill(body=json.dumps(o), content_type='application/json')
+    S.setdefault('opened', [])
+    if p.endswith('/report/finance/0'):
+        S['reports'] = S.get('reports', 0) + 1
+        return await route.fulfill(body=report_html(), content_type='text/html')
+    if p.endswith('/invoice/list-data') and req.method == 'POST':
+        ids = sorted(i for i, inv in S['invoices'].items() if inv['billed']) if 'Pending' in (req.post_data or '') else []
+        return await js({'rowData': [{'id': i, 'status': 'Pending'} for i in ids], 'lastRow': len(ids)})
     if p.endswith('/lookup/practitioner'):
         return await js([{'id': 11, 'name': 'Prac One'}])
     if p.endswith('/calendar/json'):
@@ -209,6 +236,7 @@ async def halaxy(route):
     m = re.search(r'/invoice/(?:\d+/)?(\d+)/?$', p)   # /invoice/{id} or /patient/invoice/{patient}/{id}
     if m:
         iid = int(m.group(1))
+        S['opened'].append(iid)
         if iid in S['invoices']:
             return await route.fulfill(body=invoice_html(iid), content_type='text/html')
         if iid in S['orgs']:
@@ -282,21 +310,26 @@ async def main():
         check('£0 fee listed but not ticked', not by['UPC-1008']['ticked'] and '£ 0.00 fee' in by['UPC-1008']['text'])
         check('beyond the authorisation flagged', 'Appointment 6 of 5 authorised: beyond the authorisation' in by['UPC-1009']['text'], by['UPC-1009']['text'])
         note = await pg.evaluate(root + ".textContent")
-        left = await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] .text-muted li')].map((li) => li.textContent)")
-        want = {'UPC-1004': 'future-dated', 'UPC-1005': 'older than 6 months', 'UPC-1006': 'another claim or self-funded', 'UPC-1007': 'already billed to the funder', 'UPC-1010': 'invoice is Issued'}
-        check('lists each left-out invoice with its date and reason', len(left) == 5 and all(any(li.startswith(k + ', ') and re.search(r'\d\d-[A-Z][a-z]{2}-\d{4}: ' + v + '$', li) for li in left) for k, v in want.items()), left)
+        # Only what could be billed is opened (CH, 23 Dec 2026): not the old, future, paid in full or already billed ones
+        check('opens only invoices that could be billed', sorted(set(S['opened'])) == [1001, 1002, 1003, 1006, 1008, 1009, 1010] and S.get('reports') == 1, (sorted(set(S['opened'])), S.get('reports')))
+        check('no list of left-out fees; one line says what is listed', 'Not shown' not in note and 'Unbilled fees on this claim from the last 6 months.' in note, note[-600:])
+        warn = await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] .alert-warning')].map((x) => x.textContent)")
+        check('a recent fee on an Issued invoice of this claim: a warning naming it', any(w.startswith('UPC-1010 (' + hx(d(35)) + ', £ 40.00) also needs billing to Bupa') and "because it's Issued: open it and press Invoice Funder." in w for w in warn), warn)
+        will = await pg.evaluate(root + ".querySelector('p.upc-gap') && " + root + ".querySelector('p.upc-gap').textContent")
+        check('the line above the button says what will change', will and 'UPC-1001 and UPC-1003 are merged onto UPC-1009 (marked Issued), and a new Bupa Healthcare invoice is made, due ' in will, will)
         check('fees on the open invoice say so', 'On this invoice' in by['UPC-1003']['text'] and 'On this invoice' not in by['UPC-1001']['text'], by['UPC-1003']['text'])
-        check('button says Merge and invoice funder when fees come from several invoices', await pg.evaluate(root + ".querySelector('[data-a=next]').textContent") == 'Merge and invoice funder')
-        check('nothing changed before confirming', S['calls'] == [], S['calls'])
-        check('Issued invoice left out', 'UPC-1010' not in by and S['invoices'][1010]['status'] == 'issued')
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
-        conf = await pg.evaluate(root + ".querySelector('.upc-log').innerText")
-        check('confirm step explains what will happen', 'Merge 3 fees (£ 120.00)' in conf and 'on a new invoice' in conf, conf)
+        check('one button names the action and amount (CH, 23 Dec 2026)', await pg.evaluate(root + ".querySelector('[data-a=go]').textContent") == 'Bill Bupa Healthcare £ 120.00')
+        check('nothing changed before pressing it', S['calls'] == [], S['calls'])
+        check('Issued invoice not offered', 'UPC-1010' not in by and S['invoices'][1010]['status'] == 'issued')
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
         await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
         done = await pg.evaluate(root + ".textContent")
         check('merged first, onto the latest chosen invoice, then billed once, then marked Issued', [c[0] for c in S['calls']] == ['merge', 'bill', 'status', 'linedate', 'dates'] and S['calls'][0][1] == 1009 and S['calls'][0][2] == [2001, 2003] and S['calls'][1][1] == 1009, S['calls'])
-        check('the Billed line gives the funder invoice\'s total (all the fees), not one fee', '(£ 120.00), and' in done and 'Check UPC' not in done, done[-400:])
+        okline = await pg.evaluate(root + ".querySelector('.upc-ok').textContent")
+        check('result: billed to the insurer, the new invoice and its total', okline == 'Billed to Bupa Healthcare: UPC-9001, £ 120.00.', okline)
+        nxt = await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] .upc-actions .btn')].map((b) => [b.textContent, b.className, b.getAttribute('href')])")
+        check('the next step is the primary button (Bupa: the portal); Close beside it', nxt == [['Close', 'btn btn-outline-primary', None], ['Fill on the Bupa Portal', 'btn btn-primary', '/a/pr/555/invoice/9001#upc-portal-fill']], nxt)
+        check('no step log or dates line when nothing went wrong', 'View log' not in done and 'invoice date' not in done and 'Fee date' not in done and 'Check UPC' not in done, done[-500:])
         check('billed as a NEW organisation invoice, keeping the patient invoice', S['calls'][1][2:] == ('0', 'no'), S['calls'])
         check('never used Halaxy\'s pre-selected invoice for another patient', S['orgs'][7777]['lines'] == [])
         org = S['orgs'].get(9001, {})
@@ -325,10 +358,6 @@ async def main():
         odays = sorted(hx(l['day']) for l in S['orgs'][9001]['lines'])
         check('Halaxy\'s wrong fee date on the funder invoice corrected to the patient fee\'s date', len(ld) == 1 and pdays == odays, (ld[:1], pdays, odays))
         check('only the date changed on that fee', ld and ld[0][2].get('form[amount]') == '%.2f' % 40 and ld[0][2].get('form[_token]') == 'LT-%d' % ld[0][1], ld[0][2] if ld else None)
-        check('result says which fee date was corrected', 'Fee date corrected on UPC-9001' in done, done[-500:])
-        check('result gives the funder invoice dates', 'invoice date ' + lab(today) + ', due ' + lab(due) in done, done[-400:])
-        check('result says the invoice is marked Issued', 'UPC-1009 is marked Issued' in done, done[-300:])
-        check('reports the result with the new invoice number', 'Billed.' in done and 'UPC-9001' in done and '£ 120.00'.replace(' ', '') in done.replace(' ', ''), done[-300:])
         check('no page errors', not errors, errors)
         await ctx.close()
 
@@ -339,11 +368,10 @@ async def main():
         await pg.evaluate("""(() => { for (let n = 0; n < 20; n++) {
             const c = [...document.querySelectorAll('[data-upc-bill-funder] tbody input[type=checkbox]')].find((b) => b.checked !== b.closest('tr').textContent.includes('UPC-1003'));
             if (!c) return; c.click(); } })()""")
-        lbl = await pg.evaluate(root + ".querySelector('[data-a=next]').textContent")
-        check('button says Invoice funder when nothing needs merging', lbl == 'Invoice funder', lbl)
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
-        conf = await pg.evaluate(root + ".querySelector('.upc-log').innerText")
-        check('confirmation says there is nothing to merge', 'Merge' not in conf and 'from UPC-1003' in conf, conf)
+        lbl = await pg.evaluate(root + ".querySelector('[data-a=go]').textContent")
+        check('one fee: the button names the amount', lbl == 'Bill Bupa Healthcare £ 40.00', lbl)
+        will = await pg.evaluate(root + ".querySelector('p.upc-gap').textContent")
+        check('the line says there is nothing to merge', 'merged' not in will and will.startswith('A new Bupa Healthcare invoice is made from UPC-1003 (marked Issued), due '), will)
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
         await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
         check('billed without a merge', [c[0] for c in S['calls']] == ['bill', 'status', 'linedate', 'dates'], [c[0] for c in S['calls']])
@@ -355,25 +383,22 @@ async def main():
         # tick everything except the two did-not-attend fees, so 1009's attended fee can be the target
         await pg.evaluate("""(() => { for (let n = 0; n < 20; n++) {
             const c = [...document.querySelectorAll('[data-upc-bill-funder] tbody input[type=checkbox]')].find((b) => {
-              const t = b.closest('tr').textContent; const want = !/did not attend/i.test(t) && !/£ 0\.00/.test(t); return b.checked !== want; });
+              const t = b.closest('tr').textContent; const want = !/did not attend/i.test(t) && !/£ 0\\.00/.test(t); return b.checked !== want; });
             if (!c) return; c.click(); } })()""")
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
-        await until(pg, root + ".querySelector('[data-a=zeronext]') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
+        await until(pg, root + ".querySelector('input[data-z]') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
         txt = await pg.evaluate(root + ".textContent")
         rows = await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] input[data-z]')].map((r) => r.dataset.z + ':' + r.value + ':' + r.checked)")
         check('offers Keep or Zero for each left-out cancelled / did-not-attend fee, Keep by default',
               sorted(rows) == ['2002:keep:true', '2002:zero:false', '2099:keep:true', '2099:zero:false'], rows)
         check('shows their comments', 'Late cancellation.' in txt and 'No show' in txt, txt[-500:])
-        check('Zero button disabled until a fee is set to zero', await pg.evaluate(root + ".querySelector('[data-a=zeronext]').disabled"))
+        check('no £ 0.00 button until a fee is set to £ 0.00', await pg.evaluate("!" + root + ".querySelector('[data-a=zerogo]')"))
         before = len(S['calls'])
         await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] input[data-z][value=zero]')].find((r) => r.dataset.z === '2002').click()")
-        await pg.evaluate(root + ".querySelector('[data-a=zeronext]').click()")
-        conf = await pg.evaluate("([...document.querySelectorAll('[data-upc-bill-funder] .upc-log')].find((b) => b.innerText.startsWith('Confirm')) || {}).innerText || ''")
-        check('confirmation names the fee to zero', 'Set 1 fee to £ 0.00' in conf and 'UPC-1002' in conf and 'UPC-1009' not in conf, conf)
-        check('nothing zeroed before confirming', len(S['calls']) == before, S['calls'][before:])
+        zl = await pg.evaluate(root + ".querySelector('[data-a=zerogo]').textContent")
+        check('one press: the button says how many', zl == 'Set 1 to £ 0.00' and len(S['calls']) == before, (zl, S['calls'][before:]))
         await pg.evaluate(root + ".querySelector('[data-a=zerogo]').click()")
-        await until(pg, root + ".querySelector('[data-a=zeronext]') || " + root + ".querySelector('[data-a=reload]')", timeout=60)
+        await until(pg, "[...document.querySelectorAll('[data-upc-bill-funder] .upc-pill')].some((x) => /Set to|Not changed/.test(x.textContent))", timeout=60)
         zc = [c for c in S['calls'] if c[0] == 'zero']
         check('only the chosen fee is set to £0', [c[1] for c in zc] == [2002] and S['invoices'][1002]['lines'][0]['amount'] == 0, zc)
         sent = zc[0][2] if zc else {}
@@ -392,14 +417,12 @@ async def main():
             const c = [...document.querySelectorAll('[data-upc-bill-funder] tbody input[type=checkbox]')].find((b) => {
               const t = b.closest('tr').textContent; const want = !/did not attend/i.test(t) && !/£ 0\\.00/.test(t); return b.checked !== want; });
             if (!c) return; c.click(); } })()""")
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
-        await until(pg, root + ".querySelector('[data-a=zeronext]')", timeout=60)
+        await until(pg, root + ".querySelector('input[data-z]')", timeout=60)
         S['invoices'][1002]['billed'] = True   # someone billed it by hand meanwhile
         await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] input[data-z][value=zero]')].find((r) => r.dataset.z === '2002').click()")
-        await pg.evaluate(root + ".querySelector('[data-a=zeronext]').click()")
         await pg.evaluate(root + ".querySelector('[data-a=zerogo]').click()")
-        await until(pg, root + ".querySelector('[data-a=reload]')", timeout=60)
+        await until(pg, "[...document.querySelectorAll('[data-upc-bill-funder] .upc-pill')].some((x) => /Set to|Not changed/.test(x.textContent))", timeout=60)
         txt = await pg.evaluate(root + ".textContent")
         check('billed fee refused, unchanged', not [c for c in S['calls'] if c[0] == 'zero'] and S['invoices'][1002]['lines'][0]['amount'] == 4000 and 'may have been billed' in txt, txt[-300:])
         await ctx.close()
@@ -428,11 +451,24 @@ async def main():
         # A funder fee far from its patient fee's date is reported, not changed
         S = fresh(shift=10)
         ctx, pg, root, btn, errors = await open_panel(browser, 1003)
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
         await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
         done = await pg.evaluate(root + ".textContent")
         check('far-off fee date reported, not changed', not [c for c in S['calls'] if c[0] == 'linedate'] and 'Check the fee dates on UPC-9001' in done and '10 days' in done, done[-400:])
+        await ctx.close()
+
+        # Fill on the Bupa Portal in one press (CH, 23 Dec 2026): Portal fill fills the new invoice from here, then the new
+        # invoice opens (it marks itself Issued once submitted)
+        S = fresh()
+        ctx, pg, root, btn, errors = await open_panel(browser, 1003)
+        await pg.evaluate("window.upcPortalFill = { fillFor: async (id, name) => { window.__pf = [String(id), name]; return { ok: true, note: 'Filling on the Bupa portal' }; } }")
+        await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
+        await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
+        cls = await pg.evaluate(root + ".querySelector('[data-a=portal]') && " + root + ".querySelector('[data-a=portal]').className")
+        check('Portal fill loaded: the primary button fills from here', cls == 'btn btn-primary', cls)
+        async with pg.expect_navigation():
+            await pg.evaluate(root + ".querySelector('[data-a=portal]').click()")
+        check('filled for the new invoice, then the new invoice opened', pg.url.endswith('/a/pr/555/invoice/9001'), pg.url)
         await ctx.close()
 
         # Escape closes it while nothing is running
@@ -445,7 +481,6 @@ async def main():
         # Scenario 2: the latest invoice also holds an unticked fee -> merge onto another invoice instead
         S = fresh(extra_line_on_latest=True)
         ctx, pg, root, btn, errors = await open_panel(browser, 1003)
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
         await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
         merge = [c for c in S['calls'] if c[0] == 'merge']
@@ -457,13 +492,26 @@ async def main():
         # Scenario 3: Halaxy does not apply the status change -> billing still reported, with a warning
         S = fresh(refuse_status=True)
         ctx, pg, root, btn, errors = await open_panel(browser, 1003)
-        await pg.evaluate(root + ".querySelector('[data-a=next]').click()")
         await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
         await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
         done = await pg.evaluate(root + ".textContent")
-        check('billing still reported when the status does not stick', 'Billed.' in done and 'UPC-9001' in done, done[-300:])
-        check('warns to set Issued with the cogwheel', 'could not be marked Issued' in done and 'Set it with the cogwheel' in done, done[-300:])
+        check('billing still reported when the status does not stick', 'Billed to Bupa Healthcare: UPC-9001' in done, done[-300:])
+        check('warns to set Issued in Settings (cog)', 'could not be marked Issued' in done and 'set its status in Settings (cog)' in done, done[-300:])
         check('no page errors (scenario 3)', not errors, errors)
+        await ctx.close()
+
+        # Opened on an Issued invoice (CH, 23 Dec 2026): its own fee is offered and billed on its own; the claim's other
+        # unbilled fees are named, to bill from their own invoices
+        S = fresh()
+        ctx, pg, root, btn, errors = await open_panel(browser, 1010)
+        rows = await pg.evaluate("[..." + root + ".querySelectorAll('tbody tr')].map(r => r.querySelector('a').textContent)")
+        warn = await pg.evaluate("[...document.querySelectorAll('[data-upc-bill-funder] .alert-warning')].map((x) => x.textContent)")
+        check('Issued invoice: its own fee offered', rows == ['UPC-1010'], rows)
+        check('Issued invoice: the others named, to bill from their own invoices', any(w.startswith('UPC-1001 (') and 'because this invoice is Issued: open it and press Invoice Funder.' in w for w in warn) and not any(w.startswith('UPC-1011') for w in warn), warn)
+        await pg.evaluate(root + ".querySelector('[data-a=go]').click()")
+        await until(pg, root + ".querySelector('.upc-ok') || " + root + ".querySelector('.upc-log .upc-err')", timeout=60)
+        check('Issued invoice billed on its own, without a merge', [c[0] for c in S['calls']][:1] == ['bill'] and S['calls'][0][1] == 1010, S['calls'])
+        check('no page errors (Issued invoice)', not errors, errors)
         await ctx.close()
 
         # Scenario 4: a safety stop shows its own message and changes nothing

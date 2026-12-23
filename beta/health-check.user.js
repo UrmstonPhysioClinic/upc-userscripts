@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Health check (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      1.1.84
+// @version      1.1.85
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/health-check.user.js
@@ -31,7 +31,7 @@
   if (window.__hxHealth) return;
   window.__hxHealth = true;
 
-  const VERSION = '1.1.84';
+  const VERSION = '1.1.85';
   const KEY = 'upc-health:';
   const DATA_EVERY_HOURS = 24;
   const ERRORS_KEEP_HOURS = 24;
@@ -829,7 +829,7 @@
 
   // How long each page's check takes on this PC (core's UPC.timing; CH, 19 Dec 2026: an audit of timings and requests).
   const PAGE_NAMES = { cof: 'Cards on File', upi: 'Unpaid Private Invoices', rr: 'Record Retention', rq: 'Review Requests', oer: 'Open-Ended Recalls',
-    pf: 'Patient Forms', rtb: 'Ready to Bill', ipd: 'Insurer Payments Due', rem: 'Remittances', md: 'Missing Details', todo: 'To Do', bank: 'Bank Statement' };
+    pf: 'Patient Forms', rtb: 'Ready to Bill', ipd: 'Overdue Insurer Payments', rem: 'Remittances', md: 'Missing Details', todo: 'To Do', bank: 'Bank Statement' };
   function showTimings() {
     const U = window.UPC;
     if (!U || !U.timing || !U.ui || !U.ui.dialog) return;

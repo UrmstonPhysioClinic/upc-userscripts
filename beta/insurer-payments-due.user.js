@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Insurer payments due (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.0
+// @version      0.2.1
 // @upc-was      funder-chaser.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/insurer-payments-due.user.js
@@ -37,7 +37,7 @@
   if (window.__hxFunderChaser) return;
   window.__hxFunderChaser = true;
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const ROUTE = 'upc-funder-chaser';
   const MENU_CLS = 'upc-fc-menu';
   const ALLOWED = () => rule('insurerPayments.people', ['Carl Healy']);
@@ -139,7 +139,7 @@
     const r = store.get('result', null);
     let b = a.querySelector('.upc-fc-badge');
     const n = r ? r.overdue : 0;
-    if (U().todo) U().todo.publish('insurer-payments-due', { title: 'Insurer payments due', cls: MENU_CLS, href: a.getAttribute('href'), count: n, rows: r ? r.rows.filter((x) => x.issued).slice(0, 3).map((x) => x.funder + ', ' + x.number + ', ' + fmt(x.balance === null ? x.amount : x.balance)) : [] });
+    if (U().todo) U().todo.publish('insurer-payments-due', { title: 'Overdue Insurer Payments', cls: MENU_CLS, href: a.getAttribute('href'), count: n, rows: r ? r.rows.filter((x) => x.issued).slice(0, 3).map((x) => x.funder + ', ' + x.number + ', ' + fmt(x.balance === null ? x.amount : x.balance)) : [] });
     if (!n) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('span'); b.className = 'upc-fc-badge'; a.appendChild(b); }
     const text = n > 99 ? '99+' : String(n);
@@ -195,8 +195,8 @@
     if (!xs.length || !seesOld()) return;
     const total = xs.reduce((t, y) => t + owed(y), 0);
     const q = xs.length === 1
-      ? '<p>Write off ' + esc(xs[0].number) + ' (' + esc(xs[0].funder) + ', ' + esc(label(xs[0].when)) + ', ' + esc(fmt(owed(xs[0]))) + ')? Its status is set to Write-off.</p>'
-      : '<p>Write off ' + xs.length + ' insurer invoices, ' + esc(fmt(total)) + ' in all? Their status is set to Write-off.</p><p class="text-muted">' +
+      ? '<p>Write off ' + esc(xs[0].number) + ' (' + esc(xs[0].funder) + ', ' + esc(label(xs[0].when)) + ', ' + esc(fmt(owed(xs[0]))) + ')?</p>'
+      : '<p>Write off ' + xs.length + ' insurer invoices, ' + esc(fmt(total)) + ' in all?</p><p class="text-muted">' +
         esc(xs.slice(0, 10).map((y) => y.number).join(', ') + (xs.length > 10 ? ' and ' + (xs.length - 10) + ' more' : '')) + '</p>';
     if (!(await confirmBox('Write off?', q, xs.length === 1 ? 'Write off' : 'Write off ' + xs.length))) return;
     xs.forEach((y) => jobs.push({ id: y.id, number: y.number }));
@@ -239,7 +239,7 @@
     if (!root) return;
     const kept = store.get('result', null), r = live().shown(kept);
     const bq = U().ui.batch('insurer-payments-due', 'Writing off', 'written off', jobs.length + (jobBusy !== null ? 1 : 0), state.errors.length);
-    let h = '<div class="upc-fc">' + U().ui.page.bar('Insurer payments due', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
+    let h = '<div class="upc-fc">' + U().ui.page.bar('Overdue Insurer Payments', '<button type="button" class="btn btn-outline-primary" data-a="refresh" ' + (state.running ? 'disabled' : '') + '>' + (state.running ? 'Checking...' : 'Check now') + '</button>', bq || (state.running ? U().ui.run.inline(state.status) : r ? U().ui.page.checked(r.at) : kept ? U().ui.page.outOfDate(kept.at) : ''));
     if (state.error) h += '<div class="alert alert-danger upc-err">' + esc(state.error) + '</div>';
     state.errors.forEach((m) => { h += '<div class="alert alert-danger upc-err">' + esc(m) + '</div>'; });
     if (r) {
@@ -301,20 +301,20 @@
       if (e.target.closest('[data-a=bulk]')) writeOff(U().ui.list.picked('old'));
     });
     // The page's help pop-up (core's UPC.ui.help; CH, 16 Dec 2026).
-    if (U().ui.help) U().ui.help.set('Insurer payments due', [
+    if (U().ui.help) U().ui.help.set('Overdue Insurer Payments', [
       "<h6>What This Page Is For</h6>",
       "<p>Insurer invoices marked Issued that still aren't paid a while after their invoice date (30 days unless changed in Clinic settings), oldest first, to chase with the insurer.</p>",
       ...(seesOld() ? ["<h6>Unpaid After 6 Months</h6>",
-        "<p>Insurer invoices over 6 months old that are still unpaid, Issued or Active, newest first, to clear up: record any payment found in Halaxy, or press <b>Write off</b> (after confirming, the invoice's status is set to Write-off). Tick several to write them off together; they are done one at a time. These aren't counted on the menu, To do or the Accounts overview.</p>"] : []),
+        "<p>Insurer invoices over 6 months old that are still unpaid, Issued or Active, newest first, to clear up: record any payment found in Halaxy, or press <b>Write off</b>. Tick several to write them off together; they are done one at a time. These aren't counted on the menu, To do or the Accounts overview.</p>"] : []),
       "<h6>How to Use It</h6>",
       "<ul><li>Each row is one invoice, with every fee on it counted. Invoices still Active after 30 days (not submitted yet) are in their own card: they are on Ready to bill under Billed, Not Submitted.</li>",
       "<li>Open the invoice to check it, then chase the insurer.</li>",
       "<li>The list is worked out by one PC for the clinic, twice a day, and shared, so every PC shows the same. It is worked out again before it is shown when it is over 10 minutes old or payments have been recorded since, and stays up to date while the page is open.</li></ul>",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>One of the Accounts pages.</p>",
       "<p>An invoice leaves this list once the insurer's payment is applied (Bank Statements and Remittances).</p>",
     ].join(''));
-    state.unmount = U().ui.mountPage('Insurer payments due', root, MENU_CLS);
+    state.unmount = U().ui.mountPage('Overdue Insurer Payments', root, MENU_CLS);
     render();
     const r = store.get('result', null);
     pullShared(0).then(() => {
@@ -343,7 +343,7 @@
     if (!allowed()) return;
     if (!document.getElementById('upc-fc-css')) { const st = document.createElement('style'); st.id = 'upc-fc-css'; st.textContent = CSS; document.head.appendChild(st); }
     // Under Finances, opening over Halaxy's Invoices page (as Ready to bill does).
-    U().ui.ensureMenuItem('Insurer payments due', (section) => {
+    U().ui.ensureMenuItem('Overdue Insurer Payments', (section) => {
       const inv = section && [...section.querySelectorAll('a.mainmenu-sublink')].find((a) => /^invoices$/i.test(U().clean(a.textContent)));
       return (inv ? inv.getAttribute('href').split('#')[0] : U().base() + '/invoice/') + '#' + ROUTE;
     }, MENU_CLS, /^finances?$/i);

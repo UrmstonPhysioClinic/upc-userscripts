@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts overview (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.2.1
+// @version      0.2.2
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts-overview.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts-overview.user.js
@@ -42,7 +42,7 @@
   if (window.__hxAccountsOverview) return;
   window.__hxAccountsOverview = true;
 
-  const VERSION = '0.2.1';
+  const VERSION = '0.2.2';
   const ROUTE = 'upc-accounts-overview';
   const MENU_CLS = 'upc-ovw-menu';
   const DAY = 864e5;
@@ -225,9 +225,9 @@
   // ------------------------------------------------------------------ the page
 
   // Needs attention, in order: [key, heading, the Accounts page it's worked on]
-  const GROUPS = [['bill', 'Due to Bill', 'upc-ready-to-bill'], ['unsent', 'Billed, Not Submitted', 'upc-ready-to-bill'], ['late', 'Insurer Payment Overdue', 'upc-funder-chaser'],
+  const GROUPS = [['bill', 'Due to Bill', 'upc-ready-to-bill'], ['unsent', 'Billed, Not Submitted', 'upc-ready-to-bill'], ['late', 'Overdue Insurer Payments', 'upc-funder-chaser'],
     ['remit', 'Remittances to Finish', 'upc-remittances'], ['bank', 'Bank Statements to Finish', 'upc-bank-statement'], ['excessNew', 'Excess Payment Not Scheduled', null],
-    ['excessUnpaid', 'Excess Unpaid After Its Card Payment', null], ['self', 'Self-Funded Unpaid', 'upc-old-balances']];
+    ['excessUnpaid', 'Excess Unpaid After Its Card Payment', null], ['self', 'Unpaid Self-Funded Invoices', 'upc-old-balances']];
 
   // [step, label, the Accounts page it's worked on]
   const INSURERS = [['unbilled', 'Not billed yet', 'upc-ready-to-bill'], ['unsent', 'Billed, not submitted', 'upc-ready-to-bill'],
@@ -254,9 +254,10 @@
         '<td class="number">' + (x.n === null ? '' : esc(x.label || inv(x.n))) + '</td><td class="number">' + esc(fmt(x.total)) + '</td></tr>';
       const step = ([k, label, route]) => row(label, s(k), 'upc-ovw-step', route);
       const head = '<thead><tr><th>Step</th><th class="number">Count</th><th class="number">Amount</th></tr></thead>';
+      const head0 = '<thead><tr><th></th><th class="number">Count</th><th class="number">Amount</th></tr></thead>';   // rows that aren't steps (CH, 23 Dec 2026)
       const depRow = { n: r.dep.n, total: r.dep.total, label: r.dep.n + ' deposit' + (r.dep.n === 1 ? '' : 's') };
       // The balance (CH, 18 Dec 2026): what is owed, what has arrived but isn't matched, what is left to come in.
-      h += '<div class="card"><div class="card-header"><h2>Summary</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0">' + head + '<tbody>' +
+      h += '<div class="card"><div class="card-header"><h2>Summary</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0">' + head0 + '<tbody>' +
         row('Owed to the clinic', owed, 'upc-ovw-total') +
         row('Received, not yet applied', depRow, '', 'upc-bank-statement') +
         row('Still to come in', { n: null, total: Math.max(0, owed.total - r.dep.total) }, 'upc-ovw-total') +
@@ -264,7 +265,7 @@
       // Over 6 months, to clear up (CH only by default): beside the figures, never part of them.
       if (seesOld()) {
         const old = add(OLD);
-        h += '<div class="card" data-upc-ovw-old><div class="card-header"><h2>Over 6 Months, to Clear Up (' + old.n + ', ' + esc(fmt(old.total)) + ')</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0">' + head + '<tbody>' +
+        h += '<div class="card" data-upc-ovw-old><div class="card-header"><h2>Over 6 Months, to Clear Up (' + old.n + ', ' + esc(fmt(old.total)) + ')</h2></div><div class="card-body p-0"><table class="table table-bordered w-100 m-0">' + head0 + '<tbody>' +
           OLD.map(step).join('') + '</tbody></table></div></div>';
       }
       // Needs attention: one card per kind, each row the item and where to act on it.
@@ -316,17 +317,17 @@
     '<h6>Needs Attention</h6>',
     '<dl><dt>Due to Bill</dt><dd>Patients Ready to Bill says to bill now.</dd>',
     '<dt>Billed, Not Submitted</dt><dd>Invoices billed to an insurer and not yet submitted (still Active): due for submission at once.</dd>',
-    '<dt>Insurer Payment Overdue</dt><dd>Submitted invoices unpaid 30 days after their date.</dd>',
+    '<dt>Overdue Insurer Payments</dt><dd>Submitted invoices unpaid 30 days after their date.</dd>',
     '<dt>Remittances to Finish</dt><dd>Remittances with something to do: not attached, an excess to move, an invoice to check, a deposit to apply, or the payment overdue.</dd>',
     '<dt>Bank Statements to Finish</dt><dd>Last month\'s statement not read (from the 15th), or payments on a statement still to record, to check, or with no remittance 10 days on.</dd>',
     '<dt>Excess Payment Not Scheduled</dt><dd>An excess billed to the patient with no card payment scheduled (held excesses left out).</dd>',
     '<dt>Excess Unpaid After Its Card Payment</dt><dd>An excess still unpaid the day after its scheduled card payment.</dd>',
-    '<dt>Self-Funded Unpaid</dt><dd>Self-funded invoices unpaid from the day after their date.</dd></dl>',
+    '<dt>Unpaid Self-Funded Invoices</dt><dd>Self-funded invoices unpaid from the day after their date.</dd></dl>',
     '<p>The count on the Accounts menu item and on To do is the number of these items.</p>',
     '<h6>The Figures</h6>',
     '<dl><dt>Not billed yet</dt><dd>Funded fees still on a patient\'s invoice, under 6 months old: Ready to Bill.</dd>',
     '<dt>Billed, not submitted</dt><dd>Invoices billed to an insurer and still Active: Ready to Bill.</dd>',
-    '<dt>Submitted</dt><dd>Invoices billed to an insurer and Issued, waiting for payment; 30 days or more: Insurer Payments Due.</dd>',
+    '<dt>Submitted</dt><dd>Invoices billed to an insurer and Issued, waiting for payment; 30 days or more: Overdue Insurer Payments.</dd>',
     '<dt>Excesses owed</dt><dd>What patients owe on funded invoices already billed to the insurer: Remittances.</dd>',
     '<dt>Self-funded</dt><dd>Self-funded invoices unpaid, under 6 years old: Unpaid Self-Funded Invoices.</dd>',
     '<dt>Received, not yet applied</dt><dd>Insurer payments recorded as deposits from the bank statement, not yet applied to invoices: Bank Statements and Remittances.</dd>',
@@ -346,7 +347,7 @@
     root.className = 'upc-native';
     root.setAttribute('data-upc-accounts-overview', '');
     root.addEventListener('click', (e) => { if (e.target.closest('[data-a=refresh]')) run(); });
-    if (U().ui.help) U().ui.help.set('Accounts Overview', HELP + (seesOld() ? '<h6>Over 6 Months, to Clear Up</h6><p>Insurer invoices unpaid and funded fees never billed, over 6 months old: Unpaid After 6 Months on Insurer Payments Due, and Not Billed, Over 6 Months on Ready to Bill, where they can be written off. Shown beside the figures, not in them: mostly not recoverable.</p>' : ''));
+    if (U().ui.help) U().ui.help.set('Accounts Overview', HELP + (seesOld() ? '<h6>Over 6 Months, to Clear Up</h6><p>Insurer invoices unpaid and funded fees never billed, over 6 months old: Unpaid After 6 Months on Overdue Insurer Payments, and Not Billed, Over 6 Months on Ready to Bill, where they can be written off. Shown beside the figures, not in them: mostly not recoverable.</p>' : ''));
     state.unmount = U().ui.mountPage('Accounts Overview', root, MENU_CLS);
     render();
     if (due(store.get('result', null))) run();

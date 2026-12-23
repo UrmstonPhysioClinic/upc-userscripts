@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Accounts (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.5
+// @version      0.1.6
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/accounts.user.js
@@ -29,7 +29,7 @@
   if (window.__hxAccounts) return;
   window.__hxAccounts = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   const MENU_CLS = 'upc-acc-menu';
   const U = () => window.UPC;
   // In this order (CH, 7 Dec 2026). menu: the class of the page's own menu item; route: its address (#...).
@@ -38,7 +38,7 @@
     { title: 'Ready to Bill', menu: 'upc-rtb-menu', route: 'upc-ready-to-bill' },
     { title: 'Remittances', menu: 'upc-remit-menu', route: 'upc-remittances' },
     { title: 'Bank Statements', menu: 'upc-bank-menu', route: 'upc-bank-statement' },
-    { title: 'Insurer Payments Due', menu: 'upc-fc-menu', route: 'upc-funder-chaser' },
+    { title: 'Overdue Insurer Payments', menu: 'upc-fc-menu', route: 'upc-funder-chaser' },
     { title: 'Unpaid Self-Funded Invoices', menu: 'upc-ob-menu', route: 'upc-old-balances' },
   ];
 

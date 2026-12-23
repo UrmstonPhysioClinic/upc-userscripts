@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Remittances (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.9.9
+// @version      0.9.10
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/remittances.user.js
@@ -57,7 +57,7 @@
   if (window.__upcRemittances) return;
   window.__upcRemittances = true;
 
-  const VERSION = '0.9.9';
+  const VERSION = '0.9.10';
   const ROUTE = 'upc-remittances';
   const MENU_CLS = 'upc-remit-menu';
   const CDN = 'https://cdn.jsdelivr.net/npm/';
@@ -213,8 +213,8 @@
     try { if (!(await hasText(state.file))) return; } catch (e) { step('Could not look at the PDF (' + (e.message || e) + ').', true); return; }
     r.scanned = false;
     r.notes = (r.notes || []).filter((n) => !n.startsWith(SCAN_NOTE));
-    state.hist.push('Typed, not scanned');
-    step('Typed, not scanned: the warning to check against the paper copy is cleared.');
+    state.hist.push('Checked: not a scan');
+    step('Not a scan: no need to check it against the paper copy.');
   }
 
   // ================================================================== insurer layouts
@@ -783,7 +783,7 @@
   // Each line's result as a pill, as To do shows its rows' results (CH, 24 Nov 2026): done in green, something
   // to apply in blue, part done or needing a person in amber, a problem in red.
   const PILL = { ok: 'ok', done: 'ok', fix: 'info', resume: 'warn', manual: 'warn', check: 'err', failed: 'err' };
-  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'No excess', fix: 'Excess to move', resume: 'Excess move unfinished', manual: 'Do by hand', check: 'Needs checking', done: 'Excess moved', failed: 'Failed' }[x.status]);
+  const rowLabel = (x) => (x.status === 'ok' && x.already ? 'Excess moved' : { ok: 'No excess', fix: 'Excess to move', resume: 'Excess part moved', manual: 'Do by hand', check: 'Needs checking', done: 'Excess moved', failed: 'Failed' }[x.status]);
   // A row as it stood, kept with the reading so View can carry on from it (CH, 10 Dec 2026: "jump back in as if it had
   // been just uploaded"): everything the page and its actions use, without the insurer invoice's own lines. Every action
   // checks Halaxy again before changing anything (a fee already moved is no longer there to move, and is refused).
@@ -854,7 +854,8 @@
     let html = '';
     if (r || state.run) {
       html += '<div class="upc-rem-detail-bar">' + (openKey && canMove() && !state.busy ? '<button type="button" class="btn btn-outline-danger" data-act="delete" data-key="' + esc(openKey) + '">Delete</button> ' : '') +
-        '<button type="button" class="btn btn-outline-primary" data-act="close"' + (state.busy ? ' disabled' : '') + '>Close</button></div>';
+        // Under its row, the row's View / Hide opens and closes it (CH, 23 Dec 2026: one toggle); Close only in the card.
+        (openKey ? '' : '<button type="button" class="btn btn-outline-primary" data-act="close"' + (state.busy ? ' disabled' : '') + '>Close</button>') + '</div>';
     }
     if (r) {
       // A scanned remittance's total, or one that doesn't agree with its lines, can be corrected from the paper copy.
@@ -863,7 +864,7 @@
       const totalPart = editTotal ? ', total paid <span class="upc-rem-fix"><input class="form-control upc-rem-total" data-total value="' + esc(plain(totalNow)) + '" inputmode="decimal" aria-label="Remittance total"> ' +
           '<button type="button" class="btn btn-outline-primary-light" data-act="settotal">Change total</button></span>'
         : totalNow !== null ? ', total paid ' + fmt(totalNow) : '';
-      html += '<div class="upc-gap"><b>' + esc(r.insurer || 'Unknown insurer') + '</b>' + (r.date ? ' remittance dated ' + esc(r.date) : '') + (r.reference ? ', reference ' + esc(r.reference) : '') +
+      html += '<div class="upc-gap"><b>' + esc(r.insurer || 'Unknown insurer') + '</b>' + (r.date ? ' remittance dated ' + esc(/^\d{4}-\d\d-\d\d$/.test(r.date) ? UPC.dayLabel(Date.parse(r.date + 'T00:00:00')) : r.date) : '') + (r.reference ? ', reference ' + esc(r.reference) : '') +
         '. ' + r.items.length + ' invoice' + (r.items.length === 1 ? '' : 's') + ' read' + totalPart + (editTotal ? '' : '.') +
         (state.file ? ' <a class="btn btn-outline-primary-light upc-rem-pdf" href="' + esc(pdfUrl()) + '" target="_blank" rel="noopener">Open PDF</a>'
           : state.snap && listed.items[state.snap.key] && listed.items[state.snap.key].file ? ' <button type="button" class="btn btn-outline-primary-light upc-rem-pdf" data-act="pdf" data-key="' + esc(state.snap.key) + '">Open PDF</button>' : '') + '</div>';
@@ -974,13 +975,13 @@
       if (autoFile()) {
         run.total += attachable().length;
         const orgs = await attachAll(step, run);
-        if (orgs.size === 1) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+        if (orgs.size === 1) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not save the PDF to the insurer\'s organisation in Halaxy: ' + (e.message || e), true); } }
         if (UPC.deposits.flushOrgs) UPC.deposits.flushOrgs().catch(() => {});
       } else if (state.attached) {
         // On its invoices already (attached last time), but read as needing a check: brought up to date there.
         run.total += attachable().length;
         const orgs = await attachAll(step, run);
-        if (orgs.size === 1 && fileDue()) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+        if (orgs.size === 1 && fileDue()) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not save the PDF to the insurer\'s organisation in Halaxy: ' + (e.message || e), true); } }
       } else await fileUnattached(step);
       await keep(step, true);
       UPC.ui.run.end(run, !state.results.length ? 'No invoices found on this remittance.' : state.attached ? 'Checked and filed.' : 'Checked.');
@@ -1015,7 +1016,7 @@
       try { const inv = await UPC.invoice.fetch(x.invoiceId); if (inv.billToOrgId) { org = inv.billToOrgId; break; } } catch (e) { /* the next one */ }
     }
     if (!org) return;
-    try { await fileMaster(org, step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); }
+    try { await fileMaster(org, step); } catch (e) { step('Could not save the PDF to the insurer\'s organisation in Halaxy: ' + (e.message || e), true); }
   }
   // Each line checked in Halaxy, then attached and filed where it can be. Shared by reading and Retry.
   async function matchAll(run, step) {
@@ -1059,7 +1060,7 @@
       if (autoFile() || state.attached) {
         run.total += attachable().length;
         const orgs = await attachAll(step, run);
-        if (orgs.size === 1 && fileDue()) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+        if (orgs.size === 1 && fileDue()) { try { await fileMaster([...orgs][0], step); } catch (e) { step('Could not save the PDF to the insurer\'s organisation in Halaxy: ' + (e.message || e), true); } }
       }
       noteHeld();
       await keep(step);
@@ -1284,7 +1285,7 @@
         const d = await UPC.orgFiles.details(state.fileId);
         if (d && d.fileUrl && await UPC.files.sameFile(d.fileUrl, state.file)) {
           const kept = (String(d.comments || '').match(/; (?:read|excess moved|deposit) .*$/) || [''])[0];
-          if (d.title !== named || !String(d.comments || '').startsWith(comments)) { await UPC.orgFiles.update(state.fileId, { title: named, comments: comments + kept }); say('Brought the remittance filed on the profile up to date.'); }
+          if (d.title !== named || !String(d.comments || '').startsWith(comments)) await UPC.orgFiles.update(state.fileId, { title: named, comments: comments + kept });
           filed(state.fileId);
           return;
         }
@@ -1293,21 +1294,20 @@
     const found = await UPC.orgFiles.find(orgId, (d) => d.title === named || d.title === oldTitle() || (!!ref && d.comments.includes('Insurer reference ' + ref)), ref || oldTitle());
     if (!found.length) {
       filed(await UPC.orgFiles.attach(orgId, state.file, { title: named, comments: comments + byWhom('; read ' + todayLabel()) }));
-      say('Filed the remittance on the ' + (state.remit.insurer || 'insurer') + ' profile.');
+      // Saved on the insurer's organisation in Halaxy: housekeeping, not reported (CH, 23 Dec 2026).
       return;
     }
     let same = null;
     for (const f of found) { try { if (f.fileUrl && await UPC.files.sameFile(f.fileUrl, state.file)) { same = f; break; } } catch (e) { /* compared below as different */ } }
     if (same) {
       const kept = (same.comments.match(/; (?:read|excess moved|deposit) .*$/) || [''])[0];
-      if (same.title === named && same.comments.startsWith(comments)) say('The remittance is already filed on the profile.');
-      else { await UPC.orgFiles.update(same.id, { title: named, comments: comments + kept }); say('Brought the remittance filed on the profile up to date.'); }
+      if (!(same.title === named && same.comments.startsWith(comments))) await UPC.orgFiles.update(same.id, { title: named, comments: comments + kept });
       filed(same.id);
       return;
     }
     filed(await UPC.orgFiles.attach(orgId, state.file, { title: named, comments: comments + byWhom('; read ' + todayLabel()) }));
-    say('The profile already has a different file under this remittance\'s name: filed this one as well. Check the other one.', true);
-    await orgTask(orgId, 'Check the remittance filed as ' + found[0].title, ['Remittances found a different file under the name of the ' + named + ' on this profile, and filed this remittance as well.', 'If the other file is the wrong document, delete it.']).catch(() => {});
+    say((state.remit.insurer || 'The insurer') + '\'s organisation in Halaxy already has a different file named ' + found[0].title + ': this one was saved too. Check the other one.', true);
+    await orgTask(orgId, 'Check the remittance saved as ' + found[0].title, ['A different file was already saved here as ' + named + '; this remittance was saved as well.', 'If the other file is the wrong document, delete it.']).catch(() => {});
   }
 
   // Applies the insurer's deposit (added from the bank statement) to the remittance's invoices, once the excesses are
@@ -1317,9 +1317,9 @@
     const total = remitTotal(), list = attachable().filter((x) => typeof paidOn(x) === 'number' && paidOn(x) > 0);
     if (!list.length || total === null) return;
     if (!orgs.size) for (const x of list) { try { const inv = await UPC.invoice.fetch(x.invoiceId); if (inv.billToOrgId) orgs.add(inv.billToOrgId); } catch (e) { /* below */ } }
-    if (orgs.size !== 1) { say('The invoices are billed to ' + (orgs.size ? 'different profiles' : 'no profile Remittances can see') + ', so the payment is left to record by hand.', true); return; }
+    if (orgs.size !== 1) { say('The invoices are billed to ' + (orgs.size ? 'different organisations in Halaxy' : 'no insurer organisation') + ': record the payment by hand.', true); return; }
     const orgId = [...orgs][0], who = state.remit.insurer || 'insurer';
-    if (fileDue()) { try { await fileMaster(orgId, say); } catch (e) { say('Could not file the remittance on the profile: ' + (e.message || e), true); } }
+    if (fileDue()) { try { await fileMaster(orgId, say); } catch (e) { say('Could not save the PDF to the insurer\'s organisation in Halaxy: ' + (e.message || e), true); } }
     const now = [];
     for (const x of list) now.push({ x, out: (await UPC.invoice.fetch(x.invoiceId)).outstanding });
     if (now.every((n) => n.out === 0)) { say('The invoices are paid already.'); return; }
@@ -1328,7 +1328,7 @@
     if (off.length || sum !== total) {
       const why = off.length ? off.map((n) => n.x.item.invoice + ' shows ' + (n.out === null ? 'no amount' : fmt(n.out)) + ' outstanding, not ' + fmt(paidOn(n.x))).join('; ') : 'the invoices add up to ' + fmt(sum) + ', not the total of ' + fmt(total);
       say('No deposit applied: ' + why + '.', true);
-      await orgTask(orgId, 'Remittance ' + identity() + ': apply the payment by hand', ['Remittances did not apply the deposit for this remittance: ' + why + '.', 'Invoices: ' + list.map((x) => x.item.invoice).join(', ')]).catch(() => {});
+      await orgTask(orgId, 'Remittance ' + identity() + ': apply the payment by hand', ['The deposit for this remittance was not applied: ' + why + '.', 'Invoices: ' + list.map((x) => x.item.invoice).join(', ')]).catch(() => {});
       return;
     }
     const remitMs = state.remit.date ? UPC.parseDay(state.remit.date) : null;
@@ -1342,7 +1342,7 @@
     const byRef = state.remit.reference ? fits.filter((d) => d.note.includes('ref ' + state.remit.reference)) : [];
     const pick = byRef.length === 1 ? byRef : fits;
     if (!pick.length) {
-      say('No ' + fmt(total) + ' deposit from the bank on the ' + who + ' profile yet.');
+      say('No ' + fmt(total) + ' ' + who + ' payment from the bank recorded yet.');
       const w = remStore().get('awaiting', {});
       w[identity()] = { org: orgId, invoiceId: list[0].invoiceId, number: list[0].item.invoice, since: remitMs || Date.now() };
       remStore().set('awaiting', w);
@@ -1350,7 +1350,7 @@
       return;
     }
     if (pick.length > 1) {
-      say('More than one ' + fmt(total) + ' deposit on the ' + who + ' profile could be this payment, so none was applied.', true);
+      say('More than one ' + fmt(total) + ' ' + who + ' deposit could be this payment, so none was applied: apply the right one by hand.', true);
       await orgTask(orgId, 'Remittance ' + identity() + ': choose its deposit', ['These deposits could each be this remittance\'s payment: ' + pick.map((d) => d.date + ' (' + d.note + ')').join('; ') + '.', 'Apply the right one to ' + list.map((x) => x.item.invoice).join(', ') + ' by hand.']).catch(() => {});
       return;
     }
@@ -1378,7 +1378,7 @@
       } catch (e) { say('The deposit is applied, but the remittance on ' + x.item.invoice + ' does not say so yet (' + (e.message || e) + ').', true); }
     }
     try { for (const f of await UPC.orgFiles.find(orgId, (d) => d.title === identity(), state.remit.reference || oldTitle())) await UPC.orgFiles.update(f.id, { append: text }); }
-    catch (e) { say('The deposit is applied, but the remittance on the profile does not say so yet (' + (e.message || e) + ').', true); }
+    catch (e) { say('The deposit is applied, but the saved remittance couldn\'t be updated (' + (e.message || e) + '). Press Retry.', true); }
   }
 
   // A fixed comment Bank statement reads (CH, 11 and 12 Nov 2026): the reference (Bupa's BACS reference is the bank
@@ -1407,7 +1407,7 @@
   // A remittance opened again with View has no PDF loaded: the copy on the profile, fetched when it is needed.
   async function ensureFile(say) {
     if (state.file || !state.fileId) return;
-    try { state.file = await filedPdf({ file: state.fileId, key: identity() }); } catch (e) { say('Could not open the PDF on the profile (' + (e.message || e) + ').', true); }
+    try { state.file = await filedPdf({ file: state.fileId, key: identity() }); } catch (e) { say('Could not open the saved PDF (' + (e.message || e) + ').', true); }
   }
   async function attachAll(say, run) {
     await ensureFile(say);
@@ -1458,7 +1458,7 @@
           try {
             await UPC.tasks.addToInvoice(x.invoiceId, {
               title: 'Check the remittance attached to ' + x.item.invoice, assignee: TASK_FOR(), priority: 2, due: todayLabel(), by: 'Remittances',
-              comment: [(unsure ? 'Remittances could not compare ' : 'Remittances found a different file in ') + other + ' (attached ' + there.map((at) => at.created).join(', ') + ').',
+              comment: [(unsure ? 'Could not compare it with ' : 'A different file is already attached: ') + other + ' (attached ' + there.map((at) => at.created).join(', ') + ').',
                 'It attached the ' + named + ' with its details as well. If the other file is the wrong document, delete it.'],
             });
           } catch (e) { /* said in the log */ }
@@ -1540,9 +1540,9 @@
         say(x.item.invoice + ' stopped: ' + x.error, true);
         try {
           await UPC.tasks.addToInvoice(x.invoiceId, {
-            title: 'Remittances stopped on ' + x.item.invoice + ': please check', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
+            title: 'Remittance stopped on ' + x.item.invoice + ': check it', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
             comment: ['Moving the excess (' + fmt(x.shortfall) + ') stopped: ' + failed,
-              putBack ? 'Everything was put back as it was before Remittances started on this invoice.' : 'Not put back: ' + left.join('; '),
+              putBack ? 'Everything was put back as it was before.' : 'Still to put back by hand: ' + left.join('; '),
               'From the ' + (state.remit.insurer || 'insurer') + ' remittance' + (state.remit.date ? ' ' + state.remit.date : '') + (state.remit.reference ? ', ref ' + state.remit.reference : '')],
           });
           say('  Task added for ' + TASK_FOR() + ' on ' + x.item.invoice + '.');
@@ -1558,7 +1558,7 @@
     const movedNow = state.hist.filter((h) => /^Excess /.test(h));
     if (movedNow.length && state.fileId) {
       try { await UPC.orgFiles.update(state.fileId, { append: byWhom(movedNow.map((h) => h.replace(/^Excess £ [\d,.]+ on (\S+) moved to /, 'excess moved $1 to ')).join('; ') + ' ' + todayLabel()) }); }
-      catch (e) { say('The excess is moved, but the remittance on the profile does not say so yet (' + (e.message || e) + ').', true); }
+      catch (e) { say('The excess is moved, but the saved remittance couldn\'t be updated (' + (e.message || e) + '). Press Retry.', true); }
     }
     await keep(say);
     UPC.ui.run.end(run, 'Finished. Open the invoices to check.');
@@ -1646,7 +1646,7 @@
         found.forEach((f) => {
           if (x.moved[f.inv]) return;
           x.moved[f.inv] = f.to.map((t) => ({ n: t.n, id: String(t.id), f: '', fees: [] }));
-          x.hist.push([now, who, 'Excess ' + fmt(f.amount) + ' on ' + f.inv + ' found moved to ' + f.to.map((t) => t.n).join(', ') + ' (not by Remittances)']);
+          x.hist.push([now, who, 'Excess ' + fmt(f.amount) + ' on ' + f.inv + ' found moved to ' + f.to.map((t) => t.n).join(', ') + ' (by hand)']);
         });
         if (!was) x.hist.push([now, who, 'Read']);
         done.forEach((h) => x.hist.push([now, who, h]));
@@ -1720,7 +1720,7 @@
             // (CH, 16 Dec 2026: statements are read monthly, so days since the payment date alone said overdue too soon).
             // Counted, not a task (CH, 11 Dec 2026).
             const paidOn = UPC.parseDay(x.date), late = !ready && paidOn !== null && stmtTo !== null && stmtTo >= paidOn + LINGER_DAYS() * DAY;
-            st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' on the profile' }
+            st = ready ? { code: 'deposit', note: 'Deposit of ' + fmt(x.total) + ' received' }
               : { code: late ? 'late' : 'bank', note: owed.length + ' of ' + x.inv.length + ' invoice' + (x.inv.length === 1 ? '' : 's') + ' unpaid' + (late ? ', not on the bank statement to ' + UPC.dayLabel(stmtTo) : '') };
           } else if (pats.length) st = { code: pats.every((p) => held[p.id]) ? 'held' : 'patient', note: pats.map((p) => p.n).join(', '), pats: pats.map((p) => ({ n: p.n, id: String(p.id) })) };
           else st = { code: 'settled', note: '' };
@@ -1763,7 +1763,8 @@
       '<td>' + UPC.ui.page.pill(st[0], st[1]) + (x.state && x.state.note && !x.settled && !rowHtml.stale ? ' ' + esc(x.state.note) : '') + '</td>' +
       '<td class="text-muted">' + hist + '</td>' +
       '<td class="upc-rem-acts"><button type="button" class="btn btn-outline-primary-light" data-act="view" data-key="' + esc(x.key) + '">' + (x.key === state.key && state.remit ? 'Hide' : 'View') + '</button>' +
-      (x.file ? '<button type="button" class="btn btn-outline-primary-light" data-act="pdf" data-key="' + esc(x.key) + '">Open PDF</button>' : '') + excessActs(x) + '</td></tr>';
+      // Open PDF once: in the details while they are open (CH, 23 Dec 2026).
+      (x.file && !(x.key === state.key && state.remit) ? '<button type="button" class="btn btn-outline-primary-light" data-act="pdf" data-key="' + esc(x.key) + '">Open PDF</button>' : '') + excessActs(x) + '</td></tr>';
   }
   function listHtml(r, openKey, detail) {
     const withDetail = (x) => rowHtml(x) + (openKey && x.key === openKey && detail ? '<tr data-upc-detail="' + esc(x.key) + '" class="upc-rem-detail-row"><td colspan="8">' + detail + '</td></tr>' : '');
@@ -1782,10 +1783,10 @@
   // the same day (core's UPC.ui.help), not at the bottom of the page.
   function keyDl() {
     const rows = [
-      ['file', 'Read from a scan, or from a layout Remittances doesn\'t know. Check it against the paper copy, then attach it to its invoices.'],
+      ['file', 'Check the amounts against the paper copy, then attach it to its invoices.'],
       ['move', 'The insurer paid less than billed. Move the difference to the patient.'],
       ['check', 'An invoice on the remittance doesn\'t match Halaxy.'],
-      ['deposit', 'The payment is on the insurer\'s profile. Apply it to the invoices.'],
+      ['deposit', 'The payment is in Halaxy as a deposit. Apply it to the invoices.'],
       ['late', 'Not on a bank statement read that runs to ' + LINGER_DAYS() + ' days or more after the payment date.'],
       ['bank', 'Waiting for the payment, or for a bank statement that would show it.'],
       ['patient', 'The insurer has paid. The patient\'s excess is unpaid.'],
@@ -1831,7 +1832,7 @@
     } catch (e) { view.error = 'Not changed: ' + (e.message || e) + '.'; render(); return; }
     render();
     if (quiet) return;
-    UPC.ui.toast((on ? 'Held: ' : 'Released: ') + p.n + '.', { kind: 'success', action: { label: 'Undo', fn: () => hold(key, pid, !on, true) } });
+    UPC.ui.toast((on ? 'Excess held: ' : 'Excess no longer held: ') + p.n + '.', { kind: 'success', action: { label: 'Undo', fn: () => hold(key, pid, !on, true) } });
     // A card payment already scheduled (Schedule excess pressed before the patient called) isn't stopped by a hold.
     if (on) {
       try {
@@ -1885,7 +1886,7 @@
       view.error = 'Move back stopped: ' + (failed.message || failed);
       if (failed.undone === false) {
         try {
-          await UPC.tasks.addToInvoice(pid, { title: 'Remittances stopped on ' + e0.n + ': please check', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
+          await UPC.tasks.addToInvoice(pid, { title: 'Remittance stopped on ' + e0.n + ': check it', assignee: TASK_FOR(), priority: 3, due: todayLabel(), by: 'Remittances',
             comment: ['Moving the excess back to ' + e0.inv + ' stopped', String(failed.message || failed)] });
         } catch (err) { /* said on the page */ }
       }
@@ -1921,7 +1922,7 @@
   // The PDF filed on the insurer's profile, as a File.
   async function filedPdf(x) {
     const d = await UPC.orgFiles.details(x.file);
-    if (!d.fileUrl) throw new Error('the profile does not show its file');
+    if (!d.fileUrl) throw new Error('the saved PDF was not found');
     const res = await UPC.http.fetch(d.fileUrl, { credentials: 'same-origin' });
     if (!res.ok) throw new Error('Halaxy returned ' + res.status);
     return new File([await res.blob()], (d.title || x.key) + '.pdf', { type: 'application/pdf' });
@@ -1939,9 +1940,9 @@
     try { saved = await savedReading(key); } catch (e) { state.busy = false; status('Could not open the remittance (' + (e.message || e) + '). Try again in a minute.'); return; }
     state.busy = false;
     if (!saved) {
-      if (!x.file) { status('This remittance was read before readings were kept, and its PDF is not on the profile: read it again.'); return; }
+      if (!x.file) { status('Its PDF wasn\'t saved: upload it again.'); return; }
       status('Opening the remittance...');
-      try { await handleFile(await filedPdf(x)); } catch (e) { status('Could not open the remittance (' + (e.message || e) + '). Open it from the ' + x.insurer + ' profile instead.'); }
+      try { await handleFile(await filedPdf(x)); } catch (e) { status('Could not open the remittance (' + (e.message || e) + '). Open it from ' + x.insurer + '\'s organisation in Halaxy instead.'); }
       return;
     }
     // Where it was left (CH, 10 Dec 2026: "why can we not just see where we are up to"): its rows as at its last run,
@@ -1964,7 +1965,7 @@
     const step = (t, err) => { UPC.ui.run.step(run, t, err); render(); };
     render();
     try {
-      if (x.file) { try { state.file = await filedPdf(x); } catch (e) { step('Could not open the PDF on the profile (' + (e.message || e) + '), so it can\'t be attached from here.', true); } }
+      if (x.file) { try { state.file = await filedPdf(x); } catch (e) { step('Could not open the saved PDF (' + (e.message || e) + '), so it can\'t be attached from here.', true); } }
       await unscan(step);
       await matchAll(run, step);
       noteHeld();
@@ -1993,7 +1994,7 @@
       setTimeout(() => URL.revokeObjectURL(url), 10 * 60e3);
     } catch (e) {
       if (w) w.close();
-      status('Could not open the PDF (' + (e.message || e) + '). Open it from the ' + x.insurer + ' profile instead.');
+      status('Could not open the PDF (' + (e.message || e) + '). Open it from ' + x.insurer + '\'s organisation in Halaxy instead.');
     }
   }
 
@@ -2131,7 +2132,7 @@
     const x = cachedReg().items[key];
     if (!x || state.busy || !canMove()) return;
     const ok = await confirmSimple('Delete Remittance?', '<p>' + esc(x.insurer + ' remittance ' + isoLabel(x.date) + (x.ref ? ', ref ' + x.ref : '') + (typeof x.total === 'number' ? ', ' + fmt(x.total) : '')) +
-      ' comes off this list. Its PDF on the ' + esc(x.insurer) + ' profile and on its invoices, and any excess moved, stay as they are.</p>', 'Delete');
+      ' comes off this list. Its PDF on ' + esc(x.insurer) + '\'s organisation and on its invoices, and any excess moved, stay as they are.</p>', 'Delete');
     if (!ok) return;
     try {
       await change((r) => { delete r.items[key]; });
@@ -2160,16 +2161,16 @@
       "<p>Every insurer remittance (Bupa, WPA, AXA, Aviva), from reading it to the moment everything it pays is settled: matched to its invoices, excesses moved to patients, and the insurer's payment applied once it is in the bank.</p>",
       "<h6>How to Use It</h6>",
       "<ul><li><b>Upload remittance</b> (top right): choose the PDF, typed or scanned. Each line is matched to its invoice and differences are flagged; invoice numbers, amounts and the total can be corrected, and a missing line added, by hand.</li>",
-      "<li>A typed remittance that adds up is attached to its invoices and filed on the insurer's profile at once. A scanned one, or one that doesn't add up, is filed on the profile and waits for <b>Attach</b> after you check it against the paper copy.</li>",
+      "<li>A typed remittance that adds up is attached to its invoices and saved on the insurer's organisation in Halaxy at once. A scanned one, or one that doesn't add up, is saved there and waits for <b>Attach</b> after you check it against the paper copy.</li>",
       "<li>The button under a remittance shows its next step: <b>Apply excess fixes</b> moves what the insurer didn't pay to the patient (and adds a task to bill them); <b>Attach remittance</b> attaches a checked one to its invoices; <b>Apply payment</b> applies the insurer's deposit, recorded on Bank Statements, once it matches the remittance total. Each asks first. <b>Retry</b> checks every invoice again after anything fails.</li>",
       "<li><b>Hold excess</b> pauses an excess the patient is sorting out with the insurer; <b>Release</b> or <b>Move back</b> follow.</li>",
-      "<li>On the list, <b>View</b> shows a remittance again as read, under its row; <b>Open PDF</b> opens the copy on the insurer's profile; <b>Delete</b> takes it off the list only (nothing in Halaxy changes).</li></ul>",
+      "<li>On the list, <b>View</b> shows a remittance again as read, under its row; <b>Open PDF</b> opens the saved copy; <b>Delete</b> takes it off the list only (nothing in Halaxy changes).</li></ul>",
       "<h6>The List</h6>",
       "<dl><dt>Needs Action</dt><dd>Something for you to do now; this is the count on the menu and on To do.</dd><dt>In Progress</dt><dd>Waiting for money or for the patient.</dd><dt>Settled</dt><dd>Everything paid, for 90 days.</dd></dl>",
       "<h6>Status Key</h6>",
       "{KEY}",
       "<h6>Related</h6>",
-      "<p>One of the Accounts pages: the tabs across the top (Ready to Bill, Remittances, Bank Statements, Insurer Payments Due, Unpaid Self-Funded Invoices) move between them, each with its count. The same counts show on the menu and on To do.</p>",
+      "<p>One of the Accounts pages.</p>",
     ].join('')).replace('{KEY}', keyDl()));
     state.unmount = UPC.ui.mountPage('Remittances', root, MENU_CLS);
     // The list as every PC sees it, checked again when it is out of date (core's UPC.live), and kept so while open.

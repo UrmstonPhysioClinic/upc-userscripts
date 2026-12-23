@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC Billing: Invoice Funder (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.8.10
+// @version      0.9.0
 // @upc-was      bill-funder.user.js
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/invoice-funder.user.js
@@ -34,6 +34,17 @@
  *  4. Check the patient invoice now shows the organisation invoice.
  *  5. Mark the merged patient invoice Issued (cogwheel status), so nothing more merges into it.
  * Needs the core library (core.user.js).
+ *
+ * 0.9.0 (CH, 23 Dec 2026: "professional software a new, novice user could start working with straight away"):
+ *  - Opens only invoices that could be billed (dates from the merge list, then the Unpaid Invoices report and Halaxy's
+ *    Pending list), with a progress bar; was every invoice on the merge list, two requests each.
+ *  - No "Not shown" list: one muted line says what's listed. A recent fee on this claim that can't be added here (its
+ *    invoice Issued, or this one Issued) is a warning naming the invoice to bill it from.
+ *  - The invoice you're on is offered even when Issued (it is then billed on its own).
+ *  - One press: the button says "Bill Bupa £ 120.00", the line above it what will change; no second confirm. The same
+ *    for setting left-out fees to £ 0.00.
+ *  - Result: "Billed to Bupa: UPC-..., £ ...", warnings only when something needs doing, the step log only when one
+ *    failed; the primary button is the next step (Fill on the Bupa/AXA Portal, or Open the new invoice), Close beside it.
  */
 
 (function () {
@@ -41,7 +52,7 @@
   if (window.__upcBillFunder) return;
   window.__upcBillFunder = true;
 
-  const VERSION = '0.8.10';
+  const VERSION = '0.9.0';
   const MAX_AGE_DAYS = 183;   // about 6 months
   const NOT_ATTENDED = /cancel|did-not-attend|dna|reject|declin|reschedul/i;
   const DAY = 86400e3;
@@ -96,6 +107,10 @@
   }
 
   // Everything the chooser needs, read only.
+  // Only what could be billed is opened (CH, 23 Dec 2026: a patient since 2015 had 181 invoices on the merge list, two
+  // requests each, about 8 minutes): fees outside the last 6 months or in the future are left out from the merge list's
+  // dates; then invoices paid in full or already billed, from the Unpaid Invoices report (shared by every page) and
+  // Halaxy's Pending list. What's left (usually a few) is opened to check its claim and status.
   async function gather(currentId, say) {
     say('Reading this invoice...');
     const current = await U().invoice.fetch(currentId);
@@ -104,36 +119,52 @@
     say('Finding this patient\'s other fees...');
     const popup = await U().http.popup('/invoice/' + currentId + '/group');
     const others = mergeCandidates(popup.json);
-
-    // One entry per invoice (current plus each invoice in the merge list).
-    const ids = [String(currentId), ...new Set(others.map((r) => String(r.invoiceId)))].filter((v, i, a) => a.indexOf(v) === i);
     const today = startOfToday();
     const cutoff = today - MAX_AGE_DAYS * DAY;
+    const inRange = (w) => w !== null && w < today + DAY && w >= cutoff;
+    let currentStatus = '';
+    try { currentStatus = await U().invoice.status(current.id); } catch (e) { currentStatus = current.issued ? 'issued' : ''; }
+
+    let ids = [...new Set(others.filter((r) => inRange(parseDate(r.invoiceLineDate))).map((r) => String(r.invoiceId)))].filter((id) => id !== String(currentId));
+    if (ids.length) {
+      say('Reading the Unpaid Invoices report...');
+      try {
+        const lines = await U().reports.unpaidLines(dateLabel(cutoff));
+        const pending = await U().reports.pendingInvoiceIds();
+        const owing = new Set(lines.filter((l) => l.invoiceId).map((l) => String(l.invoiceId)));
+        ids = ids.filter((id) => owing.has(id) && !pending.has(id));
+      } catch (e) { /* the report couldn't be read: every recent invoice is opened instead */ }
+    }
+
     const fees = [];
-    const skipped = { future: 0, old: 0, otherClaim: 0, billed: 0, issued: 0 };
-    // Which invoice and date each left-out fee is, so the list can be checked against Halaxy's merge menu.
-    const leftOut = [];
-    const lineWhen = (l) => { const row = others.find((r) => String(r.invoiceLineId) === String(l.lineId)); return parseDate(row ? row.invoiceLineDate : l.date); };
-    const leave = (inv, reason, lines) => leftOut.push({ number: inv.number, id: inv.id, reason, dates: lines.map(lineWhen).filter((w) => w !== null) });
-    for (let i = 0; i < ids.length; i++) {
-      say('Checking invoice ' + (i + 1) + ' of ' + ids.length + '...');
-      const inv = String(ids[i]) === String(currentId) ? current : await U().invoice.fetch(ids[i]);
+    const elsewhere = [];   // fees on this claim that still need billing but can't be added here: their own invoice
+    const feesOf = (inv) => inv.lines.map((l) => {
+      const row = others.find((r) => String(r.invoiceLineId) === String(l.lineId));
+      return { l, row, when: parseDate(row ? row.invoiceLineDate : l.date) };
+    }).filter((x) => inRange(x.when));
+    const add = (inv) => feesOf(inv).forEach(({ l, row, when }) => fees.push({
+      invoiceId: inv.id, invoiceNumber: inv.number, lineId: l.lineId, appointmentId: l.appointmentId, when,
+      name: row ? row.invoiceLineName : (l.item || 'Fee'), amount: row ? Math.round(parseFloat(row.total) * 100) : l.amount,
+      practitioner: row ? row.practitionerName : '', referral: inv.referral, isCurrent: String(inv.id) === String(currentId),
+    }));
+    // The invoice you're on is always offered, Issued or not; others are added to it only when Active, and never to an
+    // Issued one (Halaxy can't merge into or out of one).
+    add(current);
+    const all = [String(currentId), ...ids];
+    for (let i = 1; i < all.length; i++) {
+      say('Checking invoices (' + i + ' of ' + (all.length - 1) + ')...');
+      const inv = await U().invoice.fetch(all[i]);
+      if (inv.claimId !== current.claimId || !inv.billFunderHref) continue;   // another claim, or already billed
       let status = '';
       try { status = await U().invoice.status(inv.id); } catch (e) { status = inv.issued ? 'issued' : ''; }
-      if (status) { skipped.issued += inv.lines.length; leave(inv, status === 'issued' ? 'invoice is Issued' : 'invoice is ' + status, inv.lines); continue; }   // anything other than Active
-      if (inv.claimId !== current.claimId) { skipped.otherClaim += inv.lines.length; leave(inv, 'another claim or self-funded', inv.lines); continue; }
-      if (!inv.billFunderHref) { skipped.billed += inv.lines.length; leave(inv, 'already billed to the funder', inv.lines); continue; }
-      inv.lines.forEach((l) => {
-        const row = others.find((r) => String(r.invoiceLineId) === String(l.lineId));
-        const when = parseDate(row ? row.invoiceLineDate : l.date);
-        if (when === null || when >= today + DAY) { skipped.future++; leave(inv, 'future-dated', [l]); return; }
-        if (when < cutoff) { skipped.old++; leave(inv, 'older than 6 months', [l]); return; }
-        fees.push({
-          invoiceId: inv.id, invoiceNumber: inv.number, lineId: l.lineId, appointmentId: l.appointmentId, when,
-          name: row ? row.invoiceLineName : (l.item || 'Fee'), amount: row ? Math.round(parseFloat(row.total) * 100) : l.amount,
-          practitioner: row ? row.practitionerName : '', referral: inv.referral, isCurrent: String(inv.id) === String(currentId),
-        });
-      });
+      const xs = feesOf(inv);
+      if (!xs.length) continue;
+      if (status || currentStatus) {
+        if (status && status !== 'issued') continue;   // deleted or written off
+        elsewhere.push({ id: inv.id, number: inv.number, issued: status === 'issued', dates: xs.map((x) => x.when), amount: xs.reduce((t, x) => t + (x.row ? Math.round(parseFloat(x.row.total) * 100) : x.l.amount || 0), 0) });
+        continue;
+      }
+      add(inv);
     }
     if (fees.length) {
       say('Reading appointment details...');
@@ -154,7 +185,7 @@
       }
     }
     fees.sort((a, b) => a.when - b.when);
-    return { current, fees, skipped, leftOut };
+    return { current, fees, elsewhere };
   }
 
   // ------------------------------------------------------------------ doing it
@@ -164,12 +195,14 @@
   async function pickTarget(chosen, say) {
     const ids = new Set(chosen.map((f) => String(f.lineId)));
     const byInvoice = [...new Set(chosen.slice().sort((a, b) => b.when - a.when || +b.invoiceId - +a.invoiceId).map((f) => String(f.invoiceId)))];
+    const single = byInvoice.length === 1;   // nothing to merge: the invoice may be Issued
     for (const id of byInvoice) {
-      say('Checking ' + (chosen.find((f) => String(f.invoiceId) === id).invoiceNumber) + ' can take the merge...');
+      say('Checking ' + (chosen.find((f) => String(f.invoiceId) === id).invoiceNumber) + '...');
       const inv = await U().invoice.fetch(id);
-      if (inv.lines.length && inv.lines.every((l) => ids.has(String(l.lineId))) && inv.billFunderHref && !inv.issued) return chosen.find((f) => String(f.invoiceId) === id);
+      if (inv.lines.length && inv.lines.every((l) => ids.has(String(l.lineId))) && inv.billFunderHref && (single || !inv.issued)) return chosen.find((f) => String(f.invoiceId) === id);
     }
-    throw new (U().Error)('Every chosen invoice also holds a fee you did not choose, so there is nowhere safe to merge them. Nothing was changed. Tick those fees too, or merge by hand.');
+    throw new (U().Error)(single ? 'This invoice also has a fee you didn\'t tick. Tick it too, or use Halaxy\'s Invoice Funder. Nothing was changed.'
+      : 'Each of these invoices also has a fee you didn\'t tick. Tick those fees too, or merge them by hand in Halaxy. Nothing was changed.');
   }
 
   async function run(plan, chosen, say) {
@@ -185,7 +218,7 @@
       const popup = await U().http.popup('/invoice/' + targetId + '/group');
       const offered = new Set(mergeCandidates(popup.json).map((r) => String(r.invoiceLineId)));
       const missing = toMove.filter((id) => !offered.has(id));
-      if (missing.length) throw new (U().Error)('Halaxy no longer offers some of the chosen fees for merging. Nothing was changed. Reload and try again.');
+      if (missing.length) throw new (U().Error)('Some of the ticked fees can no longer be merged in Halaxy. Nothing was changed. Reload the page and try again.');
       const pairs = [['form[type]', '1'], ['form[hasUnpaidInvoices]', '1']].concat(toMove.map((id) => ['form[il][]', id]));
       U().http.expectRefresh(await U().http.postForm('/invoice/' + targetId + '/group', pairs), 'Merging the fees');
     }
@@ -196,37 +229,38 @@
     const have = merged.lines.map((l) => String(l.lineId)).sort();
     const extra = have.filter((id) => !expectLines.includes(id));
     const lacking = expectLines.filter((id) => !have.includes(id));
-    if (lacking.length) throw new (U().Error)('After merging, ' + merged.number + ' is missing ' + lacking.length + ' of the chosen fees. The funder has not been invoiced. Check the invoice.');
-    if (extra.length) throw new (U().Error)(merged.number + ' also has fees you did not choose. The funder has not been invoiced. Check the invoice.');
-    if (merged.total !== null && merged.total !== expectTotal) throw new (U().Error)(merged.number + ' totals ' + fmt(merged.total) + ', expected ' + fmt(expectTotal) + '. The funder has not been invoiced. Check the invoice.');
-    if (!merged.billFunderHref || merged.claimId !== plan.current.claimId) throw new (U().Error)(merged.number + ' no longer shows Invoice Funder for this claim. The funder has not been invoiced.');
+    const who = plan.current.funderName || 'The insurer';
+    if (lacking.length) throw new (U().Error)(merged.number + ' is missing ' + lacking.length + ' of the ticked fees after merging. ' + who + ' has not been billed: check the invoice.');
+    if (extra.length) throw new (U().Error)(merged.number + ' has fees you didn\'t tick. ' + who + ' has not been billed: check the invoice.');
+    if (merged.total !== null && merged.total !== expectTotal) throw new (U().Error)(merged.number + ' totals ' + fmt(merged.total) + ', not ' + fmt(expectTotal) + '. ' + who + ' has not been billed: check the invoice.');
+    if (!merged.billFunderHref || merged.claimId !== plan.current.claimId) throw new (U().Error)(merged.number + ' no longer shows Invoice Funder for this claim. ' + who + ' has not been billed.');
 
     // 3. Invoice Funder once, as a new organisation invoice, keeping the patient invoice.
-    say('Invoicing ' + (plan.current.funderName || 'the funder') + ' from ' + merged.number + ' (new organisation invoice)...');
+    say('Billing ' + (plan.current.funderName || 'the insurer') + '...');
     const bill = await U().http.popup(merged.billFunderHref);
     const form = bill.doc.querySelector('form#organisationBillForm');
     if (!form || !form.querySelector('input[name="form[orgInvoice]"][value="0"]') || !form.querySelector('input[name="form[switchPayer]"][value="no"]')) {
-      throw new (U().Error)('Halaxy\'s Invoice Funder pop-up has changed, so the funder was not invoiced. The fees are merged on ' + merged.number + '; use Invoice Funder there by hand.');
+      throw new (U().Error)('Halaxy\'s Invoice Funder pop-up has changed, so ' + (plan.current.funderName || 'the insurer') + ' was not billed. The fees are on ' + merged.number + ': use Halaxy\'s Invoice Funder there.');
     }
     U().http.expectRefresh(await U().http.postForm(merged.billFunderHref, [['form[switchPayer]', 'no'], ['form[orgInvoice]', '0']]), 'Invoicing the funder');
 
     // 4. Check.
     const after = await U().invoice.fetch(targetId);
     const org = after.payments.find((p) => p.funderInvoiceId);
-    if (after.billFunderHref || !org) throw new (U().Error)('Halaxy accepted the request, but ' + after.number + ' does not show an organisation invoice. Check it.');
+    if (after.billFunderHref || !org) throw new (U().Error)(after.number + ' doesn\'t show a ' + (plan.current.funderName || 'insurer') + ' invoice yet: check it.');
     // The funder invoice's own total (CH, 11 Nov 2026: the payment row's last amount showed one fee, not the total).
     let orgNumber = '', orgTotal = null;
     try { const o = await U().invoice.fetch(org.funderInvoiceId); orgNumber = o.number; orgTotal = o.total; } catch (e) { /* link still works */ }
 
     // 5. Mark the patient invoice Issued.
-    say('Marking ' + after.number + ' as Issued...');
+    say('Finishing...');
     let issuedError = '';
     try { await U().invoice.setStatus(targetId, 'issued'); } catch (e) { issuedError = e.message || String(e); }
 
     // 6. Fee dates on the funder invoice (CH, 9 Nov 2026): Halaxy sometimes copies a fee with the wrong
     // date (13-Oct became 14-Oct). Pair each funder fee with the patient fee it came from (same order by
     // date, same item) and correct dates a day or two out. Anything else is reported, not changed.
-    say('Checking the fee dates on ' + (orgNumber || 'the funder invoice') + '...');
+
     const dateFixes = [];
     let feeDateError = '';
     try {
@@ -241,7 +275,6 @@
           if (!want || !have || want === have) continue;
           const days = Math.round(Math.abs(parseDate(want) - parseDate(have)) / DAY);
           if (days > 2) { feeDateError = 'the ' + have + ' fee is ' + days + ' days from the patient fee (' + want + '), so it was not changed'; continue; }
-          say('Correcting a fee date on ' + (orgNumber || 'the funder invoice') + ': ' + have + ' to ' + want + '...');
           try { await U().invoice.setLineDate(O[i].lineId, want); dateFixes.push({ from: have, to: want }); }
           catch (e) { feeDateError = 'the ' + have + ' fee could not be changed to ' + want + ' (' + (e.message || e) + ')'; }
         }
@@ -253,7 +286,6 @@
     const today = new Date();
     const invDate = dateLabel(today.getTime());
     const dueDate = dateLabel(addMonths(today, 3).getTime());
-    say('Setting ' + (orgNumber || 'the funder invoice') + ' to invoice date ' + invDate + ', due ' + dueDate + '...');
     let datesError = '';
     try { await U().invoice.setSettings(org.funderInvoiceId, { 'form[displayDate]': invDate, 'form[dueDate]': dueDate }, 'the invoice dates'); } catch (e) { datesError = e.message || String(e); }
     return { patientInvoiceId: targetId, patientInvoiceNumber: after.number, orgInvoiceId: org.funderInvoiceId, orgInvoiceNumber: orgNumber, amount: orgTotal, expectTotal, issuedError, invDate, dueDate, datesError, dateFixes, feeDateError };
@@ -262,14 +294,32 @@
   // ------------------------------------------------------------------ panel
 
   function openPanel(currentId) {
-    const st = { phase: 'loading', status: 'Reading...', plan: null, prog: null, result: null, error: '', confirm: false, zero: {}, zeroDone: {}, zeroConfirm: false };
+    const st = { phase: 'loading', status: 'Reading...', plan: null, prog: null, result: null, error: '', zero: {}, zeroDone: {} };
     const dlg = U().ui.dialog({ title: 'Invoice Funder', key: 'bill-funder', canClose: () => st.phase !== 'running' && st.phase !== 'zeroing' });
     if (!dlg) return;
     dlg.root.setAttribute('data-upc-bill-funder', '');
     const sh = dlg.body;
     const chosen = () => (st.plan ? st.plan.fees.filter((f) => f.selected) : []);
     const needsMerge = () => new Set(chosen().map((f) => String(f.invoiceId))).size > 1;
-    const goLabel = () => (needsMerge() ? 'Merge and invoice funder' : 'Invoice funder');   // Halaxy's own word for it (CH, 11 Dec 2026)
+    const funderName = () => (st.plan && st.plan.current.funderName) || 'insurer';
+    // One press (CH, 23 Dec 2026: no second confirm): the button names the action and amount, and the line above it says
+    // what will change.
+    const goLabel = () => 'Bill ' + funderName() + ' ' + fmt(chosen().reduce((t, f) => t + f.amount, 0));
+    // The invoice the fees are merged onto: the latest ticked one holding only ticked fees (checked again before merging).
+    const target = () => {
+      const c = chosen(), all = st.plan ? st.plan.fees : [];
+      const invs = [...new Set(c.slice().sort((a, b) => b.when - a.when || +b.invoiceId - +a.invoiceId).map((f) => String(f.invoiceId)))];
+      return invs.find((id) => all.filter((f) => String(f.invoiceId) === id).every((f) => f.selected)) || invs[0];
+    };
+    const numberOf = (id) => { const f = st.plan.fees.find((x) => String(x.invoiceId) === String(id)); return f ? f.invoiceNumber : ''; };
+    const dueLabel = () => dateLabel(addMonths(new Date(), 3).getTime());
+    function willDo() {
+      const c = chosen();
+      if (!c.length) return '';
+      const t = target(), from = [...new Set(c.map((f) => String(f.invoiceId)))].filter((id) => id !== t);
+      const merge = from.length ? (from.length === 1 ? numberOf(from[0]) + ' is' : from.map(numberOf).join(' and ') + ' are') + ' merged onto ' + numberOf(t) + ' (marked Issued), and a' : 'A';
+      return merge + ' new ' + funderName() + ' invoice is made' + (from.length ? '' : ' from ' + numberOf(t) + ' (marked Issued)') + ', due ' + dueLabel() + '.';
+    }
     const leftover = () => (st.plan && st.result ? st.plan.fees.filter((f) => !f.selected && f.notAttended && f.amount > 0) : []);
     const toZero = () => leftover().filter((f) => st.zero[String(f.lineId)] === 'zero' && !st.zeroDone[String(f.lineId)]);
 
@@ -277,12 +327,12 @@
       const p = st.plan;
       dlg.setTitle('Invoice Funder');
       let h = '';
-      if (st.phase === 'loading') h += '<p>' + esc(st.status) + '</p>';
+      if (st.phase === 'loading') h += '<p>' + U().ui.run.inline(st.status) + '</p>';
       if (st.error) h += '<div class="alert alert-warning upc-warn upc-gap">' + esc(st.error) + '</div>';
       // While it works: a progress bar and the current step only (CH, 13 Nov 2026); the fees again once it has finished.
       const working = st.phase === 'running' || st.phase === 'zeroing';
-      if (p && st.phase !== 'loading' && !working) {
-        if (!p.fees.length) h += '<p>No unbilled fees for this claim, dated today or earlier in the last 6 months.</p>';
+      if (p && st.phase !== 'loading' && !working && !st.result) {
+        if (!p.fees.length) h += '<p>No unbilled fees on this claim from the last 6 months.</p>';
         else {
           h += '<table class="table w-100"><thead><tr><th></th><th>Date</th><th>Fee</th><th>Invoice</th><th class="number">Amount</th><th>Notes</th></tr></thead><tbody>';
           p.fees.forEach((f, i) => {
@@ -298,49 +348,35 @@
               '<td><a href="' + esc(U().base() + '/invoice/' + f.invoiceId) + '" target="_blank" rel="noopener">' + esc(f.invoiceNumber) + '</a></td><td class="number">' + fmt(f.amount) + '</td><td>' + notes.join('<br>') + '</td></tr>';
           });
           h += '</tbody></table>';
+          h += '<p class="text-muted">Unbilled fees on this claim from the last 6 months.</p>';
           const c = chosen();
-          h += '<div class="upc-gap font-weight-bold">' + c.length + ' fee' + (c.length === 1 ? '' : 's') + ' chosen, total ' + fmt(c.reduce((s, f) => s + f.amount, 0)) + '.</div>';
-          if (c.some((f) => f.beyondAuth)) h += '<div class="alert alert-warning upc-warn upc-gap">Some chosen fees are beyond the authorisation. The insurer may not pay them.</div>';
+          if (c.some((f) => f.beyondAuth)) h += '<div class="alert alert-warning upc-warn upc-gap">Some ticked fees are beyond the authorisation. ' + esc(funderName()) + ' may not pay them.</div>';
+          if (st.phase === 'choose' && c.length) h += '<p class="upc-gap">' + esc(willDo()) + '</p>';
         }
-        // Left out, one line per invoice and reason, to match against Halaxy's merge menu.
-        const groups = [];
-        (p.leftOut || []).forEach((x) => {
-          const g = groups.find((y) => y.id === x.id && y.reason === x.reason);
-          if (g) g.dates.push(...x.dates); else groups.push({ id: x.id, number: x.number, reason: x.reason, dates: x.dates.slice() });
+        // Fees on this claim that still need billing but can't be added here (CH, 23 Dec 2026).
+        if (!st.result) (p.elsewhere || []).forEach((x) => {
+          h += '<div class="alert alert-warning upc-warn upc-gap"><a href="' + esc(U().base() + '/invoice/' + x.id) + '" target="_blank" rel="noopener">' + esc(x.number) + '</a> (' +
+            esc([...new Set(x.dates.sort((a, b) => a - b).map(dateLabel))].join(', ')) + ', ' + fmt(x.amount) + ') also needs billing to ' + esc(funderName()) + '. ' +
+            (x.issued ? 'It can\'t be added here because it\'s Issued' : 'It can\'t be added here because this invoice is Issued') + ': open it and press Invoice Funder.</div>';
         });
-        if (groups.length) {
-          h += '<div class="text-muted upc-gap">Not shown:<ul class="mb-0">' + groups.map((g) => '<li><a href="' + esc(U().base() + '/invoice/' + g.id) + '" target="_blank" rel="noopener">' + esc(g.number) + '</a>' +
-            (g.dates.length ? ', ' + esc([...new Set(g.dates.sort((a, b) => a - b).map(dateLabel))].join(', ')) : '') + ': ' + esc(g.reason) + '</li>').join('') + '</ul></div>';
-        }
       }
-      if (st.confirm) {
-        const c = chosen();
-        const total = fmt(c.reduce((s, f) => s + f.amount, 0));
-        const funder = esc(p.current.funderName || 'the funder');
-        h += '<div class="upc-box upc-log"><b>Confirm</b><br>' + (needsMerge()
-          ? 'Merge ' + c.length + ' fees (' + total + ') onto the latest of their invoices and bill ' + funder + ' on a new invoice, due in 3 months. Invoices left empty are deleted. The patient invoice is marked Issued.'
-          : 'Bill ' + funder + ' for ' + total + ' from ' + esc(c[0].invoiceNumber) + ' on a new invoice, due in 3 months. ' + esc(c[0].invoiceNumber) + ' is marked Issued.') + '</div>';
-      }
-      if (st.prog) h += U().ui.run.html(st.prog);
+      // The progress bar while it works; its log afterwards only when something went wrong (CH, 23 Dec 2026).
+      if (st.prog && (working || st.phase === 'failed' || (st.prog.lines || []).some((l) => l.err))) h += U().ui.run.html(st.prog);
       if (st.result) {
-        const r = st.result;
+        const r = st.result, orgNo = r.orgInvoiceNumber || 'the new invoice';
+        if (st.portalNote) h += '<div class="alert ' + (st.portalErr ? 'alert-danger upc-err' : 'alert-success upc-ok') + ' upc-gap" data-upc-portal-note>' + esc(st.portalNote) + '</div>';
         const hasAmount = r.amount !== null && r.amount !== undefined;
-        h += '<div class="alert alert-success upc-ok upc-gap">Billed. ' + esc(r.patientInvoiceNumber) + ' is billed to the funder on <a href="' + esc(U().base() + '/invoice/' + r.orgInvoiceId) + '" target="_blank" rel="noopener">' + esc(r.orgInvoiceNumber || 'the new organisation invoice') + '</a>' + (hasAmount ? ' (' + fmt(r.amount) + ')' : '') +
-          (r.issuedError ? '.' : ', and ' + esc(r.patientInvoiceNumber) + ' is marked Issued.') + '</div>';
-        if (hasAmount && r.expectTotal !== undefined && r.amount !== r.expectTotal) h += '<div class="alert alert-warning upc-warn">Check ' + esc(r.orgInvoiceNumber || 'the funder invoice') + ': it totals ' + fmt(r.amount) + ', but the fees chosen total ' + fmt(r.expectTotal) + '.</div>';
-        if (r.issuedError) h += '<div class="alert alert-warning upc-warn">' + esc(r.patientInvoiceNumber) + ' could not be marked Issued (' + esc(r.issuedError) + '). Set it with the cogwheel.</div>';
-        h += r.datesError ? '<div class="alert alert-warning upc-warn">The funder invoice dates were not set (' + esc(r.datesError) + '). Set the invoice date to ' + esc(r.invDate) + ' and the due date to ' + esc(r.dueDate) + ' with its cogwheel.</div>'
-          : '<p class="text-muted">' + esc(r.orgInvoiceNumber || 'The funder invoice') + ': invoice date ' + esc(r.invDate) + ', due ' + esc(r.dueDate) + '.</p>';
-        if (r.dateFixes && r.dateFixes.length) h += '<p class="text-muted">Fee date' + (r.dateFixes.length === 1 ? '' : 's') + ' corrected on ' + esc(r.orgInvoiceNumber || 'the funder invoice') + ': ' + esc(r.dateFixes.map((f) => f.from + ' to ' + f.to).join(', ')) + '.</p>';
-        if (r.feeDateError) h += '<div class="alert alert-warning upc-warn">Check the fee dates on ' + esc(r.orgInvoiceNumber || 'the funder invoice') + ': ' + esc(r.feeDateError) + '.</div>';
-        // Bupa and AXA claims: the next step is the insurer's portal (Portal fill, on the funder invoice).
-        const portal = /bupa/i.test(p.current.funderName || '') ? 'Bupa' : /axa/i.test(p.current.funderName || '') ? 'AXA' : '';
-        if (portal && r.orgInvoiceId) h += '<p><a class="btn btn-outline-primary-light" href="' + esc(U().base() + '/invoice/' + r.orgInvoiceId + '#upc-portal-fill') + '" target="_blank" rel="noopener">Fill on the ' + portal + ' Portal</a></p>';
+        h += '<div class="alert alert-success upc-ok upc-gap">Billed to ' + esc(funderName()) + ': <a href="' + esc(U().base() + '/invoice/' + r.orgInvoiceId) + '" target="_blank" rel="noopener">' + esc(orgNo) + '</a>' + (hasAmount ? ', ' + fmt(r.amount) : '') + '.</div>';
+        // Warnings only when something needs doing.
+        if (hasAmount && r.expectTotal !== undefined && r.amount !== r.expectTotal) h += '<div class="alert alert-warning upc-warn">' + esc(orgNo) + ' totals ' + fmt(r.amount) + ', but the ticked fees total ' + fmt(r.expectTotal) + ': check it.</div>';
+        if (r.issuedError) h += '<div class="alert alert-warning upc-warn">' + esc(r.patientInvoiceNumber) + ' could not be marked Issued (' + esc(r.issuedError) + '): set its status in Settings (cog).</div>';
+        if (r.datesError) h += '<div class="alert alert-warning upc-warn">' + esc(orgNo) + '\'s dates were not set (' + esc(r.datesError) + '): in Settings (cog), set the invoice date to ' + esc(r.invDate) + ' and the due date to ' + esc(r.dueDate) + '.</div>';
+        if (r.feeDateError) h += '<div class="alert alert-warning upc-warn">Check the fee dates on ' + esc(orgNo) + ': ' + esc(r.feeDateError) + '.</div>';
       }
       // After billing: cancelled or did-not-attend fees left out, to keep or set to £0.
       const left = leftover();
       if (st.result && left.length) {
-        h += '<div class="upc-gap"><b>Cancelled or did not attend: not billed to ' + esc(p.current.funderName || 'the funder') + '</b>' +
+        h += '<div class="upc-gap"><b>Cancelled or Did Not Attend: Not Billed to ' + esc(funderName()) + '</b>' +
           '<table class="table w-100"><thead><tr><th>Date</th><th>Fee</th><th>Invoice</th><th class="number">Amount</th><th>Comments</th><th>Keep or Set to £ 0.00</th></tr></thead><tbody>';
         left.forEach((f) => {
           const key = String(f.lineId);
@@ -348,28 +384,33 @@
           const done = st.zeroDone[key];
           const pick = done ? (done.ok ? U().ui.page.pill('Set to £ 0.00') : U().ui.page.pill('Not changed', 'err') + '<div class="upc-err">' + esc(done.error) + '</div>')
             : ['keep', 'zero'].map((v) => '<label class="mr-2 mb-0"><input type="radio" name="upc-z-' + key + '" data-z="' + key + '" value="' + v + '"' + (choice === v ? ' checked' : '') +
-              (st.phase !== 'done' || st.zeroConfirm ? ' disabled' : '') + '> ' + (v === 'keep' ? 'Keep' : 'Set to £ 0.00') + '</label>').join('');
+              (st.phase !== 'done' ? ' disabled' : '') + '> ' + (v === 'keep' ? 'Keep' : 'Set to £ 0.00') + '</label>').join('');
           h += '<tr><td>' + esc(dateLabel(f.when)) + '</td><td>' + esc(f.name) + '<div class="text-muted">' + esc(f.apptStatus.replace(/-/g, ' ')) + '</div></td>' +
             '<td><a href="' + esc(U().base() + '/invoice/' + f.invoiceId) + '" target="_blank" rel="noopener">' + esc(f.invoiceNumber) + '</a></td><td class="number">' + fmt(f.amount) + '</td>' +
             '<td>' + (f.comment ? '<div class="upc-note">' + esc(f.comment) + '</div>' : '<span class="text-muted">None</span>') + '</td><td>' + pick + '</td></tr>';
         });
         h += '</tbody></table></div>';
-        if (st.zeroConfirm) {
-          const z = toZero();
-          h += '<div class="upc-box upc-log"><b>Confirm</b><br>Set ' + z.length + ' fee' + (z.length === 1 ? '' : 's') + ' to £ 0.00: ' +
-            esc(z.map((f) => dateLabel(f.when) + ' on ' + f.invoiceNumber + ' (' + fmt(f.amount) + ')').join(', ')) + '. Each fee and its funder rebate are set to £ 0.00 in its fee edit pop-up, with every other field left as it is. A fee on an invoice that has been billed to the funder is not changed.</div>';
-        }
       }
       // Halaxy's original, at the left like Halaxy's own Merge Invoices: before anything has changed only.
-      const nativeOk = (st.phase === 'loading' || st.phase === 'choose' || st.phase === 'error') && !st.confirm;
+      const nativeOk = st.phase === 'loading' || st.phase === 'choose' || st.phase === 'error';
       h += '<div class="upc-actions">' + (nativeOk ? '<button type="button" class="btn btn-outline-primary-light upc-native-funder" data-a="native" title="Halaxy\'s own Invoice Funder: bills this invoice only, without merging">Use Halaxy\'s Invoice Funder</button>' : '') +
         '<span class="upc-spacer"></span>';
-      if (st.phase === 'choose' && !st.confirm) h += '<button type="button" class="btn btn-outline-primary" data-a="close">Cancel</button><button type="button" class="btn btn-primary" data-a="next" ' + (chosen().length ? '' : 'disabled') + '>' + goLabel() + '</button>';
-      else if (st.confirm) h += '<button type="button" class="btn btn-outline-primary" data-a="back">Back</button><button type="button" class="btn btn-primary" data-a="go">' + goLabel() + '</button>';
-      else if (st.phase === 'running' || st.phase === 'zeroing') h += '<button type="button" class="btn btn-primary" disabled>' + (st.phase === 'zeroing' ? 'Setting to £ 0.00...' : 'Billing...') + '</button>';
-      else if (st.phase === 'done' && st.zeroConfirm) h += '<button type="button" class="btn btn-outline-primary" data-a="zeroback">Back</button><button type="button" class="btn btn-primary" data-a="zerogo">Set ' + toZero().length + ' to £ 0.00</button>';
-      else if (st.phase === 'done' && left.length) h += '<button type="button" class="btn btn-outline-primary" data-a="reload">Close and reload</button><button type="button" class="btn btn-primary" data-a="zeronext" ' + (toZero().length ? '' : 'disabled') + '>Set chosen fees to £ 0.00</button>';
-      else h += '<button type="button" class="btn btn-primary" data-a="' + (st.result || st.phase === 'failed' ? 'reload' : 'close') + '">' + (st.result || st.phase === 'failed' ? 'Close and reload' : 'Close') + '</button>';
+      if (st.phase === 'choose') h += '<button type="button" class="btn btn-outline-primary" data-a="close">Cancel</button><button type="button" class="btn btn-primary" data-a="go" ' + (chosen().length ? '' : 'disabled') + '>' + esc(goLabel()) + '</button>';
+      else if (working) h += '<button type="button" class="btn btn-primary" disabled>' + (st.phase === 'zeroing' ? 'Setting to £ 0.00...' : 'Billing...') + '</button>';
+      else if (st.result) {
+        // The next step is the primary button (CH, 23 Dec 2026): the new insurer invoice, where the claim is submitted.
+        const r = st.result, base = U().base() + '/invoice/' + r.orgInvoiceId;
+        const portal = /bupa/i.test(funderName()) ? 'Bupa' : /axa/i.test(funderName()) ? 'AXA' : '';
+        h += '<button type="button" class="btn btn-outline-primary" data-a="reload">Close</button>';
+        if (toZero().length) h += '<button type="button" class="btn btn-outline-primary" data-a="zerogo">Set ' + toZero().length + ' to £ 0.00</button>';
+        // Bupa and AXA: fills the claim from here in one press (Portal fill), then opens the new invoice, which marks it
+        // Issued once submitted. Without Portal fill: the new invoice, where Portal fill's own button is.
+        const pf = window.upcPortalFill && window.upcPortalFill.fillFor;
+        if (r.orgInvoiceId) h += portal ? (pf ? '<button type="button" class="btn btn-primary" data-a="portal"' + (st.portalBusy ? ' disabled' : '') + '>' + (st.portalBusy ? 'Reading the claim...' : 'Fill on the ' + portal + ' Portal') + '</button>'
+            : '<a class="btn btn-primary" href="' + esc(base + '#upc-portal-fill') + '" data-upc-next>Fill on the ' + portal + ' Portal</a>')
+          : '<a class="btn btn-primary" href="' + esc(base) + '" data-upc-next>Open ' + esc(r.orgInvoiceNumber || 'the new invoice') + '</a>';
+      }
+      else h += '<button type="button" class="btn btn-primary" data-a="' + (st.phase === 'failed' ? 'reload' : 'close') + '">Close</button>';
       h += '</div>';
       sh.innerHTML = h;
     }
@@ -387,13 +428,18 @@
       if (act === 'close') dlg.close();
       else if (act === 'native') { dlg.close(); openNative(); }
       else if (act === 'reload') location.reload();
-      else if (act === 'next') { st.confirm = true; render(); }
-      else if (act === 'back') { st.confirm = false; render(); }
-      else if (act === 'zeronext') { st.zeroConfirm = true; render(); }
-      else if (act === 'zeroback') { st.zeroConfirm = false; render(); }
+      else if (act === 'portal' && st.result && !st.portalBusy) {
+        st.portalBusy = true; st.portalNote = ''; render();
+        const r = st.result;
+        const out = await window.upcPortalFill.fillFor(r.orgInvoiceId, funderName(), (n) => { if (n.error) { st.portalNote = n.note; st.portalErr = true; render(); } });
+        st.portalBusy = false;
+        if (out.ok) { location.href = U().base() + '/invoice/' + r.orgInvoiceId; return; }   // carries on watching there, and marks it Issued
+        st.portalNote = out.note || 'The claim couldn\'t be filled. Open ' + (r.orgInvoiceNumber || 'the new invoice') + ' and press Fill on the ' + (/axa/i.test(funderName()) ? 'AXA' : 'Bupa') + ' Portal.';
+        st.portalErr = true;
+        render();
+      }
       else if (act === 'zerogo') {
         const list = toZero();
-        st.zeroConfirm = false;
         st.phase = 'zeroing';
         st.prog = U().ui.run.start(list.length);
         const say = (t, err) => { U().ui.run.step(st.prog, t, err); render(); };
@@ -408,13 +454,12 @@
           }
           U().ui.run.tick(st.prog);
         }
-        U().ui.run.end(st.prog, 'Done.');
+        U().ui.run.end(st.prog);
         if (U().live) U().live.touch([U().live.codes.readyToBill]);   // its cancelled and did-not-attend fees changed
         st.phase = 'done';
         render();
       }
       else if (act === 'go') {
-        st.confirm = false;
         st.phase = 'running';
         st.prog = U().ui.run.start(0);
         const say = (t, err) => { U().ui.run.step(st.prog, t, err); render(); };

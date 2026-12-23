@@ -114,14 +114,15 @@ async def main():
         cards = await pg.evaluate("[...document.querySelectorAll('[data-upc-old-balances] .card')].map((c) => [c.querySelector('h2').textContent, [...c.querySelectorAll('tbody tr')].map((tr) => [...tr.cells].map((x) => x.textContent.trim()))])")
         cd = dict(cards)
         check('one Unpaid Invoices report from 2000', S['reports'] == ['01-Jan-2000'], S['reports'])
-        check('over 6 years: one row per invoice, balance from its last line, total, newest first', [r[1:6] for r in cd.get('Over 6 Years (2, £ 100.00)', [])] == [
-            ['UPC-01002', '10-Jan-2020', 'Patient Two', 'Self-Funded', '£ 60.00'], ['UPC-01001', '03-Mar-2019', 'Patient Old', 'Self-Funded', '£ 40.00']], cards)
+        check('over 6 years: one row per invoice, balance from its last line, total, newest first', [r[1:5] for r in cd.get('Over 6 Years (2, £ 100.00)', [])] == [
+            ['UPC-01002', '10-Jan-2020', 'Patient Two', '£ 60.00'], ['UPC-01001', '03-Mar-2019', 'Patient Old', '£ 40.00']], cards)
+        heads = await pg.evaluate("[...document.querySelector('[data-upc-old-balances] table').tHead.rows[0].cells].map((c) => c.textContent.trim())")
+        check('columns: Patient, Still to Pay; no Funder column (CH, 23 Dec 2026)', heads[1:5] == ['Invoice', 'Date', 'Patient', 'Still to Pay'], heads)
         mid = [r[1] for r in cd.get('Over 4 Weeks (61, £ 1,870.00)', [])]
         check('Over 4 Weeks, newest first (CH, 18 Dec 2026); paid off left out; thousands with a comma', len(mid) == 61 and mid[0] == 'UPC-01004' and 'UPC-01005' not in mid, list(cd))
         check('1 to 4 Weeks and This Week', [r[1] for r in cd.get('Between 1 and 4 Weeks (1, £ 25.00)', [])] == ['UPC-01007'] and [r[1] for r in cd.get('This Week (1, £ 15.00)', [])] == ['UPC-01008'], list(cd))
         check('cards newest first, self-funded only (CH, 21 Dec 2026)', list(cd) == ['This Week (1, £ 15.00)', 'Between 1 and 4 Weeks (1, £ 25.00)',
               'Over 4 Weeks (61, £ 1,870.00)', 'Over 6 Years (2, £ 100.00)'], list(cd))
-        check('self-funded cards hold only self-funded invoices', all(r[4] == 'Self-Funded' for t, rs in cards for r in rs), cards)
         check('an excess owed on a funded invoice billed to the insurer: not on this page (CH, 18 Dec 2026)', 'UPC-01011' not in str(cards), list(cd))
         check('funded invoices, insurers\' and tenants\' invoices: not on this page (Insurer payments due and Ready to bill)',
               not any(n in str(cards) for n in ('UPC-01003', 'UPC-01006', 'UPC-01009', 'UPC-01010', 'UPC-01012')), list(cd))
@@ -137,10 +138,10 @@ async def main():
         cnt = await pg.evaluate("document.querySelector('[data-upc-list=month]').previousElementSibling.querySelector('[data-upc-count]').textContent")
         check('search filters the rows: "1 of 61"', shown == ['UPC-02007'] and cnt == '1 of 61', (shown, cnt))
         await pg.fill('input[data-upc-search=month]', '')
-        await pg.click("[data-upc-list=month] th:has-text('Balance')")
-        await pg.click("[data-upc-list=month] th:has-text('Balance')")
+        await pg.click("[data-upc-list=month] th:has-text('Still to Pay')")
+        await pg.click("[data-upc-list=month] th:has-text('Still to Pay')")
         shown = await pg.evaluate(vis)
-        check('sorting by Balance, highest first, amounts as numbers', shown[:3] == ['UPC-02059', 'UPC-02058', 'UPC-02057'] and shown.index('UPC-02040') < shown.index('UPC-01004') < shown.index('UPC-02038'), shown[:3])
+        check('sorting by Still to Pay, highest first, amounts as numbers', shown[:3] == ['UPC-02059', 'UPC-02058', 'UPC-02057'] and shown.index('UPC-02040') < shown.index('UPC-01004') < shown.index('UPC-02038'), shown[:3])
 
         await pg.click("[data-a=off][data-id='1001']")
         await pg.wait_for_selector('[data-upc-ob-confirm]')
@@ -149,7 +150,7 @@ async def main():
         await pg.click('[data-upc-ob-confirm] [data-c=yes]')
         await pg.click("[data-a=off][data-id='1002']")
         await pg.click('[data-upc-ob-confirm] [data-c=yes]')
-        queued = await pg.evaluate("[...document.querySelectorAll('[data-upc-old-balances] tbody tr')].filter((tr) => tr.cells[1].textContent.trim() === 'UPC-01002').map((tr) => tr.cells[6].textContent.trim())")
+        queued = await pg.evaluate("[...document.querySelectorAll('[data-upc-old-balances] tbody tr')].filter((tr) => tr.cells[1].textContent.trim() === 'UPC-01002').map((tr) => tr.cells[5].textContent.trim())")
         check('a second Write off pressed straight away waits its turn', queued == ['Queued'], queued)
         bar = await pg.evaluate("(document.querySelector('[data-upc-old-balances] .upc-batch') || {}).textContent")
         sub = await pg.evaluate("!!document.querySelector('[data-upc-old-balances] .upc-page-sub .upc-batch')")

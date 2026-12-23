@@ -158,10 +158,10 @@ async def main():
             ['Insurer invoices unpaid', '1 invoice', '£ 70.00'], ['Funded fees not billed', '1 invoice', '£ 50.00']], list(cards))
         att = {t: [r[0] for r in rs] for t, rs in cards.items() if t not in ('Summary', 'Owed to the Clinic (8, £ 630.00)', 'Over 6 Months, to Clear Up (2, £ 120.00)')}
         check('needs attention: one card per kind, each item once (CH, 18 Dec 2026)', att == {
-            'Due to Bill (1, £ 90.00)': ['Patient Due'], 'Billed, Not Submitted (1, £ 80.00)': ['UPC-03006'], 'Insurer Payment Overdue (1, £ 200.00)': ['UPC-03008'],
+            'Due to Bill (1, £ 90.00)': ['Patient Due'], 'Billed, Not Submitted (1, £ 80.00)': ['UPC-03006'], 'Overdue Insurer Payments (1, £ 200.00)': ['UPC-03008'],
             'Remittances to Finish (1, £ 280.00)': ['Bupa ref R1'], 'Bank Statements to Finish (1, £ 120.00)': ['Bupa ref B1'],
             'Excess Payment Not Scheduled (1, £ 30.00)': ['UPC-03013'], 'Excess Unpaid After Its Card Payment (1, £ 50.00)': ['UPC-03005'],
-            'Self-Funded Unpaid (1, £ 40.00)': ['UPC-03001']}, att)
+            'Unpaid Self-Funded Invoices (1, £ 40.00)': ['UPC-03001']}, att)
         check('an excess: one invoice page read each, a held one not flagged', sorted(S['invpages']) == ['3005', '3013', '3014'], S['invpages'])
         await until(pg, "!!document.querySelector('a.upc-acc-menu .upc-acc-badge')", timeout=15)
         badges = await pg.evaluate("[(document.querySelector('a.upc-ovw-menu .upc-ovw-badge') || {}).textContent, (document.querySelector('a.upc-acc-menu .upc-acc-badge') || {}).textContent, (JSON.parse(localStorage.getItem('upc-todo:accounts-overview') || 'null') || {o: {}}).o.count]")
