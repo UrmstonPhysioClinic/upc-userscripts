@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.129
+// @version      0.1.130
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.129';
+  const VERSION = '0.1.130';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2778,15 +2778,21 @@
       }
       if (rec && rec.url && rec.user === name && sameDay(rec.at) && rec.url !== location.href) location.replace(rec.url);
     }
-    // The login page: when the same person logs in on another tab, this one goes back too.
+    // The login page: when the same person logs in on another tab, this one goes back too. Also checked as the page
+    // loads and whenever it comes back into view, for a tab Firefox unloaded to save memory, which missed the moment
+    // (CH, 24 Dec 2026): if the same person has logged in since this tab left, it goes straight back.
     function waitOnLoginPage() {
-      window.addEventListener('storage', (e) => {
-        if (e.key !== SIGNAL || !e.newValue) return;
+      const tryBack = (raw) => {
         const rec = read();
         let who = {};
-        try { who = JSON.parse(e.newValue); } catch (x) {}
-        if (rec && rec.url && rec.user === who.user && sameDay(rec.at)) { forget(); location.replace(rec.url); }
-      });
+        try { who = JSON.parse(raw || 'null') || {}; } catch (x) {}
+        if (rec && rec.url && rec.user === who.user && who.at > rec.at && sameDay(rec.at)) { forget(); location.replace(rec.url); }
+      };
+      const fromStore = () => { try { tryBack(localStorage.getItem(SIGNAL)); } catch (e) {} };
+      window.addEventListener('storage', (e) => { if (e.key === SIGNAL && e.newValue) tryBack(e.newValue); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) fromStore(); });
+      window.addEventListener('pageshow', fromStore);
+      fromStore();
     }
     function start() {
       if (isLoginPage()) return waitOnLoginPage();
