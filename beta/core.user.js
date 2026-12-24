@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.129
+// @version      0.1.130
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.129';
+  const VERSION = '0.1.130';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2755,17 +2755,31 @@
   const loginReturn = (() => {
     const KEY = 'upc-return-after-login';
     const SIGNAL = 'upc-logged-in';
+    const OUT = 'upc-logged-out';
     const isLoginPage = () => /^\/a\/log(in|out)/.test(location.pathname);
     const loginBox = () => document.querySelector('.bootbox form[action$="/login_check"] input[type=password]');
     const sameDay = (at) => new Date(at).toDateString() === new Date().toDateString();
     const read = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
     const forget = () => { try { sessionStorage.removeItem(KEY); } catch (e) {} };
     let leaving = false;
-    function leave() {
-      if (leaving || !document.body.classList.contains('modal-open') || !loginBox()) return;
+    const remember = (extra) => {
+      try { sessionStorage.setItem(KEY, JSON.stringify(Object.assign({ url: location.href, user: user.name(), at: Date.now() }, extra))); } catch (e) {}
+    };
+    function leave(now) {
+      if (leaving || (now !== true && (!document.body.classList.contains('modal-open') || !loginBox()))) return;
       leaving = true;
-      try { sessionStorage.setItem(KEY, JSON.stringify({ url: location.href, user: user.name(), at: Date.now() })); } catch (e) {}
+      remember();
       location.replace(location.origin + '/a/login');
+    }
+    // Logging out (CH, 24 Dec 2026): Halaxy's Log out only takes its own tab to the login page; the others stayed as
+    // they were, readable, until Halaxy next noticed. The page is remembered as above, and once that tab reaches the
+    // login page (logged out by then) it tells the others, which go to the login page too, remembering theirs.
+    function watchLogOut() {
+      document.addEventListener('click', (e) => {
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (a && /^\/a\/logout\b/.test(new URL(a.href, location.href).pathname)) remember({ out: true });
+      }, true);
+      window.addEventListener('storage', (e) => { if (e.key === OUT && e.newValue) leave(true); });
     }
     // A logged-in page: go back to where this tab was, if the same person logged in today; tell other tabs.
     function back() {
@@ -2778,19 +2792,31 @@
       }
       if (rec && rec.url && rec.user === name && sameDay(rec.at) && rec.url !== location.href) location.replace(rec.url);
     }
-    // The login page: when the same person logs in on another tab, this one goes back too.
+    // The login page: when the same person logs in on another tab, this one goes back too. Also checked as the page
+    // loads and whenever it comes back into view, for a tab Firefox unloaded to save memory, which missed the moment
+    // (CH, 24 Dec 2026): if the same person has logged in since this tab left, it goes straight back.
     function waitOnLoginPage() {
-      window.addEventListener('storage', (e) => {
-        if (e.key !== SIGNAL || !e.newValue) return;
+      const tryBack = (raw) => {
         const rec = read();
         let who = {};
-        try { who = JSON.parse(e.newValue); } catch (x) {}
-        if (rec && rec.url && rec.user === who.user && sameDay(rec.at)) { forget(); location.replace(rec.url); }
-      });
+        try { who = JSON.parse(raw || 'null') || {}; } catch (x) {}
+        if (rec && rec.url && rec.user === who.user && who.at > rec.at && sameDay(rec.at)) { forget(); location.replace(rec.url); }
+      };
+      const fromStore = () => { try { tryBack(localStorage.getItem(SIGNAL)); } catch (e) {} };
+      window.addEventListener('storage', (e) => { if (e.key === SIGNAL && e.newValue) tryBack(e.newValue); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) fromStore(); });
+      window.addEventListener('pageshow', fromStore);
+      const rec = read();
+      if (rec && rec.out) {
+        delete rec.out;
+        try { sessionStorage.setItem(KEY, JSON.stringify(rec)); localStorage.setItem(OUT, JSON.stringify({ user: rec.user, at: Date.now() })); } catch (e) {}
+      }
+      fromStore();
     }
     function start() {
       if (isLoginPage()) return waitOnLoginPage();
       back();
+      watchLogOut();
       leave();
       new MutationObserver(leave).observe(document.body, { childList: true, subtree: true });
     }

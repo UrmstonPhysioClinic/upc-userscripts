@@ -22,7 +22,7 @@ def check(name, ok, detail=''):
 
 
 def page():
-    return ("<!doctype html><html><body><div id='headerWrapper'></div><div class='layout-wrapper'>Patient 09:00</div>"
+    return ("<!doctype html><html><body><div id='headerWrapper'></div><div class='layout-wrapper'>Patient 09:00 <a id='btn-user-select-logout' href='/a/logout'>Log out</a></div>"
             "<script>window.HkUser = { pracName: '" + S['user'] + "' };</script></body></html>")
 
 
@@ -47,7 +47,8 @@ async def main():
 
         async def halaxy(route):
             path = route.request.url.split('halaxy.com', 1)[1].split('#')[0]
-            await route.fulfill(body=LOGIN_PAGE if path.startswith('/a/login') else page(), content_type='text/html')
+            # (Halaxy's /a/logout sends on to its login page: served here as the login page itself.)
+            await route.fulfill(body=LOGIN_PAGE if path.startswith(('/a/login', '/a/logout')) else page(), content_type='text/html')
         await ctx.route('https://eu.halaxy.com/**', halaxy)
         await ctx.add_init_script(CORE)
         here = 'https://eu.halaxy.com/a/pr/555/invoice/#upc-funder-chaser'
@@ -99,6 +100,39 @@ async def main():
         await pg.wait_for_url(here, timeout=5000)
         await pg2.wait_for_url(other, timeout=5000)
         check('two tabs: logging in on one sends each back to its own page', pg.url == here and pg2.url == other, (pg.url, pg2.url))
+
+        # A tab Firefox unloaded: it missed the moment, and reloads on the login page after the same person logged in.
+        await pg.evaluate(LOGIN_BOX)
+        await pg.wait_for_url('https://eu.halaxy.com/a/login', timeout=5000)
+        saved = await pg.evaluate(REC)
+        await pg.close()
+        await pg2.goto('https://eu.halaxy.com/a/pr/555/dashboard')
+        pg3 = await ctx.new_page()
+        await pg3.goto('https://eu.halaxy.com/a/pr/555/dashboard')
+        await pg3.evaluate("sessionStorage.setItem('upc-return-after-login', '" + __import__('json').dumps(saved) + "')")
+        await pg3.goto('https://eu.halaxy.com/a/login')
+        await pg3.wait_for_timeout(300)
+        stay = pg3.url
+        await pg3.evaluate("localStorage.setItem('upc-logged-in', JSON.stringify({ user: 'Carl Healy', at: Date.now() }))")
+        await pg3.reload()
+        await pg3.wait_for_url(here, timeout=5000)
+        check('an unloaded tab reopened on the login page: stays until the same person has logged in since, then goes back', stay.endswith('/a/login') and pg3.url == here, (stay, pg3.url))
+
+        # Logging out on one tab (CH, 24 Dec 2026): every tab goes to the login page, each remembering its page.
+        pg4 = await ctx.new_page()
+        await pg4.goto(here)
+        await pg2.goto(other)
+        await pg2.wait_for_function("window.UPC")
+        await pg4.wait_for_function("window.UPC")
+        await pg4.click('#btn-user-select-logout')
+        await pg4.wait_for_url('https://eu.halaxy.com/a/logout', timeout=5000)
+        await pg2.wait_for_url('https://eu.halaxy.com/a/login', timeout=5000)
+        recs = [await pg4.evaluate(REC), await pg2.evaluate(REC)]
+        check('log out on one tab: every tab goes to the login page, each remembering its page', [r and r.get('url') for r in recs] == [here, other] and not recs[0].get('out'), recs)
+        await pg4.goto('https://eu.halaxy.com/a/pr/555/dashboard')
+        await pg4.wait_for_url(here, timeout=5000)
+        await pg2.wait_for_url(other, timeout=5000)
+        check('logging back in: each tab back on its page', pg4.url == here and pg2.url == other, (pg4.url, pg2.url))
 
         await browser.close()
     print('\n%d failed' % len(FAILS) if FAILS else '\nAll passed')
