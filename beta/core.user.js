@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UPC System: Core library (beta)
 // @namespace    https://github.com/UrmstonPhysioClinic/upc-userscripts
-// @version      0.1.128
+// @version      0.1.129
 // @homepageURL  https://github.com/UrmstonPhysioClinic/upc-userscripts
 // @updateURL    https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
 // @downloadURL  https://raw.githubusercontent.com/UrmstonPhysioClinic/upc-userscripts/main/beta/core.user.js
@@ -32,7 +32,7 @@
   'use strict';
   if (window.UPC) return;
 
-  const VERSION = '0.1.128';
+  const VERSION = '0.1.129';
   const JSON_HEADERS = { Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest' };
 
   class UPCError extends Error {}
@@ -2744,6 +2744,60 @@
     else document.addEventListener('readystatechange', followHalaxyBlur, { once: true });
   }
   followHalaxyBlur();
+
+  // Logged out for inactivity (CH, 24 Dec 2026): Halaxy logs out after an hour idle and shows its Login box over the
+  // page, with everything still loaded underneath, only blurred. The tab goes to Halaxy's login page instead, so nothing
+  // is left loaded, and after logging in it goes back to the page it was on: same tab, same person, same day. The
+  // page's address is kept in the tab's own sessionStorage, which is that tab's alone and lasts through the move.
+  // After an hour idle, notes have long since autosaved; a pop-up left half filled in is lost (CH's call). If a page
+  // asks before it is left (a queue still running), the browser asks and the page stays, blurred as above.
+  // Several tabs: each goes to the login page by itself; logging in on one sends the others back to their pages too.
+  const loginReturn = (() => {
+    const KEY = 'upc-return-after-login';
+    const SIGNAL = 'upc-logged-in';
+    const isLoginPage = () => /^\/a\/log(in|out)/.test(location.pathname);
+    const loginBox = () => document.querySelector('.bootbox form[action$="/login_check"] input[type=password]');
+    const sameDay = (at) => new Date(at).toDateString() === new Date().toDateString();
+    const read = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+    const forget = () => { try { sessionStorage.removeItem(KEY); } catch (e) {} };
+    let leaving = false;
+    function leave() {
+      if (leaving || !document.body.classList.contains('modal-open') || !loginBox()) return;
+      leaving = true;
+      try { sessionStorage.setItem(KEY, JSON.stringify({ url: location.href, user: user.name(), at: Date.now() })); } catch (e) {}
+      location.replace(location.origin + '/a/login');
+    }
+    // A logged-in page: go back to where this tab was, if the same person logged in today; tell other tabs.
+    function back() {
+      const name = user.name();
+      if (!name) return;
+      const rec = read();
+      if (rec) forget();
+      if (rec || /\/a\/login/.test(document.referrer)) {
+        try { localStorage.setItem(SIGNAL, JSON.stringify({ user: name, at: Date.now() })); } catch (e) {}
+      }
+      if (rec && rec.url && rec.user === name && sameDay(rec.at) && rec.url !== location.href) location.replace(rec.url);
+    }
+    // The login page: when the same person logs in on another tab, this one goes back too.
+    function waitOnLoginPage() {
+      window.addEventListener('storage', (e) => {
+        if (e.key !== SIGNAL || !e.newValue) return;
+        const rec = read();
+        let who = {};
+        try { who = JSON.parse(e.newValue); } catch (x) {}
+        if (rec && rec.url && rec.user === who.user && sameDay(rec.at)) { forget(); location.replace(rec.url); }
+      });
+    }
+    function start() {
+      if (isLoginPage()) return waitOnLoginPage();
+      back();
+      leave();
+      new MutationObserver(leave).observe(document.body, { childList: true, subtree: true });
+    }
+    // Started after the rest of core has run (it needs `user`, set further down), whenever the loader runs it.
+    if (document.body) setTimeout(start, 0); else document.addEventListener('DOMContentLoaded', start, { once: true });
+    return { KEY, SIGNAL };
+  })();
 
   // A run of steps shown as a progress bar with one line for the current step; the steps themselves go to a log,
   // shown when asked for (CH, 13 Nov 2026: no step-by-step output while it works). Problems are always shown once
