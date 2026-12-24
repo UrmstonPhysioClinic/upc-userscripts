@@ -2755,17 +2755,31 @@
   const loginReturn = (() => {
     const KEY = 'upc-return-after-login';
     const SIGNAL = 'upc-logged-in';
+    const OUT = 'upc-logged-out';
     const isLoginPage = () => /^\/a\/log(in|out)/.test(location.pathname);
     const loginBox = () => document.querySelector('.bootbox form[action$="/login_check"] input[type=password]');
     const sameDay = (at) => new Date(at).toDateString() === new Date().toDateString();
     const read = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
     const forget = () => { try { sessionStorage.removeItem(KEY); } catch (e) {} };
     let leaving = false;
-    function leave() {
-      if (leaving || !document.body.classList.contains('modal-open') || !loginBox()) return;
+    const remember = (extra) => {
+      try { sessionStorage.setItem(KEY, JSON.stringify(Object.assign({ url: location.href, user: user.name(), at: Date.now() }, extra))); } catch (e) {}
+    };
+    function leave(now) {
+      if (leaving || (now !== true && (!document.body.classList.contains('modal-open') || !loginBox()))) return;
       leaving = true;
-      try { sessionStorage.setItem(KEY, JSON.stringify({ url: location.href, user: user.name(), at: Date.now() })); } catch (e) {}
+      remember();
       location.replace(location.origin + '/a/login');
+    }
+    // Logging out (CH, 24 Dec 2026): Halaxy's Log out only takes its own tab to the login page; the others stayed as
+    // they were, readable, until Halaxy next noticed. The page is remembered as above, and once that tab reaches the
+    // login page (logged out by then) it tells the others, which go to the login page too, remembering theirs.
+    function watchLogOut() {
+      document.addEventListener('click', (e) => {
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (a && /^\/a\/logout\b/.test(new URL(a.href, location.href).pathname)) remember({ out: true });
+      }, true);
+      window.addEventListener('storage', (e) => { if (e.key === OUT && e.newValue) leave(true); });
     }
     // A logged-in page: go back to where this tab was, if the same person logged in today; tell other tabs.
     function back() {
@@ -2792,11 +2806,17 @@
       window.addEventListener('storage', (e) => { if (e.key === SIGNAL && e.newValue) tryBack(e.newValue); });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) fromStore(); });
       window.addEventListener('pageshow', fromStore);
+      const rec = read();
+      if (rec && rec.out) {
+        delete rec.out;
+        try { sessionStorage.setItem(KEY, JSON.stringify(rec)); localStorage.setItem(OUT, JSON.stringify({ user: rec.user, at: Date.now() })); } catch (e) {}
+      }
       fromStore();
     }
     function start() {
       if (isLoginPage()) return waitOnLoginPage();
       back();
+      watchLogOut();
       leave();
       new MutationObserver(leave).observe(document.body, { childList: true, subtree: true });
     }
